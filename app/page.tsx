@@ -109,6 +109,7 @@ export default function HomePage() {
                 <div className="flex flex-wrap items-center gap-4 pt-2">
                   <Link
                     href="/request-quote"
+                    prefetch={false}
                     className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#101316] font-display font-bold text-sm transition-colors whitespace-nowrap"
                   >
                     <span>Request a Quote</span>
@@ -117,6 +118,7 @@ export default function HomePage() {
 
                   <Link
                     href="/portfolio"
+                    prefetch={false}
                     className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-[#101316]/60 hover:bg-white/10 backdrop-blur-md text-[#F3F0E9] font-display font-semibold text-sm transition-colors whitespace-nowrap"
                   >
                     <span>Explore Selected Works</span>
@@ -192,6 +194,7 @@ export default function HomePage() {
 
                 <Link
                   href="/studio"
+                  prefetch={false}
                   className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
                 >
                   <span>View Studio Division</span>
@@ -243,6 +246,7 @@ export default function HomePage() {
 
                 <Link
                   href="/xr-world"
+                  prefetch={false}
                   className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
                 >
                   <span>Explore XR World</span>
@@ -296,6 +300,7 @@ export default function HomePage() {
                 </div>
                 <Link
                   href="/request-quote"
+                  prefetch={false}
                   className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
                 >
                   <span>Build Custom Scope</span>
@@ -357,6 +362,7 @@ export default function HomePage() {
 
                       <Link
                         href={safeHref}
+                        prefetch={false}
                         className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg text-sm font-semibold transition-colors ${
                           pkg.featured
                             ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] hover:opacity-90'
@@ -425,6 +431,7 @@ export default function HomePage() {
 
                   <Link
                     href="/portfolio"
+                    prefetch={false}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-xs font-semibold text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
                   >
                     <span>All {portfolioProjects.length} Projects</span>
@@ -558,6 +565,7 @@ export default function HomePage() {
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <Link
                       href="/client-access"
+                      prefetch={false}
                       className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] text-sm font-semibold transition-colors"
                     >
                       <span>Open Client Portal</span>
@@ -565,6 +573,7 @@ export default function HomePage() {
                     </Link>
                     <Link
                       href="/technology"
+                      prefetch={false}
                       className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-sm font-semibold text-[var(--vz-text-primary)] transition-colors"
                     >
                       <span>Platform Architecture</span>
@@ -593,6 +602,7 @@ export default function HomePage() {
                   </h3>
                   <Link
                     href="/process"
+                    prefetch={false}
                     className="text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap"
                   >
                     Full Process →
@@ -724,6 +734,7 @@ export default function HomePage() {
                     <span>Try interactive sample:</span>
                     <Link
                       href="/track-project?id=VIZTR-DEMO"
+                      prefetch={false}
                       className="text-[var(--vz-accent)] hover:underline font-semibold"
                     >
                       VIZTR-DEMO →
@@ -766,6 +777,7 @@ export default function HomePage() {
                   <div className="flex flex-wrap items-center gap-4 pt-2">
                     <Link
                       href="/request-quote"
+                      prefetch={false}
                       className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#101316] font-display font-bold text-sm transition-colors"
                     >
                       <span>Request a Quote</span>
@@ -773,6 +785,7 @@ export default function HomePage() {
                     </Link>
                     <Link
                       href="/contact"
+                      prefetch={false}
                       className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-[#F3F0E9] font-display font-semibold text-sm transition-colors"
                     >
                       <span>Contact Our Directors</span>

@@ -17,7 +17,8 @@ const fontVars = {
   '--font-jetbrains-mono': "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
 } as CSSProperties;
 
-const SITE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://viztr.vercel.app';
+const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://viztr.vercel.app';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -65,17 +66,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script
           dangerouslySetInnerHTML={{
             __html: `
-              (function(){
-                if(typeof window==='undefined')return;
-                var OF=window.fetch;
-                window.fetch=function(){var a=arguments;if(a[1]&&a[1].headers){var h=a[1].headers;if(h instanceof Headers){var ks=[];h.forEach(function(v,k){if(/[^\\x00-\\xff]/.test(v))ks.push(k)});ks.forEach(function(k){h.delete(k)})}else if(typeof h==='object'){Object.keys(h).forEach(function(k){if(typeof h[k]==='string'&&/[^\\x00-\\xff]/.test(h[k]))delete h[k]})}}return OF.apply(this,a)};
-              })();
-            `,
-          }}
-        />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
               (function() {
                 try {
                   var saved = localStorage.getItem('viztr-theme') || 'dark';
@@ -93,7 +83,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             `,
           }}
         />
-        <GoogleTagManager />
       </head>
       <body
         className="min-h-screen flex flex-col antialiased bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] selection:bg-[var(--vz-accent)] selection:text-[var(--vz-accent-fg)]"
@@ -106,6 +95,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <GlobalViewers />
           </ThemeProvider>
         </NextAuthProvider>
+        <GoogleTagManager />
         {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
           <GoogleAnalytics measurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
         )}

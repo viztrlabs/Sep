@@ -128,6 +128,13 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|images/|assets/|robots.txt|sitemap.xml).*)',
+    {
+      source:
+        '/((?!_next/static|_next/image|_aistudio-iframe\\.js|favicon\\.ico|images/|assets/|robots\\.txt|sitemap\\.xml).*)',
+      missing: [
+        { type: 'header', key: 'next-router-prefetch' },
+        { type: 'header', key: 'purpose', value: 'prefetch' },
+      ],
+    },
   ],
 };

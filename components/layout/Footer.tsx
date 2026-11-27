@@ -90,7 +90,7 @@ export default function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 pb-12 border-b border-[var(--vz-border)]">
           {/* Brand & Newsletter */}
           <div className="lg:col-span-4 space-y-5">
-            <Link href="/" className="inline-flex items-center gap-2.5" aria-label="VizTR Home">
+            <Link href="/" prefetch={false} className="inline-flex items-center gap-2.5" aria-label="VizTR Home">
               <ViztrLogoMark className="w-8 h-8" variant="cyan" />
               <div>
                 <div className="font-display text-lg font-bold tracking-tight text-[var(--vz-text-primary)] leading-none">
@@ -148,13 +148,13 @@ export default function Footer() {
             </h3>
             <ul className="space-y-2.5 text-sm">
               <li>
-                <Link href="/studio" className="hover:text-[var(--vz-accent)] transition-colors">
+                <Link href="/studio" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   Studio Overview
                 </Link>
               </li>
               {STUDIO_SERVICES.map((svc) => (
                 <li key={svc.id}>
-                  <Link href={svc.href} className="hover:text-[var(--vz-accent)] transition-colors">
+                  <Link href={svc.href} prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                     {svc.title}
                   </Link>
                 </li>
@@ -169,13 +169,13 @@ export default function Footer() {
             </h3>
             <ul className="space-y-2.5 text-sm">
               <li>
-                <Link href="/xr-world" className="hover:text-[var(--vz-accent)] transition-colors">
+                <Link href="/xr-world" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   XR World Overview
                 </Link>
               </li>
               {XR_WORLD_SERVICES.map((svc) => (
                 <li key={svc.id}>
-                  <Link href={svc.href} className="hover:text-[var(--vz-accent)] transition-colors">
+                  <Link href={svc.href} prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                     {svc.title}
                   </Link>
                 </li>
@@ -190,37 +190,37 @@ export default function Footer() {
             </h3>
             <ul className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm">
               <li>
-                <Link href="/portfolio" className="hover:text-[var(--vz-accent)] transition-colors">
+                <Link href="/portfolio" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   Portfolio
                 </Link>
               </li>
               <li>
-                <Link href="/process" className="hover:text-[var(--vz-accent)] transition-colors">
+                <Link href="/process" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   Process
                 </Link>
               </li>
               <li>
-                <Link href="/technology" className="hover:text-[var(--vz-accent)] transition-colors">
+                <Link href="/technology" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   Technology
                 </Link>
               </li>
               <li>
-                <Link href="/track-project" className="hover:text-[var(--vz-accent)] transition-colors">
+                <Link href="/track-project" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   Track Project
                 </Link>
               </li>
               <li>
-                <Link href="/faq" className="hover:text-[var(--vz-accent)] transition-colors">
+                <Link href="/faq" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   FAQ
                 </Link>
               </li>
               <li>
-                <Link href="/about" className="hover:text-[var(--vz-accent)] transition-colors">
+                <Link href="/about" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   About
                 </Link>
               </li>
               <li>
-                <Link href="/request-quote" className="hover:text-[var(--vz-accent)] transition-colors">
+                <Link href="/request-quote" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   Request Quote
                 </Link>
               </li>
@@ -280,16 +280,16 @@ export default function Footer() {
           </div>
 
           <div className="flex flex-wrap items-center gap-5">
-            <Link href="/privacy-policy" className="hover:text-[var(--vz-text-primary)] transition-colors">
+            <Link href="/privacy-policy" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
               Privacy Policy
             </Link>
-            <Link href="/terms-conditions" className="hover:text-[var(--vz-text-primary)] transition-colors">
+            <Link href="/terms-conditions" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
               Terms
             </Link>
-            <Link href="/client-access" className="text-[var(--vz-accent)] font-semibold hover:underline">
+            <Link href="/client-access" prefetch={false} className="text-[var(--vz-accent)] font-semibold hover:underline">
               Client Portal
             </Link>
-            <Link href="/login" className="hover:text-[var(--vz-text-primary)] transition-colors">
+            <Link href="/login" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
               Team Sign In
             </Link>
           </div>

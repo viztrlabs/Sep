@@ -166,6 +166,7 @@ export default function SpatialMediaCard({
     return (
       <Link
         href={href}
+        prefetch={false}
         className="block w-full h-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vz-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--vz-bg-canvas)]"
       >
         {cardInner}

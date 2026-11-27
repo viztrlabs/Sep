@@ -60,6 +60,7 @@ export default function Header() {
         {/* Zone 1: Single-line Brand Wordmark */}
         <Link
           href="/"
+          prefetch={false}
           className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-[var(--vz-text-primary)] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vz-accent)] rounded-md"
           aria-label="VizTR Home"
         >
@@ -75,19 +76,19 @@ export default function Header() {
         >
           {!mounted ? (
             <>
-              <Link href="/studio" className={navLinkClass(pathname.startsWith('/studio'))}>
+              <Link href="/studio" prefetch={false} className={navLinkClass(pathname.startsWith('/studio'))}>
                 Studio
               </Link>
-              <Link href="/xr-world" className={navLinkClass(pathname.startsWith('/xr-world'))}>
+              <Link href="/xr-world" prefetch={false} className={navLinkClass(pathname.startsWith('/xr-world'))}>
                 XR World
               </Link>
-              <Link href="/portfolio" className={navLinkClass(pathname.startsWith('/portfolio'))}>
+              <Link href="/portfolio" prefetch={false} className={navLinkClass(pathname.startsWith('/portfolio'))}>
                 Portfolio
               </Link>
-              <Link href="/about" className={navLinkClass(pathname === '/about')}>
+              <Link href="/about" prefetch={false} className={navLinkClass(pathname === '/about')}>
                 About
               </Link>
-              <Link href="/contact" className={navLinkClass(pathname === '/contact')}>
+              <Link href="/contact" prefetch={false} className={navLinkClass(pathname === '/contact')}>
                 Contact
               </Link>
             </>
@@ -114,7 +115,7 @@ export default function Header() {
                     {item.label}
                   </a>
                 ) : (
-                  <Link key={item.id} href={safeUrl} className={navLinkClass(isActive)}>
+                  <Link key={item.id} href={safeUrl} prefetch={false} className={navLinkClass(isActive)}>
                     {item.label}
                   </Link>
                 );
@@ -134,6 +135,7 @@ export default function Header() {
                 >
                   <Link
                     href={safeUrl}
+                    prefetch={false}
                     className={`inline-flex items-center gap-1 ${navLinkClass(isActive)}`}
                   >
                     <span>{item.label}</span>
@@ -244,6 +246,7 @@ export default function Header() {
 
           <Link
             href="/request-quote"
+            prefetch={false}
             className="hidden sm:inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
           >
             Request Quote

@@ -88,6 +88,7 @@ function LoginContent() {
         <div className="flex items-center justify-between">
           <Link
             href="/"
+            prefetch={false}
             className="inline-flex items-center gap-1.5 text-xs font-mono text-neutral-500 hover:text-[#14171A] dark:hover:text-white transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
