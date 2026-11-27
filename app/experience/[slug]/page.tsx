@@ -1,0 +1,129 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import CanonicalExperienceHub from '@/components/experience/CanonicalExperienceHub';
+import { getServiceClient } from '@/lib/services/client';
+import {
+  CANONICAL_EXPERIENCES,
+  getCanonicalExperienceBySlug,
+} from '@/lib/xr/service-viewers';
+
+export const dynamic = 'force-dynamic';
+
+interface PageProps {
+  params: Promise<{ slug: string }>;
+}
+
+async function resolvePublicExperience(slug: string) {
+  const cleanSlug = String(slug || '').trim().toLowerCase();
+  if (!cleanSlug || !/^[a-z0-9-]+$/.test(cleanSlug)) return null;
+
+  const svc = getServiceClient();
+  if (svc) {
+    const { data: experience, error } = await svc
+      .from('experiences')
+      .select('*')
+      .eq('slug', cleanSlug)
+      .eq('status', 'published')
+      .maybeSingle();
+
+    if (!error && experience) {
+      const { data: configRow } = await svc
+        .from('experience_configs')
+        .select('config')
+        .eq('experience_id', experience.id)
+        .maybeSingle();
+
+      return {
+        source: 'supabase' as const,
+        experience,
+        config: (configRow?.config as Record<string, any>) || experience.metadata?.config || {},
+      };
+    }
+  }
+
+  const canonical = getCanonicalExperienceBySlug(cleanSlug);
+  if (!canonical) return null;
+
+  return {
+    source: 'canonical' as const,
+    experience: {
+      id: canonical.id,
+      slug: canonical.slug,
+      title: canonical.title,
+      description: canonical.description,
+      status: canonical.status,
+      published_at: canonical.published_at,
+      service_slug: canonical.serviceSlug,
+      metadata: {
+        serviceSlug: canonical.serviceSlug,
+        projectName: canonical.projectName,
+        clientName: canonical.clientName,
+        location: canonical.location,
+        heroImage: canonical.heroImage,
+        specs: canonical.specs,
+      },
+    },
+    config: canonical.config,
+  };
+}
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const resolved = await resolvePublicExperience(slug);
+  if (!resolved) {
+    return {
+      title: 'Experience Not Found | VizTR XR World',
+      description: 'Explore VizTR spatial architectural experiences across WebXR, WebAR, VR, Virtual Tour, and VizSplat.',
+    };
+  }
+  return {
+    title: `${resolved.experience.title} | VizTR Experience Hub`,
+    description:
+      resolved.experience.description ||
+      'Interactive architectural visualization delivered via VizTR XR World.',
+  };
+}
+
+export default async function PublicExperienceSlugPage({ params }: PageProps) {
+  const { slug } = await params;
+  const resolved = await resolvePublicExperience(slug);
+
+  if (!resolved) {
+    return (
+      <main className="min-h-screen bg-[#101316] text-[#F4F6F8] flex items-center justify-center px-6 py-16">
+        <div className="max-w-lg w-full rounded-2xl bg-[#161A1E] border border-white/10 p-8 text-center space-y-5">
+          <p className="text-xs font-mono text-[#63D7E8]">VizTR Experience Hub</p>
+          <h1 className="text-2xl font-display font-semibold">Experience Not Found</h1>
+          <p className="text-sm text-neutral-400">
+            This experience slug is either unpublished or does not exist. Explore one of our published XR World showcases below.
+          </p>
+          <div className="grid gap-2 pt-2 text-left">
+            {CANONICAL_EXPERIENCES.map((exp) => (
+              <Link
+                key={exp.slug}
+                href={`/experience/${exp.slug}`}
+                className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 hover:border-[#63D7E8]/60 text-xs font-mono transition-colors"
+              >
+                <span className="truncate">{exp.title}</span>
+                <span className="text-[#63D7E8] shrink-0 ml-3">Open</span>
+              </Link>
+            ))}
+          </div>
+          <div className="pt-2">
+            <Link href="/xr-world" className="text-xs font-mono text-neutral-400 hover:text-white">
+              Return to XR World Hub
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <CanonicalExperienceHub
+      experience={resolved.experience}
+      config={resolved.config}
+      source={resolved.source}
+    />
+  );
+}

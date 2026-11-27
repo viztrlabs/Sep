@@ -1,0 +1,355 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-background: var(--vz-bg-canvas);
+  --color-foreground: var(--vz-text-primary);
+  --color-surface: var(--vz-bg-surface);
+  --color-surface-elevated: var(--vz-bg-elevated);
+  --color-border: var(--vz-border);
+  --color-accent: var(--vz-accent);
+  --color-accent-foreground: var(--vz-accent-fg);
+  --color-muted: var(--vz-text-secondary);
+
+  /* Backwards-compatible semantic tokens for existing dashboard/editor surfaces */
+  --color-surface-dim: var(--vz-bg-canvas);
+  --color-surface-bright: var(--vz-bg-elevated);
+  --color-surface-container-lowest: var(--vz-bg-canvas);
+  --color-surface-container-low: var(--vz-bg-surface);
+  --color-surface-container: var(--vz-bg-surface);
+  --color-surface-container-high: var(--vz-bg-elevated);
+  --color-surface-container-highest: var(--vz-border);
+  --color-surface-variant: var(--vz-bg-elevated);
+  --color-on-surface: var(--vz-text-primary);
+  --color-on-surface-variant: var(--vz-text-secondary);
+  --color-outline: var(--vz-border-strong);
+  --color-outline-variant: var(--vz-border);
+  --color-primary: var(--vz-accent);
+  --color-on-primary: var(--vz-accent-fg);
+  --color-secondary: var(--vz-status-success);
+  --color-error: var(--vz-status-danger);
+  --color-on-background: var(--vz-text-primary);
+
+  --font-display: var(--font-manrope), 'Manrope', ui-sans-serif, system-ui, sans-serif;
+  --font-headline: var(--font-manrope), 'Manrope', ui-sans-serif, system-ui, sans-serif;
+  --font-manrope: var(--font-manrope), 'Manrope', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-body-sans), 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-body-sans), 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --radius-sm: 0.5rem;
+  --radius-DEFAULT: 0.875rem;
+  --radius-md: 1.125rem;
+  --radius-lg: 1.5rem;
+  --radius-xl: 2rem;
+  --radius-full: 9999px;
+}
+
+@layer base {
+  /* =========================================================================
+     OBSIDIAN SPATIAL — DARK DEFAULT (#101316 / #1B2025 / #303941 / #63D7E8)
+     ========================================================================= */
+  :root,
+  .dark,
+  [data-theme="dark"],
+  .theme-dark {
+    color-scheme: dark;
+
+    --vz-bg-canvas: #101316;
+    --vz-bg-surface: #1B2025;
+    --vz-bg-elevated: #232A31;
+    --vz-border: #303941;
+    --vz-border-strong: #414D58;
+    --vz-text-primary: #F3F0E9;
+    --vz-text-secondary: #929BA4;
+    --vz-text-tertiary: #6C7680;
+    --vz-accent: #63D7E8;
+    --vz-accent-hover: #83E3F1;
+    --vz-accent-fg: #101316;
+    --vz-accent-subtle: rgba(99, 215, 232, 0.12);
+    --vz-status-success: #34D399;
+    --vz-status-warning: #FBBF24;
+    --vz-status-danger: #F87171;
+    --vz-header-bg: rgba(16, 19, 22, 0.82);
+    --vz-shadow-card: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
+    --vz-shadow-hover: 0 22px 48px -14px rgba(0, 0, 0, 0.72);
+
+    /* Legacy compatibility aliases used by existing dashboard/editor components */
+    --bg-primary: var(--vz-bg-canvas);
+    --bg-secondary: var(--vz-bg-surface);
+    --bg-card: var(--vz-bg-surface);
+    --text-primary: var(--vz-text-primary);
+    --text-secondary: var(--vz-text-secondary);
+    --text-muted: var(--vz-text-secondary);
+    --border: var(--vz-border);
+    --border-subtle: var(--vz-border);
+    --primary: var(--vz-accent);
+    --primary-hover: var(--vz-accent-hover);
+    --secondary: var(--vz-status-success);
+    --accent: var(--vz-accent);
+    --accent-hover: var(--vz-accent-hover);
+    --accent-glow: rgba(99, 215, 232, 0.22);
+    --glass-bg: rgba(27, 32, 37, 0.84);
+    --glass-bg-hover: rgba(35, 42, 49, 0.92);
+    --glass-bg-subtle: rgba(16, 19, 22, 0.86);
+    --glass-border: rgba(48, 57, 65, 0.85);
+    --glass-border-hover: rgba(99, 215, 232, 0.45);
+    --glass-blur: 14px;
+    --glass-blur-heavy: 20px;
+    --glass-shadow: var(--vz-shadow-card);
+    --glass-shadow-hover: var(--vz-shadow-hover);
+  }
+
+  /* =========================================================================
+     ARCHITECTURAL MINIMAL — WARM IVORY LIGHT (#F3F0E9 / #FFFFFF / #0B7A8C)
+     ========================================================================= */
+  .light,
+  [data-theme="light"],
+  .theme-light {
+    color-scheme: light;
+
+    --vz-bg-canvas: #F3F0E9;
+    --vz-bg-surface: #FFFFFF;
+    --vz-bg-elevated: #FAF8F4;
+    --vz-border: #DDD8CE;
+    --vz-border-strong: #C8C1B4;
+    --vz-text-primary: #101316;
+    --vz-text-secondary: #525C66;
+    --vz-text-tertiary: #6B747E;
+    --vz-accent: #0B7A8C;
+    --vz-accent-hover: #086170;
+    --vz-accent-fg: #FFFFFF;
+    --vz-accent-subtle: rgba(11, 122, 140, 0.1);
+    --vz-status-success: #059669;
+    --vz-status-warning: #D97706;
+    --vz-status-danger: #DC2626;
+    --vz-header-bg: rgba(243, 240, 233, 0.86);
+    --vz-shadow-card: 0 10px 28px -12px rgba(16, 19, 22, 0.12);
+    --vz-shadow-hover: 0 22px 44px -14px rgba(16, 19, 22, 0.2);
+
+    /* Legacy compatibility aliases */
+    --bg-primary: var(--vz-bg-canvas);
+    --bg-secondary: var(--vz-bg-elevated);
+    --bg-card: var(--vz-bg-surface);
+    --text-primary: var(--vz-text-primary);
+    --text-secondary: var(--vz-text-secondary);
+    --text-muted: var(--vz-text-secondary);
+    --border: var(--vz-border);
+    --border-subtle: var(--vz-border);
+    --primary: var(--vz-accent);
+    --primary-hover: var(--vz-accent-hover);
+    --secondary: var(--vz-status-success);
+    --accent: var(--vz-accent);
+    --accent-hover: var(--vz-accent-hover);
+    --accent-glow: rgba(11, 122, 140, 0.18);
+    --glass-bg: rgba(255, 255, 255, 0.88);
+    --glass-bg-hover: rgba(255, 255, 255, 0.96);
+    --glass-bg-subtle: rgba(250, 248, 244, 0.88);
+    --glass-border: rgba(221, 216, 206, 0.95);
+    --glass-border-hover: rgba(11, 122, 140, 0.45);
+    --glass-blur: 14px;
+    --glass-blur-heavy: 20px;
+    --glass-shadow: var(--vz-shadow-card);
+    --glass-shadow-hover: var(--vz-shadow-hover);
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--vz-bg-canvas);
+    color: var(--vz-text-primary);
+    font-family: var(--font-body-sans), 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    line-height: 1.6;
+    overflow-x: hidden;
+    transition: background-color 200ms ease, color 200ms ease;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, h5, h6, .font-display, .font-headline {
+    font-family: var(--font-manrope), 'Manrope', ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* =========================================================================
+   FLUID EDITORIAL TYPOGRAPHY & CONTAINER SYSTEM
+   ========================================================================= */
+.vz-container {
+  width: 100%;
+  max-width: 1360px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1.25rem;
+  padding-right: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .vz-container {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .vz-container {
+    padding-left: 3rem;
+    padding-right: 3rem;
+  }
+}
+
+.container-ultrawide,
+.container-edge-to-edge {
+  width: 100%;
+  max-width: 1440px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1.25rem;
+  padding-right: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .container-ultrawide,
+  .container-edge-to-edge {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .container-ultrawide,
+  .container-edge-to-edge {
+    padding-left: 3rem;
+    padding-right: 3rem;
+  }
+}
+
+.vz-hero-title {
+  font-size: clamp(2.25rem, 4.4vw, 3.85rem);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.vz-section-title {
+  font-size: clamp(1.75rem, 2.8vw, 2.75rem);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* =========================================================================
+   FULL-BLEED SPATIAL CARD COMPOSITOR MOTION
+   ========================================================================= */
+.vz-media-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--vz-border);
+  background-color: var(--vz-bg-surface);
+  box-shadow: var(--vz-shadow-card);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 200ms ease,
+              box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.vz-media-card:hover,
+.vz-media-card:focus-within {
+  transform: translateY(-4px);
+  border-color: var(--vz-accent);
+  box-shadow: var(--vz-shadow-hover);
+}
+
+.vz-media-card-img {
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.vz-media-card:hover .vz-media-card-img,
+.vz-media-card:focus-within .vz-media-card-img {
+  transform: scale(1.06);
+}
+
+.vz-media-card-reveal {
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease;
+}
+
+/* =========================================================================
+   SURFACES & COMPATIBILITY UTILITIES (PRESERVED FOR DASHBOARDS/EDITORS)
+   ========================================================================= */
+.glass,
+.glass-card,
+.glass-panel,
+.glass-modal,
+.glass-dropdown {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+.hd-card {
+  background-color: var(--vz-bg-surface);
+  border: 1px solid var(--vz-border);
+  border-radius: 1rem;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.hd-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--vz-accent);
+  box-shadow: var(--vz-shadow-hover);
+}
+
+/* Dashboard Layout Utilities - Hide Public Header/Footer on Dashboard Views */
+.dashboard-layout #main-header,
+.dashboard-layout #main-footer {
+  display: none;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--vz-bg-canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--vz-border);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--vz-accent);
+}
+
+/* =========================================================================
+   ACCESSIBILITY: PREFERS-REDUCED-MOTION
+   ========================================================================= */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .vz-media-card,
+  .vz-media-card:hover,
+  .vz-media-card-img,
+  .vz-media-card:hover .vz-media-card-img,
+  .vz-media-card-reveal,
+  .hd-card,
+  .hd-card:hover {
+    transition: none !important;
+    transform: none !important;
+  }
+}

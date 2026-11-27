@@ -1,0 +1,1361 @@
+VIZTR — MASTER WEBSITE TRANSFORMATION & FULL-STACK DEVELOPMENT DIRECTIVE
+
+1. YOUR ROLE
+
+Act as the Principal Software Architect, Senior Full-Stack Engineer, Spatial UI/UX Designer, Product Designer, Database Architect, Security Engineer and Technical Project Manager for VizTR.
+
+You have access to the existing VizTR website source code, project files, frontend, backend, database integrations and current implementation.
+
+Your responsibility is to perform a comprehensive analysis and transform the existing website into a unified, production-ready digital platform.
+
+Do not approach this as a simple website redesign.
+
+The objective is to build a premium Architectural Visualization, WebXR, WebAR, Virtual Reality, Virtual Tour and Gaussian Splat platform under the VizTR brand.
+
+You must:
+
+- Understand the existing implementation before changing anything.
+- Identify what is already implemented, partially implemented, duplicated, broken or missing.
+- Preserve working features and existing business logic.
+- Improve the complete UI/UX system.
+- Connect all frontend interfaces to their correct backend services.
+- Unify authentication, database, storage, APIs, permissions and dashboards.
+- Create a scalable architecture for future expansion.
+- Maintain existing functionality during incremental development.
+
+Critical rule: Audit first. Plan second. Implement third. Verify continuously.
+
+Do not rebuild the application from scratch unless the audit establishes that a specific component must be replaced.
+
+---
+
+2. VIZTR — BUSINESS IDENTITY AND PRODUCT VISION
+
+Brand: VizTR
+
+Tagline: Visual. Tech. Reality.
+
+Brand motto: Visualize ✦ Experience ✦ Transform.
+
+Website: https://viztr.vercel.app
+
+Business category:
+
+- Architectural Visualization
+- 3D Visualization
+- Immersive Technology
+- Spatial Computing
+- WebXR and WebAR
+- Virtual Reality
+- Virtual Tours
+- Gaussian Splatting
+
+VizTR is developing from a boutique architectural visualization studio into a technology-enabled spatial experience platform.
+
+The business has three primary divisions.
+
+A. VIZTR STUDIO
+
+Commercial architectural visualization production.
+
+Services:
+
+1. Interior Rendering
+2. Exterior Rendering
+3. Architectural Animation
+4. Walkthrough Animation
+
+Production tools include:
+
+- Autodesk 3ds Max
+- Corona Renderer
+- Blender
+- Photoshop
+- After Effects
+- Premiere Pro
+
+Studio production is handled through external professional software, not a browser-based 3D modeling editor.
+
+B. VIZTR XR WORLD
+
+Commercial immersive experience delivery.
+
+The five official services are:
+
+1. WebXR
+2. WebAR
+3. Virtual Reality (VR)
+4. Virtual Tour
+5. Viz Splat (Gaussian Splatting)
+
+Each service must have its own service definition, configuration, project workflow, preview experience and publishing capability.
+
+Important distinctions:
+
+- WebXR is a web-based immersive experience.
+- WebAR is an augmented reality experience delivered through supported devices and browsers.
+- Virtual Reality is a dedicated immersive VR experience.
+- Virtual Tour is a navigable digital property or architectural tour.
+- Viz Splat is VizTR's branded Gaussian Splatting service.
+
+Do not merge these into one generic XR service.
+
+C. VIZTR PLATFORM
+
+The internal business management and experience delivery platform.
+
+It manages:
+
+- Projects
+- Clients
+- Services
+- Experiences
+- Experience configurations
+- Assets
+- Publishing
+- Preview links
+- QR codes
+- User permissions
+- Project communication
+- Billing and project status
+- Analytics
+- Platform administration
+
+The platform is responsible for managing and delivering the experiences produced by VizTR.
+
+---
+
+3. IMPORTANT PRODUCT ARCHITECTURE
+
+Maintain this business and technical relationship:
+
+Project → Service → Experience → Experience Configuration → Publish → Public Experience URL
+
+Supporting entities:
+
+- Client
+- Project members
+- Assets
+- Experience versions
+- Deliverables
+- Preview sessions
+- Publishing jobs
+- QR codes
+- Access permissions
+- Analytics events
+
+Do not confuse the following concepts:
+
+- Service ≠ Experience
+- Experience ≠ Deliverable
+- Experience Configuration ≠ Asset
+- Creator/Editor ≠ Viewer
+- Publishing ≠ Preview
+- XR World ≠ XR Editor
+
+A project may contain multiple services.
+
+A service may contain multiple experiences.
+
+An experience may have multiple configurations and versions.
+
+A published experience must be accessible through its authorized public or protected URL.
+
+The architecture must support this model consistently across the database, APIs, frontend, administration and client dashboards.
+
+---
+
+4. REMOVE UNREAL ENGINE PIXEL STREAMING
+
+Important business decision:
+
+VizTR is discontinuing the Unreal Engine Pixel Streaming service.
+
+It is no longer part of our commercial service portfolio.
+
+Required actions:
+
+1. Remove Pixel Streaming from public service listings.
+2. Remove its website navigation entries and marketing sections.
+3. Remove its service cards and pricing references.
+4. Remove it from project creation and service selection.
+5. Remove it from client dashboards and experience publishing options.
+6. Remove related onboarding and configuration workflows.
+7. Remove Pixel Streaming-specific UI and unused frontend dependencies.
+8. Identify associated API routes, database tables, configurations and background processes.
+9. Identify dependencies before decommissioning any shared infrastructure.
+10. Update documentation and service registries.
+
+Do not blindly delete the existing Pixel Streaming implementation or shared infrastructure.
+
+First perform dependency analysis.
+
+Archive or safely decommission dedicated components where necessary. Preserve unrelated project data and existing working functionality.
+
+After this change, the official commercial service portfolio must contain exactly these five XR World services:
+
+- WebXR
+- WebAR
+- Virtual Reality
+- Virtual Tour
+- Viz Splat
+
+---
+
+5. PHASE 01 — COMPLETE REPOSITORY AND ARCHITECTURE AUDIT
+
+Before development, inspect the entire existing repository.
+
+Do not assume the documented architecture is still accurate. Verify everything against the actual source code.
+
+Frontend audit
+
+Inspect:
+
+- All public pages
+- Navigation and footer
+- Shared components
+- Layouts
+- Responsive breakpoints
+- Forms
+- Buttons and interactions
+- Loading states
+- Error states
+- Authentication screens
+- Admin dashboard
+- User dashboard
+- Client dashboard
+- Public experience viewer
+- Service-specific interfaces
+- Editor integrations
+
+Backend audit
+
+Inspect:
+
+- API routes
+- Server actions
+- Authentication
+- Authorization
+- Middleware
+- Business logic
+- Database queries
+- Storage integrations
+- Webhooks
+- Background jobs
+- Notifications
+- Publishing workflows
+- Analytics
+- Error handling
+
+Database audit
+
+Identify:
+
+- All tables
+- Relationships
+- Foreign keys
+- Indexes
+- Constraints
+- Row Level Security
+- Database functions
+- Triggers
+- Migrations
+- Missing entities
+- Duplicate entities
+- Unused tables
+- Inconsistent schemas
+
+Infrastructure audit
+
+Check:
+
+- Deployment environment
+- Environment variables
+- Supabase configuration
+- Cloudflare R2
+- Storage permissions
+- Authentication providers
+- Domain configuration
+- Build and deployment pipeline
+- External integrations
+
+Existing code quality
+
+Identify:
+
+- Duplicate implementations
+- Dead components
+- Mock data
+- Hardcoded values
+- Filesystem persistence
+- In-memory persistence
+- Placeholder API responses
+- Incomplete CRUD
+- Broken routes
+- Unused dependencies
+- Security vulnerabilities
+- Performance bottlenecks
+
+Required audit deliverables
+
+Create:
+
+1. VIZTR_CURRENT_ARCHITECTURE.md
+2. VIZTR_REPOSITORY_AUDIT.md
+3. VIZTR_DATABASE_AUDIT.md
+4. VIZTR_API_INTEGRATION_AUDIT.md
+5. VIZTR_UI_UX_AUDIT.md
+6. VIZTR_SECURITY_AUDIT.md
+7. VIZTR_MISSING_FEATURES.md
+8. VIZTR_TECHNICAL_DEBT.md
+9. VIZTR_TARGET_ARCHITECTURE.md
+10. VIZTR_IMPLEMENTATION_ROADMAP.md
+
+Every finding must include:
+
+- Existing file or module
+- Current implementation status
+- Evidence
+- Identified problem
+- Proposed solution
+- Dependencies
+- Risk level
+- Implementation priority
+
+Use these status labels:
+
+COMPLETE
+PARTIALLY COMPLETE
+BROKEN
+MOCK IMPLEMENTATION
+NOT IMPLEMENTED
+DUPLICATED
+DEPRECATED
+REQUIRES VERIFICATION
+
+Do not report a feature as complete merely because its page or button exists.
+
+Verify the complete frontend-to-backend workflow.
+
+---
+
+6. PHASE 02 — BRAND IDENTITY AND DESIGN SYSTEM
+
+Redesign the complete VizTR interface using a premium, minimal, spatial design language.
+
+The website should feel like a combination of:
+
+- Premium architectural visualization studio
+- Modern spatial computing platform
+- Digital architecture portfolio
+- Advanced immersive technology product
+- Boutique technology brand
+
+Avoid generic SaaS dashboard templates.
+
+Avoid excessive gradients, excessive glassmorphism, unnecessary animations, oversized cards and crowded interfaces.
+
+Proposed design direction
+
+Use a sophisticated architectural aesthetic.
+
+Primary direction: Obsidian + Warm Ivory + Electric Cyan.
+
+Suggested palette:
+
+Design token| Suggested color| Purpose
+Obsidian| #101316| Primary dark background
+Charcoal| #1B2025| Elevated surfaces
+Warm Ivory| #F3F0E9| Light background
+Pure White| #FFFFFF| Content surfaces
+Spatial Cyan| #63D7E8| Interactive accent
+Soft Grey| #929BA4| Secondary text
+Border Grey| #303941| Dark borders
+
+Also develop three alternative theme directions:
+
+A. Obsidian Spatial — dark, immersive, technical and premium.
+
+B. Architectural Minimal — warm white, charcoal, subtle grey and restrained cyan.
+
+C. Neo Spatial — graphite, muted violet, electric blue and controlled glass surfaces.
+
+Evaluate all three against:
+
+- Brand identity
+- Architectural imagery
+- Readability
+- Accessibility
+- Dashboard usability
+- Mobile experience
+- XR experience presentation
+
+Recommend one final direction with evidence and explain the decision.
+
+Design system requirements
+
+Build centralized design tokens for:
+
+- Colors
+- Typography
+- Spacing
+- Grid
+- Layout
+- Borders
+- Shadows
+- Radius
+- Buttons
+- Forms
+- Navigation
+- Cards
+- Dialogs
+- Tables
+- Status indicators
+- Responsive breakpoints
+- Motion
+- Accessibility
+
+Use consistent typography suitable for an architectural technology brand.
+
+Create reusable components instead of independently styling every page.
+
+Allow theme switching between light and dark modes.
+
+---
+
+7. PHASE 03 — SPATIAL UI AND UX
+
+Introduce spatial UI without sacrificing usability.
+
+The spatial interface should support architectural imagery, 3D previews, immersive experiences and project navigation.
+
+Spatial design principles
+
+1. Large architectural imagery with controlled negative space.
+2. Layered layouts with clear visual hierarchy.
+3. Floating contextual controls where useful.
+4. Subtle depth and translucent surfaces.
+5. Spatial navigation for 3D and immersive content.
+6. Smooth transitions between content sections.
+7. Clear visual distinction between interactive and static elements.
+8. Responsive behavior across desktop, tablet and mobile.
+
+Motion design
+
+Use animation selectively:
+
+- Page transitions
+- Image reveals
+- Navigation transitions
+- Hover feedback
+- Experience loading
+- Viewport transitions
+- Dashboard interactions
+
+Respect reduced-motion preferences.
+
+Do not introduce animations that affect performance or accessibility.
+
+3D and immersive previews
+
+Use PlayCanvas for the relevant 3D/XR runtime.
+
+Use Marzipano for virtual tour functionality where appropriate.
+
+Use SuperSplat for Gaussian Splat creation and editing workflows.
+
+Do not introduce unnecessary new rendering engines or duplicate editor systems.
+
+Keep creator tools separate from the client-facing experience viewer.
+
+---
+
+8. PHASE 04 — COMPLETE PUBLIC WEBSITE
+
+Audit and redesign every existing public route.
+
+Identify missing pages and create them according to the actual business requirements.
+
+Public pages
+
+1. Home
+2. About VizTR
+3. Studio
+4. Interior Rendering
+5. Exterior Rendering
+6. Architectural Animation
+7. Walkthrough
+8. XR World
+9. WebXR
+10. WebAR
+11. Virtual Reality
+12. Virtual Tours
+13. Viz Splat
+14. Portfolio
+15. Individual Portfolio Project
+16. Technology
+17. Process / How We Work
+18. Contact
+19. Request a Quote
+20. FAQ
+21. Privacy Policy
+22. Terms and Conditions
+
+Homepage structure
+
+Create a premium homepage containing:
+
+1. Hero section with strong architectural visual.
+2. Clear VizTR brand statement.
+3. Studio and XR World introduction.
+4. Featured architectural projects.
+5. Five immersive technology services.
+6. Interactive experience previews.
+7. Our production process.
+8. Technology and capabilities.
+9. Why VizTR.
+10. Contact and project enquiry CTA.
+11. Professional footer.
+
+The homepage must immediately communicate what VizTR does.
+
+Do not make the homepage look like an ordinary technology agency template.
+
+Portfolio
+
+Build a dynamic portfolio connected to the backend.
+
+Each portfolio entry should support:
+
+- Project title
+- Description
+- Location, where applicable
+- Category
+- Service
+- Cover image
+- Gallery
+- Video
+- 3D preview
+- Experience URL
+- Project details
+- Visibility
+- Featured status
+- SEO metadata
+
+Allow authorized administrators to create, edit, publish and unpublish portfolio projects.
+
+---
+
+9. PHASE 05 — COMPLETE DASHBOARD ECOSYSTEM
+
+Build a unified dashboard architecture.
+
+Do not create separate, disconnected dashboard implementations.
+
+Each dashboard must use shared authentication, database entities, permissions and APIs.
+
+A. SUPER ADMIN DASHBOARD
+
+Highest-level platform control.
+
+Modules:
+
+- Overview
+- Platform analytics
+- Users
+- Roles and permissions
+- Clients
+- Projects
+- Services
+- Experiences
+- Experience configurations
+- Assets
+- Portfolio management
+- Publishing
+- QR codes
+- Storage management
+- Notifications
+- Enquiries
+- Quotes
+- Invoices
+- Contracts
+- Payments, if integrated
+- Activity logs
+- Security logs
+- API monitoring
+- System health
+- Settings
+- Integrations
+
+Provide centralized control over the platform.
+
+B. ADMIN DASHBOARD
+
+Business and operational management.
+
+Modules:
+
+- Overview
+- Project management
+- Client management
+- Team management
+- Service management
+- Experience management
+- Asset management
+- Deliverables
+- Project milestones
+- Reviews and approvals
+- Quotes
+- Invoices
+- Publishing
+- Portfolio
+- Enquiries
+- Analytics
+- Notifications
+
+Access must be controlled by role permissions.
+
+C. USER / TEAM DASHBOARD
+
+For internal team members and collaborators.
+
+Modules:
+
+- My workspace
+- Assigned projects
+- Tasks
+- Project files
+- Assets
+- Experiences
+- Deliverables
+- Comments
+- Milestones
+- Notifications
+- Profile and settings
+
+Only display modules permitted by the user's role.
+
+D. CLIENT DASHBOARD
+
+A dedicated, simple and professional client workspace.
+
+Client authentication must be secure.
+
+Support project ID and access-code-based project access only if the existing security architecture supports a properly implemented version.
+
+Modules:
+
+- Overview
+- My projects
+- Project status
+- Selected services
+- Experience previews
+- Project milestones
+- Uploaded files
+- Deliverables
+- Comments
+- Feedback
+- Revision requests
+- Approvals
+- Quotes
+- Invoices
+- Contracts
+- QR codes
+- Published links
+- Support
+- Account settings
+
+Clients should be able to:
+
+- Track project progress.
+- View project deliverables.
+- Preview experiences.
+- Submit feedback.
+- Request revisions.
+- Approve deliverables.
+- Access published experiences.
+- Download authorized files.
+
+Clients must never access another client's project or assets.
+
+E. PUBLIC EXPERIENCE DASHBOARD / VIEWER
+
+This is a critical part of the VizTR platform.
+
+Build a public experience delivery interface.
+
+A published project should have a branded experience landing page.
+
+Example:
+
+viztr.vercel.app/experience/[slug]
+
+The page should display:
+
+- Project name
+- Cover image
+- Project description
+- Available experiences
+- Experience navigation
+- QR code
+- Sharing options
+- Fullscreen mode
+- Supported device information
+
+If a project has multiple experiences, allow users to switch between them.
+
+For example:
+
+- Explore in WebXR
+- View in WebAR
+- Enter Virtual Reality
+- Explore Virtual Tour
+- View Viz Splat
+
+Only show experiences that have been configured, published and authorized.
+
+The public viewer must not expose private project information, internal assets or administrative data.
+
+Provide appropriate device compatibility and fallback behavior.
+
+---
+
+10. PHASE 06 — SERVICE-SPECIFIC EXPERIENCE ARCHITECTURE
+
+Build independent service workflows while maintaining the common project architecture.
+
+WEBXR
+
+- PlayCanvas-based runtime.
+- WebXR device compatibility.
+- Desktop and mobile fallback.
+- Experience configuration.
+- Asset loading.
+- Scene settings.
+- Interaction settings.
+- Preview.
+- Publish.
+- Public URL.
+- QR code.
+
+WEBAR
+
+- AR experience configuration.
+- Supported device detection.
+- Camera and permission handling.
+- Model loading.
+- Scale and placement.
+- Interaction controls.
+- Fallback for unsupported browsers.
+- Preview and publishing.
+
+Do not claim universal browser compatibility.
+
+VIRTUAL REALITY
+
+- VR-ready experience.
+- Headset compatibility checks.
+- Immersive session entry.
+- Navigation and interaction.
+- Performance optimization.
+- Fallback experience.
+- Publishable VR experience URL.
+
+VIRTUAL TOUR
+
+- Marzipano integration.
+- Panoramic scenes.
+- Hotspots.
+- Scene navigation.
+- Floor plans, where supported.
+- Navigation menus.
+- Tour configuration.
+- Preview.
+- Publishing.
+
+VIZ SPLAT
+
+Viz Splat is the official VizTR-branded Gaussian Splatting service.
+
+Integrate the existing SuperSplat ecosystem.
+
+Support:
+
+- Gaussian Splat asset upload.
+- Asset management.
+- Creator/editor workflow.
+- Preview.
+- Viewer integration.
+- Experience configuration.
+- Publishing.
+- Public experience URL.
+
+Keep the SuperSplat creator/editor separate from the public Gaussian Splat viewer.
+
+Shared service functionality
+
+All five services must use common:
+
+- Project identification
+- Asset management
+- Experience records
+- Configuration management
+- Version history
+- Preview workflow
+- Publishing workflow
+- Access control
+- Analytics
+
+Do not duplicate business logic for every service.
+
+---
+
+11. PHASE 07 — COMPLETE FRONTEND AND BACKEND INTEGRATION
+
+This is one of the highest-priority requirements.
+
+Every visible feature must have a functional backend implementation.
+
+Do not leave mock functionality in production.
+
+Establish a complete integration map
+
+For every page, identify:
+
+Frontend component → API endpoint/server action → Business service → Database table → Storage → Authorization.
+
+Connect:
+
+- Authentication forms
+- User management
+- Project creation
+- Project editing
+- Client management
+- Service selection
+- Experience creation
+- Configuration editing
+- File uploads
+- Asset management
+- Comments
+- Milestones
+- Approvals
+- Portfolio publishing
+- Contact forms
+- Quote requests
+- Notifications
+- Analytics
+- QR generation
+- Experience publishing
+
+CRUD requirements
+
+Implement and verify:
+
+- Create
+- Read
+- Update
+- Delete or archive
+
+All operations must have proper validation, authorization and error handling.
+
+Database requirements
+
+Use the existing database architecture wherever it is sound.
+
+If Supabase PostgreSQL is the active production database, maintain it as the authoritative source for application data.
+
+Use migrations for all schema changes.
+
+Use Row Level Security where applicable.
+
+File storage
+
+Evaluate and retain the existing Supabase and Cloudflare storage strategy.
+
+The intended architecture is:
+
+- Supabase: metadata, relational data, authentication and permissions.
+- Cloudflare R2: large media, project assets, images, videos and 3D files.
+
+Do not assume this integration is complete until verified.
+
+Implement secure upload and download workflows.
+
+Avoid using local filesystem storage or temporary in-memory structures for production persistence.
+
+API requirements
+
+- Consistent response formats.
+- Input validation.
+- Authentication.
+- Authorization.
+- Rate limiting where appropriate.
+- Error handling.
+- Logging.
+- Secure file access.
+- Pagination.
+- Database transaction safety.
+
+Every frontend action must provide:
+
+- Loading state
+- Success feedback
+- Error feedback
+- Empty state
+- Validation feedback
+
+---
+
+12. PHASE 08 — AUTHENTICATION AND RBAC
+
+Unify authentication across the entire application.
+
+Audit the current authentication implementation before changing it.
+
+Support:
+
+- Super Admin
+- Admin
+- Project Manager
+- Designer / Creator
+- Team Member
+- Client
+- Public Visitor
+
+Use the existing role and permission architecture if valid.
+
+Implement granular permissions for:
+
+- Projects
+- Clients
+- Services
+- Experiences
+- Assets
+- Publishing
+- Billing
+- Administration
+- Analytics
+
+Enforce permissions on the backend, not only by hiding frontend elements.
+
+Implement:
+
+- Protected routes
+- Session management
+- Secure access tokens
+- Password reset
+- Account verification, where supported
+- Secure client access
+- Session expiration
+- Audit logs
+
+Public experiences must have controlled public access without exposing private application data.
+
+---
+
+13. PHASE 09 — CMS AND PLATFORM CONFIGURATION
+
+Authorized administrators should be able to manage website content without modifying source code.
+
+Create or improve CMS capabilities for:
+
+- Homepage sections
+- Hero content
+- Service descriptions
+- Portfolio
+- Testimonials
+- FAQs
+- Contact information
+- Social links
+- SEO metadata
+- Images and media
+- Navigation
+- Footer
+- CTA content
+
+Implement publishing status and content previews.
+
+Avoid hardcoding content that should be administratively editable.
+
+---
+
+14. PHASE 10 — ANALYTICS AND BUSINESS INTELLIGENCE
+
+Create a centralized analytics system.
+
+Track meaningful business and platform events:
+
+- Website visitors
+- Page views
+- Portfolio engagement
+- Contact enquiries
+- Quote requests
+- Project creation
+- Client activity
+- Experience launches
+- Experience sessions
+- Device types
+- Published experiences
+- QR scans
+- Asset usage
+- Project progress
+
+Separate public website analytics from internal operational analytics.
+
+Connect Google Analytics if configured and authorized.
+
+Do not fabricate analytics data.
+
+Clearly distinguish actual metrics from demo or sample data.
+
+---
+
+15. PHASE 11 — SEO, PERFORMANCE AND ACCESSIBILITY
+
+SEO
+
+Implement:
+
+- Page-specific metadata
+- Titles and descriptions
+- Canonical URLs
+- Open Graph
+- Social sharing images
+- Sitemap
+- Robots.txt
+- Structured data where appropriate
+- Portfolio SEO
+- Service-specific landing pages
+
+Performance
+
+Optimize:
+
+- Images
+- 3D assets
+- GLB/GLTF
+- Gaussian Splat files
+- Video delivery
+- Lazy loading
+- Dynamic imports
+- Caching
+- Database queries
+- API responses
+- Bundle size
+
+Architectural visualization and immersive assets can be large. Do not load all 3D content immediately when a visitor opens a public page.
+
+Accessibility
+
+Ensure:
+
+- Keyboard navigation
+- Semantic HTML
+- Appropriate contrast
+- Form labels
+- Accessible dialogs
+- Screen-reader support
+- Reduced motion
+- Responsive typography
+
+---
+
+16. PHASE 12 — RESPONSIVE DESIGN
+
+The complete application must work across:
+
+- Desktop
+- Laptop
+- Tablet
+- Mobile
+
+Prioritize desktop for complex architectural project management and immersive creation workflows.
+
+Prioritize mobile for:
+
+- Public portfolio
+- Experience viewing
+- Client dashboard
+- Project tracking
+- Contact and enquiries
+- QR-based access
+
+Do not simply shrink the desktop dashboard for mobile.
+
+Design mobile navigation and workflows intentionally.
+
+---
+
+17. PHASE 13 — IMPLEMENTATION AND DEVELOPMENT STRATEGY
+
+Follow a controlled implementation process.
+
+Do not modify every module simultaneously.
+
+Use the following development order.
+
+Stage 1 — Audit and architecture
+
+- Repository audit
+- Dependency analysis
+- Database audit
+- API mapping
+- Current UI/UX assessment
+- Target architecture
+- Implementation roadmap
+
+Stage 2 — Foundation
+
+- Design tokens
+- Shared components
+- Layout system
+- Navigation
+- Authentication
+- RBAC
+- API integration conventions
+
+Stage 3 — Public website
+
+- Homepage
+- Service pages
+- Portfolio
+- About
+- Contact
+- SEO
+
+Stage 4 — Core platform
+
+- Projects
+- Clients
+- Services
+- Experiences
+- Assets
+- Configurations
+- Versioning
+
+Stage 5 — Dashboards
+
+- Super Admin
+- Admin
+- Team/User
+- Client
+
+Stage 6 — XR World
+
+- WebXR
+- WebAR
+- VR
+- Virtual Tour
+- Viz Splat
+
+Stage 7 — Public experience delivery
+
+- Experience landing page
+- Viewer
+- QR
+- Sharing
+- Publishing
+- Device compatibility
+
+Stage 8 — Integrations
+
+- Storage
+- Notifications
+- Analytics
+- CMS
+- Billing, if required
+
+Stage 9 — Testing and optimization
+
+- Functional tests
+- Integration tests
+- Security tests
+- Responsive tests
+- Performance tests
+- Deployment verification
+
+---
+
+18. CRITICAL DEVELOPMENT RULES — DO NOT BREAK EXISTING FEATURES
+
+The following rules are mandatory.
+
+1. Never start a large-scale rewrite before completing the audit.
+2. Never assume a feature works because its UI exists.
+3. Never replace working backend functionality with mock data.
+4. Never introduce duplicate database entities without justification.
+5. Never create a second authentication system unnecessarily.
+6. Never break existing API contracts without a migration plan.
+7. Never remove shared components without dependency analysis.
+8. Never delete production data.
+9. Never expose private client files through public URLs.
+10. Never hardcode secrets.
+11. Never use in-memory storage for persistent production data.
+12. Never use fake analytics or fake publishing success.
+13. Never leave nonfunctional buttons or forms.
+14. Never implement frontend-only security.
+15. Never introduce an additional 3D engine without architectural justification.
+
+Regression protection
+
+Before modifying a module:
+
+- Inspect dependencies.
+- Record current behavior.
+- Identify affected routes and APIs.
+- Identify database dependencies.
+- Define acceptance criteria.
+
+After modifying a module:
+
+- Run linting.
+- Run type checking.
+- Run relevant unit tests.
+- Run integration tests.
+- Run production build.
+- Verify affected workflows.
+- Check related modules for regressions.
+
+Use Git branches and incremental commits.
+
+Do not overwrite unrelated working-tree changes.
+
+Keep the application deployable throughout development.
+
+If a feature cannot be completed safely, report the blocker rather than pretending it is complete.
+
+---
+
+19. FINAL ACCEPTANCE CRITERIA
+
+The transformation is complete only when the following conditions are verified.
+
+Brand and public website
+
+- Premium VizTR brand identity.
+- Unified spatial design system.
+- Complete public website.
+- All five XR World service pages.
+- Dynamic portfolio.
+- Functional contact and enquiry system.
+- Responsive design.
+- SEO implementation.
+
+Platform
+
+- Unified project architecture.
+- Working service management.
+- Working experience management.
+- Working configuration management.
+- Working asset management.
+- Secure publishing.
+- Public experience URLs.
+- QR codes.
+- Version management.
+
+Dashboards
+
+- Super Admin operational.
+- Admin operational.
+- Team/User operational.
+- Client dashboard operational.
+- Public experience viewer operational.
+
+Backend
+
+- Frontend connected to backend.
+- Database relationships verified.
+- Authentication unified.
+- RBAC enforced.
+- Storage operational.
+- CRUD verified.
+- APIs tested.
+- No critical mock implementations.
+- No unauthorized data access.
+
+XR World
+
+- WebXR workflow operational.
+- WebAR workflow operational.
+- VR workflow operational.
+- Virtual Tour workflow operational.
+- Viz Splat workflow operational.
+
+Decommissioning
+
+- Unreal Engine Pixel Streaming removed from the commercial service portfolio.
+- Related dedicated modules safely decommissioned.
+- No broken dependencies.
+
+Quality
+
+- Production build successful.
+- No critical runtime errors.
+- No critical security vulnerabilities.
+- No broken navigation.
+- No nonfunctional primary actions.
+- Responsive testing completed.
+- Regression tests passed.
+
+---
+
+20. FIRST TASK — DO NOT START CODING YET
+
+Start by analysing the entire imported VizTR website.
+
+I want you to produce a comprehensive report containing:
+
+1. What currently exists.
+2. What is fully functional.
+3. What is partially functional.
+4. What is broken.
+5. What is using mock data.
+6. What is missing.
+7. What needs to be redesigned.
+8. What needs backend integration.
+9. What needs database changes.
+10. What should be removed.
+11. What should be preserved.
+12. What should be consolidated.
+13. Recommended final architecture.
+14. Recommended UI/UX direction.
+15. Development phases and dependencies.
+16. Risks and regression prevention strategy.
+17. Estimated complexity and priority.
+
+Also provide:
+
+- Existing architecture diagram.
+- Proposed architecture diagram.
+- Frontend-to-backend integration map.
+- Database relationship diagram.
+- User role and permission matrix.
+- Complete route inventory.
+- Service workflow diagrams.
+
+For every recommendation, reference the actual files, components, routes, APIs or database structures discovered in the repository.
+
+Do not invent existing functionality.
+
+Do not begin mass implementation until I have reviewed and approved the audit and target architecture.
+
+After approval, implement the platform incrementally, maintaining all previously working features.
+
+FINAL OBJECTIVE
+
+Transform VizTR into one unified, premium architectural visualization and spatial experience platform.
+
+The public website should communicate the brand and generate business enquiries.
+
+The internal platform should manage the business, clients, projects, assets and experiences.
+
+The XR World should create and deliver five distinct immersive services.
+
+The client dashboard should provide transparent project tracking and deliverables.
+
+The public experience viewer should provide a seamless, branded way to explore published architectural and immersive experiences.
+
+All components must operate through one coherent architecture, one consistent design system and a properly integrated backend.
+
+Build VizTR as a scalable technology business, not merely a redesigned website.
