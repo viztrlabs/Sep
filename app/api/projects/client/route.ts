@@ -7,30 +7,53 @@ import { requireAuth } from '@/lib/api-guard';
 export async function GET(req: NextRequest) {
   const guard = await requireAuth(req);
   if (guard.error) return guard.error;
-  const { session, role } = guard;
+  const { email, role } = guard;
 
   const { searchParams } = new URL(req.url);
   const clientId = searchParams.get('clientId');
   const clientEmail = searchParams.get('clientEmail');
   const clientName = searchParams.get('clientName');
 
-  // For client role, restrict to their own projects by email
-  const isClient = role === 'client';
-  const userEmail = session?.user?.email;
+  // For client/viewer role, restrict strictly to their own projects by email (fail closed if missing)
+  const isClient = role === 'client' || role === 'viewer';
+  const userEmail = email;
+  if (isClient && !userEmail) {
+    return NextResponse.json({
+      success: true,
+      count: 0,
+      data: [],
+      projects: [],
+      source: 'restricted',
+    });
+  }
 
   // Try Supabase first if configured
   if (isSupabaseAdminReady()) {
-    const rows = await listProjectsSupabase({
-      clientId: clientId || undefined,
-      clientEmail: isClient && userEmail ? userEmail : (clientEmail || undefined),
-      clientName: clientName || undefined,
-    });
+    const rows = await listProjectsSupabase();
     if (rows !== null) {
+      let scopedRows = rows;
+      if (isClient && userEmail) {
+        scopedRows = scopedRows.filter(
+          (p) => p.clientEmail?.toLowerCase() === userEmail.toLowerCase()
+        );
+      } else {
+        if (clientId) scopedRows = scopedRows.filter((p) => p.clientId === clientId);
+        if (clientEmail) {
+          scopedRows = scopedRows.filter(
+            (p) => p.clientEmail?.toLowerCase() === clientEmail.toLowerCase()
+          );
+        }
+        if (clientName) {
+          scopedRows = scopedRows.filter((p) =>
+            p.clientName?.toLowerCase().includes(clientName.toLowerCase())
+          );
+        }
+      }
       return NextResponse.json({
         success: true,
-        count: rows.length,
-        data: rows,
-        projects: rows,
+        count: scopedRows.length,
+        data: scopedRows,
+        projects: scopedRows,
         source: 'supabase',
       });
     }

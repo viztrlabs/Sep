@@ -1,209 +1,424 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import RoleLayout from '@/app/app/RoleLayout';
-import { StatusBadge } from '@/components/workspace/WorkspaceDataTable';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
+import { useAppStore } from '@/lib/store';
+import {
+  CreateProjectDialog,
+  ProjectInspectorDrawer,
+  formatLabel,
+  projectStatusTone,
+} from '@/components/dashboard/AdminProjectModals';
+import {
+  Button,
+  DataTable,
+  ErrorState,
+  PageHeader,
+  SectionHeader,
+  StatusLabel,
+  Surface,
+  type DataTableColumn,
+} from '@/components/ui';
+import type { Project } from '@/lib/frontend/types';
 import {
   ArrowRight,
-  ArrowUpRight,
+  Calendar,
+  Check,
   CheckCircle2,
-  DollarSign,
   FolderOpen,
   Plus,
   Target,
   Users,
 } from 'lucide-react';
 
-interface OverviewProject {
-  id: string;
-  name: string;
-  service: string;
-  status: string;
-  progress: number;
-  budget: string;
-}
-
-const FALLBACK_PROJECTS: OverviewProject[] = [
-  { id: 'VIZTR-882', name: 'Nordic Cliffside Pavilion', service: 'Still Renders', status: 'In Progress', progress: 75, budget: '$48,500' },
-  { id: 'VIZTR-883', name: 'Azure Horizon Residences', service: 'Walkthrough & Animation', status: 'In Review', progress: 85, budget: '$89,000' },
-  { id: 'VIZTR-884', name: 'Glass Pavilion WebXR Deck', service: 'WebXR', status: 'Approved', progress: 100, budget: '$62,000' },
-  { id: 'VIZTR-885', name: 'Atrium Heritage VizSplat', service: 'VizSplat', status: 'Published', progress: 100, budget: '$34,000' },
-];
-
 export default function AdminDashboard() {
-  const [projects, setProjects] = useState<OverviewProject[]>(FALLBACK_PROJECTS);
-  const [counts, setCounts] = useState({ projects: 4, enquiries: 3, experiences: 5, bookings: 3 });
+  const {
+    state,
+    uiMode,
+    setUiMode,
+    activeProfile,
+    submitApprovalDecision,
+    updateLeadStatus,
+  } = useFrontendData();
+  const { showToast } = useAppStore();
 
-  useEffect(() => {
-    let active = true;
-    fetch('/api/workspace?scope=admin', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload) => {
-        if (!active || !payload?.success) return;
-        if (payload.counts) {
-          setCounts({
-            projects: payload.counts.projects || FALLBACK_PROJECTS.length,
-            enquiries: payload.counts.enquiries || 3,
-            experiences: payload.counts.experiences || 5,
-            bookings: payload.counts.bookings || 3,
-          });
-        }
-        if (Array.isArray(payload.projects) && payload.projects.length > 0) {
-          setProjects(
-            payload.projects.slice(0, 6).map((p: any) => ({
-              id: p.id,
-              name: p.name,
-              service: p.service_slug || 'Studio',
-              status: p.status || 'In Progress',
-              progress: typeof p.progress === 'number' ? p.progress : 60,
-              budget: p.budget_amount ? `$${Number(p.budget_amount).toLocaleString()}` : '—',
-            }))
-          );
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+
+  const openLeads = useMemo(
+    () => state.leads.filter((l) => l.status === 'new' || l.status === 'qualified' || l.status === 'proposal_sent'),
+    [state.leads]
+  );
+
+  const pendingApprovals = useMemo(
+    () =>
+      state.approvals.filter(
+        (a) => a.state === 'pending' || a.state === 'changes_requested'
+      ),
+    [state.approvals]
+  );
+
+  const scheduledMeetings = useMemo(
+    () => state.meetings.filter((m) => m.status === 'scheduled'),
+    [state.meetings]
+  );
+
+  const totalBudgetUsd = useMemo(
+    () => state.projects.reduce((sum, p) => sum + p.budgetUsd, 0),
+    [state.projects]
+  );
+
+  const projectColumns: Array<DataTableColumn<Project>> = [
+    {
+      key: 'project',
+      header: 'Commission & Client',
+      render: (row) => (
+        <div className="min-w-0">
+          <div className="font-semibold text-[var(--vz-text-primary)] truncate">{row.title}</div>
+          <div className="text-xs text-[var(--vz-text-secondary)] truncate">
+            <span className="font-mono text-[var(--vz-text-tertiary)]">{row.code}</span> ·{' '}
+            {row.clientOrganization}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'services',
+      header: 'Scoped Services',
+      render: (row) => {
+        const studio = row.services.filter((s) => s.pillar === 'studio').length;
+        const xr = row.services.filter((s) => s.pillar === 'xr-world').length;
+        return (
+          <div className="text-xs font-mono text-[var(--vz-text-secondary)]">
+            {row.services.length} total{' '}
+            <span className="text-[var(--vz-text-tertiary)]">
+              ({studio} Studio · {xr} XR)
+            </span>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'progress',
+      header: 'Progress',
+      render: (row) => (
+        <div className="w-28 space-y-1">
+          <div className="flex justify-between text-[11px] font-mono tabular-nums text-[var(--vz-text-secondary)]">
+            <span>{row.spentHours}h</span>
+            <span>{row.progressPercent}%</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] overflow-hidden">
+            <div
+              className="h-full bg-[var(--vz-accent)] rounded-full"
+              style={{ width: `${Math.min(100, Math.max(0, row.progressPercent))}%` }}
+            />
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'budget',
+      header: 'Contract',
+      align: 'right',
+      mono: true,
+      render: (row) => `$${row.budgetUsd.toLocaleString('en-US')}`,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (row) => (
+        <StatusLabel tone={projectStatusTone(row.status)} label={formatLabel(row.status)} />
+      ),
+    },
+  ];
 
   return (
     <RoleLayout role="admin">
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-          <div>
-            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#0B7A8C] dark:text-[#63D7E8]">
-              Studio Operations
-            </p>
-            <h1 className="text-2xl sm:text-3xl font-display font-semibold mt-1">Admin Dashboard</h1>
-            <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">
-              Manage active Studio &amp; XR World commissions, client enquiries, approvals, and team delivery.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Link
-              href="/app/admin/leads"
-              className="px-3.5 py-2 rounded-lg text-xs font-mono border border-black/10 dark:border-white/15 bg-white dark:bg-[#161A1E] hover:border-[#0B7A8C] dark:hover:border-[#63D7E8] transition-colors"
-            >
-              Review Leads
-            </Link>
-            <Link
-              href="/app/user/projects/new"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-mono font-semibold bg-[#0B7A8C] dark:bg-[#63D7E8] text-white dark:text-[#0B0E11] hover:opacity-90 transition-opacity"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              New Project
-            </Link>
-          </div>
-        </div>
-
-        {/* KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[
-            { label: 'Active Projects', value: String(counts.projects), sub: 'Studio + XR World', icon: FolderOpen },
-            { label: 'Open Enquiries', value: String(counts.enquiries), sub: 'Quote pipeline', icon: Target },
-            { label: 'Published XR Nodes', value: String(counts.experiences), sub: 'WebXR / Tour / Splat', icon: CheckCircle2 },
-            { label: 'Scheduled Reviews', value: String(counts.bookings), sub: 'Client walkthroughs', icon: DollarSign },
-          ].map((kpi) => {
-            const Icon = kpi.icon;
-            return (
-              <div
-                key={kpi.label}
-                className="rounded-xl bg-white dark:bg-[#161A1E] border border-black/10 dark:border-white/10 p-5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-neutral-500">
-                    {kpi.label}
-                  </span>
-                  <Icon className="w-4 h-4 text-[#0B7A8C] dark:text-[#63D7E8]" />
-                </div>
-                <p className="text-2xl font-mono tabular-nums font-semibold mt-3">{kpi.value}</p>
-                <p className="text-[11px] font-mono text-neutral-500 mt-1">{kpi.sub}</p>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Projects & Quick Actions */}
-        <div className="grid lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 rounded-xl bg-white dark:bg-[#161A1E] border border-black/10 dark:border-white/10 overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-black/10 dark:border-white/10">
-              <h2 className="text-sm font-mono uppercase tracking-wider font-semibold">Active Production Queue</h2>
-              <Link
-                href="/app/admin/projects"
-                className="text-xs font-mono text-[#0B7A8C] dark:text-[#63D7E8] hover:underline inline-flex items-center gap-1"
-              >
-                View All <ArrowRight className="w-3.5 h-3.5" />
+        <PageHeader
+          eyebrow="Studio Operations · Admin / Project Management"
+          title="Project Management Desk"
+          description="Orchestrate active VizTR Studio and XR World commissions, attach canonical services, triage inbound public leads, and clear client sign-off gates."
+          actions={
+            <>
+              <Link href="/app/admin/leads">
+                <Button variant="secondary" size="sm">
+                  <Target className="w-3.5 h-3.5" />
+                  Leads ({openLeads.length})
+                </Button>
               </Link>
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
+                <Plus className="w-3.5 h-3.5" />
+                New Project
+              </Button>
+            </>
+          }
+        />
+
+        {/* KPI STRIP */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Surface padding="sm" className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
+              <span>Active Commissions</span>
+              <FolderOpen className="w-4 h-4 text-[var(--vz-accent)]" />
             </div>
-            <div className="divide-y divide-black/5 dark:divide-white/5">
-              {projects.map((project) => (
-                <Link
-                  key={project.id}
-                  href={`/app/client/projects/${project.id}`}
-                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 px-5 py-4 hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm truncate">{project.name}</span>
-                      <span className="text-[10px] font-mono text-neutral-500">{project.id}</span>
-                    </div>
-                    <p className="text-xs font-mono text-neutral-500 mt-0.5">
-                      {project.service} · {project.budget}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-4 shrink-0">
-                    <div className="w-28">
-                      <div className="flex justify-between text-[10px] font-mono tabular-nums text-neutral-500 mb-1">
-                        <span>Progress</span>
-                        <span>{project.progress}%</span>
+            <div className="text-2xl font-display font-semibold font-mono tabular-nums">
+              {state.projects.length}
+            </div>
+            <div className="text-xs font-mono text-[var(--vz-text-secondary)] tabular-nums">
+              ${totalBudgetUsd.toLocaleString('en-US')} contract pipeline
+            </div>
+          </Surface>
+
+          <Surface padding="sm" className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
+              <span>Open Leads &amp; Briefs</span>
+              <Target className="w-4 h-4 text-[var(--vz-accent)]" />
+            </div>
+            <div className="text-2xl font-display font-semibold font-mono tabular-nums">
+              {openLeads.length}
+            </div>
+            <div className="text-xs font-mono text-[var(--vz-text-secondary)]">
+              Synced from Quote &amp; Contact forms
+            </div>
+          </Surface>
+
+          <Surface padding="sm" className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
+              <span>Pending Approvals</span>
+              <CheckCircle2 className="w-4 h-4 text-[var(--vz-warning)]" />
+            </div>
+            <div className="text-2xl font-display font-semibold font-mono tabular-nums">
+              {pendingApprovals.length}
+            </div>
+            <div className="text-xs font-mono text-[var(--vz-text-secondary)]">
+              Client review &amp; revision gates
+            </div>
+          </Surface>
+
+          <Surface padding="sm" className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
+              <span>Scheduled Reviews</span>
+              <Calendar className="w-4 h-4 text-[var(--vz-success)]" />
+            </div>
+            <div className="text-2xl font-display font-semibold font-mono tabular-nums">
+              {scheduledMeetings.length}
+            </div>
+            <div className="text-xs font-mono text-[var(--vz-text-secondary)]">
+              Synced from Book Consultation
+            </div>
+          </Surface>
+        </div>
+
+        {uiMode === 'error' ? (
+          <ErrorState
+            title="Unable to sync Admin operations state"
+            description="A simulated preview error is active. Click retry to restore live project operations."
+            onRetry={() => setUiMode('ready')}
+          />
+        ) : (
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            {/* LEFT: ACTIVE COMMISSIONS TABLE (8 COLS) */}
+            <div className="xl:col-span-8 space-y-3">
+              <SectionHeader
+                title="Active Production Queue"
+                description="Select any commission to inspect services, attach canonical XR formats, log hours, or jump to Builder."
+                actions={
+                  <Link
+                    href="/app/admin/projects"
+                    className="text-xs font-mono text-[var(--vz-accent)] hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>All Projects</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                }
+              />
+              <DataTable
+                loading={uiMode === 'loading'}
+                columns={projectColumns}
+                rows={state.projects}
+                rowKey={(row) => row.id}
+                onRowClick={(row) => setSelectedProjectId(row.id)}
+                emptyTitle="No commissions yet"
+                emptyDescription="Create your first VizTR Studio or XR World commission to populate the pipeline."
+              />
+            </div>
+
+            {/* RIGHT: APPROVALS + LEADS + MEETINGS (4 COLS) */}
+            <div className="xl:col-span-4 space-y-5">
+              {/* Pending Approvals */}
+              <Surface padding="md" className="space-y-4">
+                <SectionHeader
+                  title="Client Approval Gates"
+                  actions={
+                    <Link
+                      href="/app/admin/approvals"
+                      className="text-xs font-mono text-[var(--vz-accent)] hover:underline"
+                    >
+                      View all
+                    </Link>
+                  }
+                />
+                {pendingApprovals.length === 0 ? (
+                  <p className="text-xs text-[var(--vz-text-tertiary)]">
+                    All client revision and publish gates are cleared.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[var(--vz-border)]">
+                    {pendingApprovals.slice(0, 3).map((item) => (
+                      <div key={item.id} className="py-3 first:pt-0 last:pb-0 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--vz-text-primary)] truncate">
+                              {item.targetTitle}
+                            </div>
+                            <div className="text-[11px] text-[var(--vz-text-tertiary)]">
+                              Reviewer: {item.reviewerName}
+                            </div>
+                          </div>
+                          <StatusLabel
+                            tone={item.state === 'changes_requested' ? 'danger' : 'warning'}
+                            label={formatLabel(item.state)}
+                          />
+                        </div>
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              submitApprovalDecision(
+                                item.id,
+                                'approved',
+                                'Approved from Admin Operations Desk.',
+                                activeProfile.name
+                              );
+                              showToast(`Approved "${item.targetTitle}".`, 'success');
+                            }}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            Approve
+                          </Button>
+                        </div>
                       </div>
-                      <div className="h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                        <div
-                          className="h-full bg-[#0B7A8C] dark:bg-[#63D7E8] rounded-full"
-                          style={{ width: `${Math.min(100, Math.max(0, project.progress))}%` }}
+                    ))}
+                  </div>
+                )}
+              </Surface>
+
+              {/* Latest Inbound Leads */}
+              <Surface padding="md" className="space-y-4">
+                <SectionHeader
+                  title="Inbound Public Briefs"
+                  actions={
+                    <Link
+                      href="/app/admin/leads"
+                      className="text-xs font-mono text-[var(--vz-accent)] hover:underline"
+                    >
+                      Triage all
+                    </Link>
+                  }
+                />
+                <div className="divide-y divide-[var(--vz-border)]">
+                  {state.leads.slice(0, 3).map((lead) => (
+                    <div key={lead.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[var(--vz-text-primary)] truncate">
+                            {lead.company}
+                          </div>
+                          <div className="text-[11px] text-[var(--vz-text-secondary)] truncate">
+                            {lead.fullName} · {lead.budgetRange}
+                          </div>
+                        </div>
+                        <StatusLabel
+                          tone={
+                            lead.status === 'converted'
+                              ? 'success'
+                              : lead.status === 'new'
+                              ? 'info'
+                              : 'warning'
+                          }
+                          label={formatLabel(lead.status)}
                         />
                       </div>
+                      {lead.status === 'new' && (
+                        <div className="flex justify-end">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              updateLeadStatus(lead.id, 'qualified');
+                              showToast(`Marked ${lead.company} as Qualified.`, 'success');
+                            }}
+                          >
+                            Mark Qualified
+                          </Button>
+                        </div>
+                      )}
                     </div>
-                    <StatusBadge status={project.status} />
-                  </div>
+                  ))}
+                </div>
+              </Surface>
+
+              {/* Upcoming Reviews */}
+              <Surface padding="md" className="space-y-4">
+                <SectionHeader
+                  title="Upcoming Sessions"
+                  actions={
+                    <Link
+                      href="/app/admin/meetings"
+                      className="text-xs font-mono text-[var(--vz-accent)] hover:underline"
+                    >
+                      Schedule
+                    </Link>
+                  }
+                />
+                <div className="divide-y divide-[var(--vz-border)]">
+                  {scheduledMeetings.slice(0, 3).map((mtg) => (
+                    <div key={mtg.id} className="py-2.5 first:pt-0 last:pb-0">
+                      <div className="text-xs font-semibold text-[var(--vz-text-primary)] truncate">
+                        {mtg.title}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)] mt-0.5">
+                        {mtg.scheduledFor} · {mtg.channel}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Surface>
+
+              {/* Quick Jump */}
+              <Surface padding="sm" className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Users className="w-4 h-4 text-[var(--vz-accent)] shrink-0" />
+                  <span className="text-xs font-medium text-[var(--vz-text-primary)] truncate">
+                    Team Capacity &amp; Hours
+                  </span>
+                </div>
+                <Link
+                  href="/app/admin/team"
+                  className="text-xs font-mono text-[var(--vz-accent)] hover:underline shrink-0"
+                >
+                  Open →
                 </Link>
-              ))}
+              </Surface>
             </div>
           </div>
-
-          <div className="rounded-xl bg-white dark:bg-[#161A1E] border border-black/10 dark:border-white/10 p-5 space-y-3 h-fit">
-            <h3 className="text-xs font-mono uppercase tracking-wider text-neutral-500">Quick Actions</h3>
-            {[
-              { label: 'Client Approvals Queue', href: '/app/admin/approvals', icon: CheckCircle2, desc: 'Sign-offs & revision gates' },
-              { label: 'Enquiries & Quotes', href: '/app/admin/leads', icon: Target, desc: 'Respond to incoming briefs' },
-              { label: 'Team Allocation', href: '/app/admin/team', icon: Users, desc: 'Artists & XR engineers' },
-              { label: 'Super Admin Core', href: '/admin/dashboard', icon: ArrowUpRight, desc: 'Governance & VR monitor' },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="flex items-center justify-between gap-3 p-3 rounded-lg border border-black/10 dark:border-white/10 hover:border-[#0B7A8C]/50 dark:hover:border-[#63D7E8]/50 transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-[#0B7A8C]/10 dark:bg-[#63D7E8]/10 text-[#0B7A8C] dark:text-[#63D7E8] flex items-center justify-center shrink-0">
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{item.label}</p>
-                      <p className="text-[11px] font-mono text-neutral-500 truncate">{item.desc}</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-neutral-400 shrink-0" />
-                </Link>
-              );
-            })}
-          </div>
-        </div>
+        )}
       </div>
+
+      <CreateProjectDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(proj) => setSelectedProjectId(proj.id)}
+      />
+
+      <ProjectInspectorDrawer
+        projectId={selectedProjectId}
+        onClose={() => setSelectedProjectId(null)}
+      />
     </RoleLayout>
   );
 }

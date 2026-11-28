@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { applyRateLimit } from '@/lib/rate-limit';
 import { generateRequestId, addRequestIdHeaders } from '@/lib/api/validation';
 import { requireAuth } from '@/lib/api-guard';
+import { verifyProjectAccess } from '@/lib/auth/project-access';
+import { isStaffRole } from '@/lib/rbac';
 import type { Comment, CreateComment, UpdateComment, CommentFilters, CommentStatus } from '@/lib/super-admin-store-types';
 
 const CommentStatusSchema = z.enum(['open', 'in_progress', 'resolved', 'closed']);
@@ -114,6 +116,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const body = await request.json().catch(() => ({}));
     const validated = CreateCommentSchema.parse(body);
     const { id: projectId } = await params;
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'read');
+    if (!access.allowed) {
+      return addRequestIdHeaders(
+        NextResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 }),
+        requestId
+      );
+    }
 
     const now = new Date().toISOString();
     const newComment: Comment = {
@@ -121,9 +130,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       projectId,
       deliverableId: validated.deliverableId,
       parentId: validated.parentId,
-      authorId: 'current-user',
-      authorName: 'Current User',
-      authorRole: 'client',
+      authorId: guard.userId || 'unknown',
+      authorName: guard.user?.name || guard.user?.email || 'Authenticated User',
+      authorRole: guard.role as any,
       content: validated.content,
       status: 'open',
       mentions: validated.mentions || [],
@@ -170,6 +179,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   try {
     const { id: projectId } = await params;
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'read');
+    if (!access.allowed) {
+      return addRequestIdHeaders(
+        NextResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 }),
+        requestId
+      );
+    }
+
     const searchParams = request.nextUrl.searchParams;
     const filters: CommentFilters = {
       status: searchParams.get('status') as CommentStatus | undefined,
@@ -186,11 +203,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const tree = buildCommentTree(filtered);
 
     return addRequestIdHeaders(
-      {
-        success: true,
-        data: tree,
-        total: filtered.length,
-      } as any,
+      NextResponse.json(
+        {
+          success: true,
+          data: tree,
+          total: filtered.length,
+        },
+        { status: 200 }
+      ),
       requestId
     );
   } catch (error) {
@@ -220,14 +240,28 @@ export async function PATCH(
     const body = await request.json().catch(() => ({}));
     const validated = UpdateCommentSchema.parse(body);
     const { id: projectId, commentId } = await params;
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'read');
+    if (!access.allowed) {
+      return addRequestIdHeaders(
+        NextResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 }),
+        requestId
+      );
+    }
 
-    const idx = comments.findIndex((c) => c.id === commentId);
+    const idx = comments.findIndex((c) => c.id === commentId && c.projectId === projectId);
     if (idx === -1) {
       return addRequestIdHeaders(
         NextResponse.json(
           { success: false, error: { code: 'NOT_FOUND', message: `Comment ${commentId} not found` } },
           { status: 404 }
         ),
+        requestId
+      );
+    }
+
+    if (comments[idx].authorId !== guard.userId && !isStaffRole(guard.role)) {
+      return addRequestIdHeaders(
+        NextResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 }),
         requestId
       );
     }
@@ -277,14 +311,29 @@ export async function DELETE(
   if (rateLimitResponse) return addRequestIdHeaders(rateLimitResponse, requestId);
 
   try {
-    const { commentId } = await params;
-    const idx = comments.findIndex((c) => c.id === commentId);
+    const { id: projectId, commentId } = await params;
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'read');
+    if (!access.allowed) {
+      return addRequestIdHeaders(
+        NextResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 }),
+        requestId
+      );
+    }
+
+    const idx = comments.findIndex((c) => c.id === commentId && c.projectId === projectId);
     if (idx === -1) {
       return addRequestIdHeaders(
         NextResponse.json(
           { success: false, error: { code: 'NOT_FOUND', message: `Comment ${commentId} not found` } },
           { status: 404 }
         ),
+        requestId
+      );
+    }
+
+    if (comments[idx].authorId !== guard.userId && !isStaffRole(guard.role)) {
+      return addRequestIdHeaders(
+        NextResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'Forbidden' } }, { status: 403 }),
         requestId
       );
     }

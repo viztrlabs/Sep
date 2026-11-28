@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/api-guard';
+import { enforceRateLimitAsync, requireAdmin, requireAuth } from '@/lib/api-guard';
 import { getViztrAgentReply } from '@/lib/messaging/viztr-agent';
 
 interface HermesRequest {
@@ -9,20 +9,23 @@ interface HermesRequest {
 }
 
 export async function POST(req: NextRequest) {
+  const rateLimited = await enforceRateLimitAsync(req, 'hermes:chat', 30, 60_000);
+  if (rateLimited) return rateLimited;
+
   const guard = await requireAuth(req);
   if (guard.error) return guard.error;
   try {
     const body: HermesRequest = await req.json();
-    const { userId, message } = body;
+    const { message } = body;
 
     if (!message) {
       return NextResponse.json({ error: 'Message is required' }, { status: 400 });
     }
 
     const reply = await getViztrAgentReply(message, {
-      userId: userId || guard.userId,
+      userId: guard.userId,
       provider: 'web',
-      conversationId: `web_${userId || guard.userId}`,
+      conversationId: `web_${guard.userId}`,
       escalateIfNoAnswer: true,
     });
 
@@ -30,7 +33,7 @@ export async function POST(req: NextRequest) {
       type: 'chat_message',
       role: 'assistant',
       content: reply.text,
-      userId: userId || 'anonymous',
+      userId: guard.userId,
       timestamp: new Date().toISOString(),
       model: reply.model,
       simulated: reply.simulated,
@@ -43,7 +46,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const guard = await requireAdmin(req);
+  if (guard.error) return guard.error;
+
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   return NextResponse.json({
     status: 'connected',

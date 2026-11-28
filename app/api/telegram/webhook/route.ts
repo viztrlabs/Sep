@@ -16,6 +16,7 @@ import { createTelegramClient, TelegramApiError } from '@/lib/telegram/client';
 import { handleCallbackQuery } from '@/lib/telegram/callbacks';
 import { COMMAND_HANDLERS, isKnownCommand } from '@/lib/telegram/commands/registry';
 import { applyRateLimit, type RateLimitConfig } from '@/lib/rate-limit';
+import { timingSafeEqualString } from '@/lib/security/crypto';
 
 // Import handlers to register them
 import '@/lib/telegram/commands/handlers';
@@ -36,9 +37,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // header. Telegram sends it there when setWebhook is called with a
     // secret_token. Accepting it as a query parameter would place the secret in
     // request URLs, which are logged by Next.js, Vercel, and proxies.
-    const providedSecret = req.headers.get('x-telegram-bot-api-secret-token');
+    const providedSecret = req.headers.get('x-telegram-bot-api-secret-token') || '';
 
-    if (!providedSecret || providedSecret !== config.secret) {
+    if (!config.secret || !providedSecret || !timingSafeEqualString(providedSecret, config.secret)) {
       return NextResponse.json(
         { ok: false, error: 'Unauthorized webhook' },
         { status: 401 }

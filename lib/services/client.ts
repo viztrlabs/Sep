@@ -2,8 +2,21 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
 
 /**
- * Returns the server-side Supabase service-role client when configured,
- * or null when Supabase environment variables have not been set yet.
+ * Returns an explicitly audited server-side Supabase service-role client.
+ * MUST ONLY be used for verified system operations, webhooks, or strictly
+ * filtered public-published reads documented in the Phase 02 authorization ledger.
+ * NEVER use for user-scoped queries where RLS must be enforced.
+ */
+export function getAdminServiceClient(auditReason: string): SupabaseClient | null {
+  if (!auditReason || auditReason.trim().length < 3) {
+    throw new Error('[Security] getAdminServiceClient requires a non-empty auditReason.');
+  }
+  if (!isSupabaseAdminConfigured()) return null;
+  return getSupabaseAdmin() as SupabaseClient;
+}
+
+/**
+ * Explicit system/admin service-role client (never invoked automatically by getRouteClient).
  */
 export function getServiceClient(): SupabaseClient | null {
   if (!isSupabaseAdminConfigured()) return null;
@@ -11,26 +24,40 @@ export function getServiceClient(): SupabaseClient | null {
 }
 
 /**
- * Returns a user-scoped Supabase client using the caller's Bearer JWT
- * (preserving PostgreSQL RLS enforcement), or falls back to the service
- * client when authenticated via server-side NextAuth session.
+ * Returns a strictly user-scoped Supabase client authenticated with the caller's
+ * Supabase JWT so PostgreSQL Row Level Security (RLS) is always enforced.
+ *
+ * Phase 02 Security Rule: NEVER silently falls back to the service-role client.
+ * Returns `null` when no valid user JWT or Supabase anon config is present.
  */
-export function getRouteClient(supabaseAccessToken?: string): SupabaseClient | null {
+export function getUserClient(supabaseAccessToken?: string): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || '';
 
-  if (supabaseAccessToken && /^https?:\/\/.+/.test(url) && anonKey.length > 0) {
-    return createClient(url, anonKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-      global: {
-        headers: {
-          Authorization: `Bearer ${supabaseAccessToken}`,
-        },
-      },
-    });
+  if (!supabaseAccessToken || supabaseAccessToken.trim().length < 20) {
+    return null;
   }
 
-  return getServiceClient();
+  if (!/^https?:\/\/.+/.test(url) || anonKey.length === 0) {
+    return null;
+  }
+
+  return createClient(url, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: {
+      headers: {
+        Authorization: `Bearer ${supabaseAccessToken}`,
+      },
+    },
+  });
+}
+
+/**
+ * Route-handler alias for `getUserClient()`. Enforces RLS strictly with zero
+ * silent fallback to service-role credentials.
+ */
+export function getRouteClient(supabaseAccessToken?: string): SupabaseClient | null {
+  return getUserClient(supabaseAccessToken);
 }
 
 export function isServiceClientReady(): boolean {

@@ -78,7 +78,11 @@ export async function POST(req: NextRequest) {
   // Audit log the action
   auditLogger.log({
     severity: 'info',
-    actor: { id: body.actorId ?? 'admin', email: body.actorEmail, role: role as string },
+    actor: {
+      id: guard.userId || 'admin',
+      email: guard.user?.email ?? undefined,
+      role: guard.role,
+    },
     action: body.action ?? 'unknown',
     resourceType: body.resourceType ?? 'system',
     resourceId: body.resourceId,

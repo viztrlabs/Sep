@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/api-guard';
+import { requireStaff } from '@/lib/api-guard';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { z } from 'zod';
 
@@ -14,7 +14,7 @@ const PublishSchema = z.object({
  * Publish a draft scene version, creating a version history entry.
  */
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   const supabaseAdmin = getSupabaseAdmin();

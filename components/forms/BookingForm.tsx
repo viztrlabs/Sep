@@ -1,15 +1,51 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
-import { Calendar, Clock, CheckCircle2, DollarSign, Building, Sparkles } from 'lucide-react';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
+import { STUDIO_SERVICES, XR_WORLD_SERVICES, ALL_SERVICES } from '@/data/viztr-catalog';
+import type { CanonicalServiceKey, MeetingRecord } from '@/lib/frontend/types';
+import { Calendar, CheckCircle2, ArrowRight } from 'lucide-react';
+
+const TIME_SLOTS = [
+  '10:00 AM (EST / New York)',
+  '02:00 PM (EST / New York)',
+  '04:30 PM (EST / New York)',
+  '11:00 AM (GMT / London)',
+  '04:00 PM (GST / Dubai)',
+  '02:00 PM (SGT / Singapore)',
+];
+
+const BUDGET_RANGES = [
+  'Under $5,000 (Focused Render Pack)',
+  '$5,000 – $15,000 (Residential / Boutique XR)',
+  '$15,000 – $50,000 (Tower / Multi-Format Suite)',
+  '$50,000 – $100,000 (Masterplan Launch Campaign)',
+  '$100,000+ (Enterprise Multi-Phase Partner)',
+];
+
+const CHANNELS: MeetingRecord['channel'][] = [
+  'Video Call',
+  'WebXR Co-Walkthrough',
+  'Studio Review Room',
+];
+
+function resolveServiceKeys(label: string): CanonicalServiceKey[] {
+  if (label === 'Complete Studio + XR World Suite') {
+    return ['still-renders', 'walkthrough-animation', 'webxr', 'virtual-tour'];
+  }
+  const found = ALL_SERVICES.find((s) => s.title === label);
+  return found ? [found.id as CanonicalServiceKey] : ['still-renders'];
+}
 
 export default function BookingForm() {
   const { showToast } = useAppStore();
+  const { createMeeting, createLead } = useFrontendData();
   const [loading, setLoading] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [bookingRef, setBookingRef] = useState('');
 
-  // Set default min date to tomorrow
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const minDateString = tomorrow.toISOString().split('T')[0];
@@ -19,30 +55,28 @@ export default function BookingForm() {
     email: '',
     phone: '',
     company: '',
-    service: 'Exterior & Interior Visualization',
+    service: STUDIO_SERVICES[0]?.title || 'Still Renders',
+    channel: 'Video Call' as MeetingRecord['channel'],
     preferredDate: minDateString,
-    preferredTime: '14:00 (EST / UTC-5)',
-    budgetRange: '$15,000 – $50,000',
+    preferredTime: TIME_SLOTS[1],
+    budgetRange: BUDGET_RANGES[2],
     projectDetails: '',
     consent: false,
-    honeypot: ''
+    honeypot: '',
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.honeypot) return;
 
-    if (formData.honeypot) return; // Anti-spam
-
-    if (!formData.name || !formData.email || !formData.phone || !formData.preferredDate || !formData.consent) {
-      showToast('Please fill out all required fields and accept terms.', 'error');
+    if (!formData.name.trim() || !formData.email.trim() || !formData.preferredDate || !formData.consent) {
+      showToast('Please complete all required fields and accept terms.', 'error');
       return;
     }
 
-    // Verify date is in future
     const selected = new Date(formData.preferredDate);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-
     if (selected < today) {
       showToast('Please select a future date for the consultation.', 'error');
       return;
@@ -50,49 +84,114 @@ export default function BookingForm() {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/forms/booking', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+      const meeting = createMeeting({
+        title: `${formData.service} · Strategy Consultation`,
+        clientName: formData.company.trim()
+          ? `${formData.name.trim()} (${formData.company.trim()})`
+          : formData.name.trim(),
+        scheduledFor: `${formData.preferredDate} · ${formData.preferredTime}`,
+        durationMinutes: 30,
+        channel: formData.channel,
+        status: 'scheduled',
+        agenda:
+          formData.projectDetails.trim() ||
+          `Scope review for ${formData.service} (${formData.budgetRange}).`,
       });
-      if (!res.ok) throw new Error('submit failed');
-      setLoading(false);
+
+      createLead({
+        fullName: formData.name.trim(),
+        company: formData.company.trim() || 'Consultation Booking',
+        email: formData.email.trim(),
+        phone: formData.phone.trim() || undefined,
+        requestedServices: resolveServiceKeys(formData.service),
+        projectTypology: `Consultation · ${formData.service}`,
+        budgetRange: formData.budgetRange,
+        targetTimeline: `Call on ${formData.preferredDate}`,
+        notes: [
+          `Scheduled ${formData.channel} for ${formData.preferredDate} at ${formData.preferredTime}`,
+          formData.projectDetails.trim(),
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      });
+
+      setBookingRef(meeting.id);
       setConfirmed(true);
-      showToast('Consultation successfully scheduled! A calendar invitation has been sent.', 'success');
-    } catch (err) {
+      showToast('Consultation scheduled and logged with our architectural directors.', 'success');
+    } catch {
+      showToast('Unable to save consultation booking. Please try again.', 'error');
+    } finally {
       setLoading(false);
-      showToast('Something went wrong. Please try again.', 'error');
     }
   };
 
   if (confirmed) {
     return (
-      <div className="p-6 rounded-xl bg-[#131314] border border-[#dbfcff]/40 text-center space-y-4 animate-in fade-in">
-        <div className="w-10 h-10 rounded-full bg-[#dbfcff]/10 text-[#dbfcff] flex items-center justify-center mx-auto">
+      <div className="p-8 rounded-2xl bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-center space-y-5">
+        <div className="w-11 h-11 rounded-full bg-[var(--vz-accent-subtle)] text-[var(--vz-accent)] flex items-center justify-center mx-auto">
           <CheckCircle2 className="w-5 h-5" />
         </div>
-        <h3 className="text-lg font-bold text-[#e5e2e3]">Consultation Booked</h3>
-        <p className="text-xs text-[#A1A1AA] max-w-md mx-auto">
-          We have scheduled your architectural consultation with a VizTR Principal Director for <strong className="text-[#e5e2e3]">{formData.preferredDate}</strong> at <strong className="text-[#e5e2e3]">{formData.preferredTime}</strong>.
-        </p>
-        <div className="p-3.5 rounded bg-[#131314] border border-[#3b494b] text-xs text-[#A1A1AA] text-left max-w-md mx-auto space-y-1 font-mono">
-          <div>CLIENT: <span className="text-[#e5e2e3]">{formData.name} ({formData.company || 'Private Client'})</span></div>
-          <div>SERVICE: <span className="text-[#e5e2e3]">{formData.service}</span></div>
-          <div>BUDGET: <span className="text-[#dbfcff]">{formData.budgetRange}</span></div>
+        <div className="space-y-1.5">
+          <h3 className="font-display text-xl font-bold text-[var(--vz-text-primary)]">
+            Consultation Scheduled
+          </h3>
+          <p className="text-sm text-[var(--vz-text-secondary)] max-w-md mx-auto leading-relaxed">
+            Your 30-minute architectural consultation is reserved for{' '}
+            <strong className="text-[var(--vz-text-primary)]">{formData.preferredDate}</strong> at{' '}
+            <strong className="text-[var(--vz-text-primary)]">{formData.preferredTime}</strong>.
+          </p>
         </div>
-        <button
-          onClick={() => setConfirmed(false)}
-          className="mt-3 px-5 py-2 rounded bg-[#131314] hover:bg-[#353436] border border-[#3b494b] text-xs font-mono text-[#e5e2e3] transition-colors cursor-pointer"
-        >
-          Book Another Session
-        </button>
+
+        <div className="p-4 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] text-xs text-left max-w-md mx-auto space-y-2">
+          <div className="flex justify-between gap-4">
+            <span className="text-[var(--vz-text-tertiary)]">Reference</span>
+            <span className="font-mono font-semibold text-[var(--vz-accent)]">{bookingRef}</span>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-[var(--vz-text-tertiary)]">Client</span>
+            <span className="font-medium text-[var(--vz-text-primary)] text-right">
+              {formData.name} {formData.company ? `· ${formData.company}` : ''}
+            </span>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-[var(--vz-text-tertiary)]">Service Focus</span>
+            <span className="font-medium text-[var(--vz-text-primary)] text-right">{formData.service}</span>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-[var(--vz-text-tertiary)]">Session Format</span>
+            <span className="font-medium text-[var(--vz-text-primary)] text-right">{formData.channel}</span>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-[var(--vz-text-tertiary)]">Budget Band</span>
+            <span className="font-mono text-[var(--vz-text-primary)] text-right">{formData.budgetRange}</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={() => setConfirmed(false)}
+            className="px-5 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-sm font-medium text-[var(--vz-text-primary)] transition-colors cursor-pointer"
+          >
+            Book Another Session
+          </button>
+          <Link
+            href="/portfolio"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] text-sm font-semibold transition-colors"
+          >
+            <span>Explore Selected Works</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
       </div>
     );
   }
 
+  const inputClass =
+    'w-full px-4 py-3 rounded-lg bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-sm text-[var(--vz-text-primary)] placeholder:text-[var(--vz-text-tertiary)] focus:outline-none focus:border-[var(--vz-accent)] transition-colors';
+
   return (
-    <form id="booking-consultation-form" onSubmit={handleSubmit} className="space-y-4">
-      {/* Honeypot hidden field for anti-spam */}
+    <form id="booking-consultation-form" onSubmit={handleSubmit} className="space-y-5">
       <input
         type="text"
         name="honeypot"
@@ -103,25 +202,25 @@ export default function BookingForm() {
         autoComplete="off"
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Full Name <span className="text-[#dbfcff]">*</span>
+          <label htmlFor="book-name" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Full Name *
           </label>
           <input
             type="text"
             required
             id="book-name"
-            placeholder="e.g. David Sterling"
+            placeholder="David Sterling"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            className="w-full px-3.5 py-2 rounded bg-[#131314] border border-[#3b494b] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
+            className={inputClass}
           />
         </div>
 
         <div>
-          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Work Email <span className="text-[#dbfcff]">*</span>
+          <label htmlFor="book-email" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Work Email *
           </label>
           <input
             type="email"
@@ -130,30 +229,29 @@ export default function BookingForm() {
             placeholder="d.sterling@vanguard.com"
             value={formData.email}
             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-            className="w-full px-3.5 py-2 rounded bg-[#131314] border border-[#3b494b] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
+            className={inputClass}
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Phone / Mobile <span className="text-[#dbfcff]">*</span>
+          <label htmlFor="book-phone" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Phone / WhatsApp
           </label>
           <input
             type="tel"
-            required
             id="book-phone"
             placeholder="+1 (555) 234-5678"
             value={formData.phone}
             onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-            className="w-full px-3.5 py-2 rounded bg-[#131314] border border-[#3b494b] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
+            className={inputClass}
           />
         </div>
 
         <div>
-          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Company / Firm Name
+          <label htmlFor="book-company" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Studio / Developer / Firm
           </label>
           <input
             type="text"
@@ -161,52 +259,65 @@ export default function BookingForm() {
             placeholder="Vanguard Property Group"
             value={formData.company}
             onChange={(e) => setFormData({ ...formData, company: e.target.value })}
-            className="w-full px-3.5 py-2 rounded bg-[#131314] border border-[#3b494b] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
+            className={inputClass}
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Primary Service Focus <span className="text-[#dbfcff]">*</span>
+          <label htmlFor="book-service" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Primary Service Focus *
           </label>
           <select
             id="book-service"
             value={formData.service}
             onChange={(e) => setFormData({ ...formData, service: e.target.value })}
-            className="w-full px-3.5 py-2 rounded bg-[#131314] border border-[#3b494b] text-xs text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
+            className={`${inputClass} cursor-pointer`}
           >
-            <option value="Exterior & Interior Visualization">Exterior & Interior Visualization</option>
-            <option value="Cinematic Walkthrough Animation">Cinematic Walkthrough Animation</option>
-            <option value="WebXR In-Browser Spatial 3D">WebXR In-Browser Spatial 3D</option>
-            <option value="Complete Master Development Suite">Complete Master Development Suite</option>
+            <optgroup label="VizTR Studio (2 Services)">
+              {STUDIO_SERVICES.map((svc) => (
+                <option key={svc.id} value={svc.title}>
+                  {svc.title}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="VizTR XR World (5 Services)">
+              {XR_WORLD_SERVICES.map((svc) => (
+                <option key={svc.id} value={svc.title}>
+                  {svc.title}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Multi-Division">
+              <option value="Complete Studio + XR World Suite">Complete Studio + XR World Suite</option>
+            </optgroup>
           </select>
         </div>
 
         <div>
-          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Estimated Budget Range <span className="text-[#dbfcff]">*</span>
+          <label htmlFor="book-budget" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Estimated Budget Range *
           </label>
           <select
             id="book-budget"
             value={formData.budgetRange}
             onChange={(e) => setFormData({ ...formData, budgetRange: e.target.value })}
-            className="w-full px-3.5 py-2 rounded bg-[#131314] border border-[#3b494b] text-xs text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
+            className={`${inputClass} cursor-pointer`}
           >
-            <option value="Under $5,000">Under $5,000 (Single Render/Fast Track)</option>
-            <option value="$5,000 – $15,000">$5,000 – $15,000 (Standard Residential)</option>
-            <option value="$15,000 – $50,000">$15,000 – $50,000 (Tower / Masterplan)</option>
-            <option value="$50,000 – $100,000">$50,000 – $100,000 (Enterprise Visualization Suite)</option>
-            <option value="$100,000+">$100,000+ (Enterprise Multi-Asset Suite)</option>
+            {BUDGET_RANGES.map((band) => (
+              <option key={band} value={band}>
+                {band}
+              </option>
+            ))}
           </select>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
-          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Preferred Date <span className="text-[#dbfcff]">*</span>
+          <label htmlFor="book-date" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Preferred Date *
           </label>
           <input
             type="date"
@@ -216,55 +327,74 @@ export default function BookingForm() {
             min={minDateString}
             value={formData.preferredDate}
             onChange={(e) => setFormData({ ...formData, preferredDate: e.target.value })}
-            className="w-full px-3.5 py-2 rounded bg-[#131314] border border-[#3b494b] text-xs text-white focus:outline-none focus:border-[#dbfcff]"
+            className={inputClass}
           />
         </div>
 
         <div>
-          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Preferred Time Slot <span className="text-[#dbfcff]">*</span>
+          <label htmlFor="book-time" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Preferred Time Slot *
           </label>
           <select
             id="book-time"
             value={formData.preferredTime}
             onChange={(e) => setFormData({ ...formData, preferredTime: e.target.value })}
-            className="w-full px-3.5 py-2 rounded bg-[#131314] border border-[#3b494b] text-xs text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
+            className={`${inputClass} cursor-pointer`}
           >
-            <option value="10:00 (EST / UTC-5)">10:00 AM (EST / New York)</option>
-            <option value="14:00 (EST / UTC-5)">02:00 PM (EST / New York)</option>
-            <option value="16:30 (EST / UTC-5)">04:30 PM (EST / New York)</option>
-            <option value="11:00 (GMT / London)">11:00 AM (GMT / London)</option>
-            <option value="16:00 (GST / Dubai)">04:00 PM (GST / Dubai)</option>
-            <option value="14:00 (SGT / Singapore)">02:00 PM (SGT / Singapore)</option>
+            {TIME_SLOTS.map((slot) => (
+              <option key={slot} value={slot}>
+                {slot}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="book-channel" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Session Format *
+          </label>
+          <select
+            id="book-channel"
+            value={formData.channel}
+            onChange={(e) =>
+              setFormData({ ...formData, channel: e.target.value as MeetingRecord['channel'] })
+            }
+            className={`${inputClass} cursor-pointer`}
+          >
+            {CHANNELS.map((ch) => (
+              <option key={ch} value={ch}>
+                {ch}
+              </option>
+            ))}
           </select>
         </div>
       </div>
 
       <div>
-        <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-          Project Details & Objectives
+        <label htmlFor="book-details" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+          Project Details &amp; Objectives
         </label>
         <textarea
           rows={3}
           id="book-details"
-          placeholder="Briefly describe your development goals, key milestones, and whether you require marketing renders, WebXR links, or sales center kiosk setups..."
+          placeholder="Briefly describe your architectural scheme, available CAD/BIM models, launch timeline, and whether you need stills, walkthroughs, or WebXR links..."
           value={formData.projectDetails}
           onChange={(e) => setFormData({ ...formData, projectDetails: e.target.value })}
-          className="w-full px-3.5 py-2 rounded bg-[#131314] border border-[#3b494b] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
+          className={inputClass}
         />
       </div>
 
-      <div className="flex items-start gap-2 pt-1">
+      <div className="flex items-start gap-2.5 pt-1">
         <input
           type="checkbox"
           id="book-consent"
           required
           checked={formData.consent}
           onChange={(e) => setFormData({ ...formData, consent: e.target.checked })}
-          className="mt-0.5 h-3.5 w-3.5 rounded border-[#3b494b] bg-[#131314] text-[#dbfcff] focus:ring-[#dbfcff] cursor-pointer"
+          className="mt-1 h-4 w-4 rounded border-[var(--vz-border)] accent-[var(--vz-accent)] cursor-pointer"
         />
-        <label htmlFor="book-consent" className="text-[11px] text-[#A1A1AA] leading-normal">
-          I consent to scheduling a 30-minute architectural consultation call with the VizTR visualization team.
+        <label htmlFor="book-consent" className="text-xs text-[var(--vz-text-secondary)] leading-relaxed">
+          I consent to scheduling a 30-minute architectural consultation call with the VizTR visualization team under mutual NDA.
         </label>
       </div>
 
@@ -272,13 +402,13 @@ export default function BookingForm() {
         type="submit"
         id="book-submit-btn"
         disabled={loading}
-        className="w-full py-3 rounded bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs uppercase tracking-wider shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+        className="w-full py-3.5 px-6 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] font-display font-bold text-sm transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
       >
         {loading ? (
-          <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+          <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
         ) : (
           <>
-            <Calendar className="w-3.5 h-3.5" />
+            <Calendar className="w-4 h-4" />
             <span>Confirm Consultation Booking</span>
           </>
         )}

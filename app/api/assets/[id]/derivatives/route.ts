@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceClient, getRouteClient } from '@/lib/services/client';
+import { getRouteClient } from '@/lib/services/client';
 import { requireAuth } from '@/lib/api-guard';
 import { verifyResourceAccess } from '@/lib/auth/project-access';
 

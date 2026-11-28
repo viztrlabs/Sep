@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceClient, getRouteClient } from '@/lib/services/client';
+import { getRouteClient } from '@/lib/services/client';
 import { requireAuth, sanitizeString } from '@/lib/api-guard';
 import { verifyExperienceAccess, verifyConfigAccess } from '@/lib/auth/project-access';
 import { validateExperienceConfig } from '@/lib/validation/experience-config';
@@ -19,11 +19,11 @@ export async function GET(req: NextRequest) {
 
     // Single config by ID — verify access via experience chain
     if (id) {
-      const access = await verifyConfigAccess(guard.userId, id, guard.role);
+      const access = await verifyConfigAccess(guard.userId, id, guard.role, 'read');
       if (!access.allowed) {
         return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
       }
-      return NextResponse.json({ success: true, config: access.config });
+      return NextResponse.json({ success: true, config: access.resource });
     }
 
     if (!projectId && !experienceId) {
@@ -95,8 +95,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'experience_id required' }, { status: 400 });
     }
 
-    // CRITICAL: Verify the user has access to this experience before inserting
-    const access = await verifyExperienceAccess(guard.userId, experienceId, guard.role);
+    // CRITICAL: Verify the user has write access to this experience before inserting
+    const access = await verifyExperienceAccess(guard.userId, experienceId, guard.role, 'write');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden: you do not have access to this experience' }, { status: 403 });
     }
@@ -134,8 +134,8 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    // CRITICAL: Verify the user has access to this config before updating
-    const access = await verifyConfigAccess(guard.userId, body.id, guard.role);
+    // CRITICAL: Verify the user has write access to this config before updating
+    const access = await verifyConfigAccess(guard.userId, body.id, guard.role, 'write');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
@@ -171,8 +171,8 @@ export async function DELETE(req: NextRequest) {
     if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
     if (!id) return NextResponse.json({ success: false, error: 'id required' }, { status: 400 });
 
-    // Verify access even for admins (project-scoped)
-    const access = await verifyConfigAccess(guard.userId, id, guard.role);
+    // Verify delete access even for admins (project-scoped)
+    const access = await verifyConfigAccess(guard.userId, id, guard.role, 'delete');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }

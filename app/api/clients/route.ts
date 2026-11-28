@@ -9,7 +9,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { normalizeUserRole, type UserRole } from '@/lib/rbac';
 import { isSupabaseAdminReady } from '@/lib/supabase/repositories';
-import { requireAuth } from '@/lib/api-guard';
+import { requireAuth, requireStaff } from '@/lib/api-guard';
 
 export interface ClientRecord {
   id: string;
@@ -29,7 +29,7 @@ export interface ClientRecord {
 }
 
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
   const role = guard.role;
   const isAdmin = role === 'super_admin' || role === 'admin';
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const tier = searchParams.get('tier') || undefined;
   const query = searchParams.get('q')?.toLowerCase() || undefined;
-  const accessCode = searchParams.get('accessCode') || undefined;
+  const accessCode = isAdmin ? searchParams.get('accessCode') || undefined : undefined;
   const id = searchParams.get('id') || undefined;
   const email = searchParams.get('email') || undefined;
 

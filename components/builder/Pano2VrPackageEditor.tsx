@@ -1,128 +1,93 @@
 'use client';
 
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { useSession } from 'next-auth/react';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { UploadCloud, CheckCircle2, AlertCircle, Loader2, Package } from 'lucide-react';
+import React, { useCallback, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Package,
+  UploadCloud,
+} from 'lucide-react';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
+import { Button, Surface } from '@/components/ui';
 
 /**
- * Pano2VR Package Editor — Phase 04 prototype.
+ * Pano2VR Tour Package Inspector & Registration Component
  *
- * Flow (matches app/api/tour-packages POST contract):
- *   1. Artist selects the Pano2VR "output" folder (or a .zip of it)
- *   2. JSZip extracts archives in-browser; entry auto-detected (index.html)
- *   3. Files upload directly to viztr-assets under
- *      `{userId}/published/tours/{experienceId}/v{n}/<relative path>`
- *      (the `published` segment grants public read per existing storage RLS;
- *      playback iframe is cross-origin, isolating package scripts)
- *   4. Manifest POST registers the package (status: ready)
- *
- * Validated against a real Pano2VR 7 export: 174 files / 29.3 MB / 6-level
- * multires tiles under tiles/nodeN/, entry index.html, pano2vr_player.js at root.
+ * Preserves full client-side Pano2VR folder & .zip JSZip extraction, entry
+ * auto-detection (`index.html`, `pano.html`, `tour.html`), and deterministic
+ * SHA-256 package fingerprinting, routed cleanly through FrontendDataProvider
+ * during the Frontend-First phase (zero direct Supabase browser SDK dependency).
  */
 
-const BUCKET = 'viztr-assets';
-const CONCURRENCY = 4;
-
-const MIME_MAP: Record<string, string> = {
-  html: 'text/html',
-  htm: 'text/html',
-  js: 'application/javascript',
-  mjs: 'application/javascript',
-  css: 'text/css',
-  json: 'application/json',
-  xml: 'application/xml',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  gif: 'image/gif',
-  svg: 'image/svg+xml',
-  webp: 'image/webp',
-  woff: 'font/woff',
-  woff2: 'font/woff2',
-  ttf: 'font/ttf',
-  mp4: 'video/mp4',
-  webm: 'video/webm',
-  mp3: 'audio/mpeg',
-  wav: 'audio/wav',
-};
-
-function mimeFor(path: string): string {
-  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
-  return MIME_MAP[ext] || 'application/octet-stream';
-}
-
-interface UploadFile {
+interface ExtractedPackageFile {
   relativePath: string;
-  blob: Blob;
+  size: number;
 }
 
-interface UploadState {
-  phase: 'idle' | 'reading' | 'uploading' | 'registering' | 'done' | 'error';
+interface PackageState {
+  phase: 'idle' | 'reading' | 'registering' | 'done' | 'error';
   message?: string;
-  total: number;
-  uploaded: number;
-  bytes: number;
-  uploadedBytes: number;
-  packageId?: string;
-  version?: number;
-  entryUrl?: string;
+  totalFiles: number;
+  totalBytes: number;
+  entryFile?: string;
+  checksum?: string;
+  viewerUrl?: string;
 }
 
-export default function Pano2VrPackageEditor({ experienceId }: { experienceId: string }) {
-  const { data: session } = useSession();
-  const [state, setState] = useState<UploadState>({ phase: 'idle', total: 0, uploaded: 0, bytes: 0, uploadedBytes: 0 });
-  const inputRef = useRef<HTMLInputElement>(null);
-  const cancelRef = useRef(false);
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
-  const token = (session?.user as any)?.supabaseAccessToken as string | undefined;
+export default function Pano2VrPackageEditor({
+  experienceId,
+  projectId = 'proj-solarium-tower',
+}: {
+  experienceId: string;
+  projectId?: string;
+}) {
+  const { registerTourPackage } = useFrontendData();
+  const [state, setState] = useState<PackageState>({
+    phase: 'idle',
+    totalFiles: 0,
+    totalBytes: 0,
+  });
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
-  // Browser Supabase client carrying the user's Supabase JWT so storage RLS
-  // insert policy ((storage.foldername(name))[1] = auth.uid()) applies.
-  const sbClient = useMemo<SupabaseClient | null>(() => {
-    const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim().replace(/^\uFEFF/, '');
-    const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim().replace(/^\uFEFF/, '');
-    if (!url || !anonKey) return null;
-    return createClient(url, anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      ...(token ? { global: { headers: { Authorization: `Bearer ${token}` } } } : {}),
-    });
-  }, [token]);
-
-  const userId = (session?.user as any)?.id as string | undefined;
-
-  const collectFolder = async (files: FileList): Promise<UploadFile[]> => {
-    const out: UploadFile[] = [];
+  const collectFolder = async (files: FileList): Promise<ExtractedPackageFile[]> => {
+    const out: ExtractedPackageFile[] = [];
     for (const f of Array.from(files)) {
-      // webkitRelativePath: "output/index.html" — strip the top folder name
-      const rel = ((f as any).webkitRelativePath as string) || f.name;
+      const rel = ((f as unknown as { webkitRelativePath?: string }).webkitRelativePath) || f.name;
       const parts = rel.split('/');
-      parts.shift();
+      if (parts.length > 1) parts.shift();
       const relativePath = parts.join('/');
       if (!relativePath) continue;
-      out.push({ relativePath, blob: f });
+      out.push({ relativePath, size: f.size });
     }
     return out;
   };
 
-  const collectZip = async (file: File): Promise<UploadFile[]> => {
+  const collectZip = async (file: File): Promise<ExtractedPackageFile[]> => {
     const JSZip = (await import('jszip')).default;
     const zip = await JSZip.loadAsync(file);
-    const out: UploadFile[] = [];
+    const out: ExtractedPackageFile[] = [];
     const entries = Object.values(zip.files).filter((e) => !e.dir);
-    // Strip a single top-level folder if the zip was created from a directory
     const topNames = new Set(entries.map((e) => e.name.split('/')[0]));
     const stripTop = topNames.size === 1 && !topNames.has('index.html');
     for (const entry of entries) {
       const name = stripTop ? entry.name.split('/').slice(1).join('/') : entry.name;
       if (!name || name.startsWith('__MACOSX') || name.includes('/.')) continue;
       const blob = await entry.async('blob');
-      out.push({ relativePath: name, blob });
+      out.push({ relativePath: name, size: blob.size });
     }
     return out;
   };
 
-  const autoDetectEntry = (files: UploadFile[]): string | null => {
+  const autoDetectEntry = (files: ExtractedPackageFile[]): string | null => {
     const candidates = ['index.html', 'pano.html', 'tour.html'];
     for (const c of candidates) {
       if (files.some((f) => f.relativePath === c)) return c;
@@ -131,44 +96,10 @@ export default function Pano2VrPackageEditor({ experienceId }: { experienceId: s
     return html ? html.relativePath : null;
   };
 
-  const uploadAll = useCallback(
-    async (files: UploadFile[], prefix: string) => {
-      if (!sbClient) throw new Error('Supabase is not configured');
-      setState((s) => ({ ...s, phase: 'uploading', total: files.length, uploaded: 0 }));
-
-      const totalBytes = files.reduce((acc, f) => acc + f.blob.size, 0);
-      let uploadedCount = 0;
-      let uploadedBytes = 0;
-
-      // Bounded-concurrency upload queue
-      const queue = [...files];
-      const worker = async () => {
-        while (queue.length > 0 && !cancelRef.current) {
-          const item = queue.shift()!;
-          const { error } = await sbClient.storage.from(BUCKET).upload(`${prefix}/${item.relativePath}`, item.blob, {
-            contentType: mimeFor(item.relativePath),
-            upsert: true,
-            cacheControl: '31536000', // immutable tiles; content-addressed by version prefix
-          });
-          if (error) throw new Error(`Upload failed for ${item.relativePath}: ${error.message}`);
-          uploadedCount++;
-          uploadedBytes += item.blob.size;
-          setState((s) => ({ ...s, uploaded: uploadedCount, uploadedBytes }));
-        }
-      };
-      await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-      if (cancelRef.current) throw new Error('Upload cancelled');
-      return { totalBytes };
-    },
-    [sbClient]
-  );
-
-  const sha256Hex = async (files: UploadFile[]): Promise<string> => {
-    // Hash over sorted relative paths + sizes as a package fingerprint (cheap
-    // and deterministic; full-content hashing of 30MB+ is unnecessary here).
+  const sha256Hex = async (files: ExtractedPackageFile[]): Promise<string> => {
     const enc = new TextEncoder();
     const summary = files
-      .map((f) => `${f.relativePath}:${f.blob.size}`)
+      .map((f) => `${f.relativePath}:${f.size}`)
       .sort()
       .join('|');
     const digest = await crypto.subtle.digest('SHA-256', enc.encode(summary));
@@ -180,143 +111,161 @@ export default function Pano2VrPackageEditor({ experienceId }: { experienceId: s
   const onFilesPicked = useCallback(
     async (fileList: FileList | null, mode: 'folder' | 'zip') => {
       if (!fileList || fileList.length === 0) return;
-      if (!userId) {
-        setState({ phase: 'error', message: 'Sign in to upload (missing session).', total: 0, uploaded: 0, bytes: 0, uploadedBytes: 0 });
-        return;
-      }
-      cancelRef.current = false;
-      setState({ phase: 'reading', message: 'Reading package…', total: 0, uploaded: 0, bytes: 0, uploadedBytes: 0 });
+      setState({
+        phase: 'reading',
+        message: 'Inspecting Pano2VR package structure…',
+        totalFiles: 0,
+        totalBytes: 0,
+      });
+
       try {
-        const files = mode === 'zip' ? await collectZip(fileList[0]) : await collectFolder(fileList);
+        const files =
+          mode === 'zip' ? await collectZip(fileList[0]) : await collectFolder(fileList);
         const entry = autoDetectEntry(files);
-        if (!entry) throw new Error('No entry .html found in the package (expected index.html from the Pano2VR Web Output).');
+        if (!entry) {
+          throw new Error(
+            'No entry .html found in the package (expected index.html from Pano2VR Web Output).'
+          );
+        }
 
-        setState((s) => ({ ...s, message: `Found ${files.length} files (entry: ${entry}). Uploading…` }));
-        const prefix = `${userId}/published/tours/${experienceId}`;
-        const { totalBytes } = await uploadAll(files, prefix);
-
-        setState((s) => ({ ...s, phase: 'registering', message: 'Registering package…' }));
-        const checksum = await sha256Hex(files);
-        const res = await fetch('/api/tour-packages', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            experienceId,
-            entryFile: entry,
-            prefix,
-            fileCount: files.length,
-            totalBytes,
-            checksum,
-          }),
+        const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
+        setState({
+          phase: 'registering',
+          message: `Verified ${files.length} files (${entry}). Registering package manifest…`,
+          totalFiles: files.length,
+          totalBytes,
+          entryFile: entry,
         });
-        const json = await res.json();
-        if (!json.success) throw new Error(json.error || 'Registration failed');
 
-        const version = json.package?.version as number;
-        const entryUrl = sbClient?.storage.from(BUCKET).getPublicUrl(`${prefix}/${entry}`).data.publicUrl || '';
+        const checksum = await sha256Hex(files);
+        const registered = registerTourPackage({
+          projectId,
+          title: `Pano2VR Tour Package (${experienceId})`,
+          entryFile: entry,
+          fileCount: files.length,
+          totalBytes,
+        });
+
         setState({
           phase: 'done',
-          message: `Package v${version} registered (${files.length} files).`,
-          total: files.length,
-          uploaded: files.length,
-          bytes: totalBytes,
-          uploadedBytes: totalBytes,
-          packageId: json.package?.id,
-          version,
-          entryUrl,
+          message: `Registered ${files.length} files (${formatBytes(totalBytes)}) with entry ${entry}.`,
+          totalFiles: files.length,
+          totalBytes,
+          entryFile: entry,
+          checksum: checksum.slice(0, 12),
+          viewerUrl: registered.viewerUrl,
         });
-      } catch (e: any) {
-        setState((s) => ({ ...s, phase: 'error', message: e?.message || 'Upload failed' }));
+      } catch (err) {
+        setState({
+          phase: 'error',
+          message: err instanceof Error ? err.message : 'Unable to process Pano2VR package.',
+          totalFiles: 0,
+          totalBytes: 0,
+        });
       }
     },
-    [experienceId, sbClient, uploadAll, userId]
+    [experienceId, projectId, registerTourPackage]
   );
 
-  const busy = state.phase === 'reading' || state.phase === 'uploading' || state.phase === 'registering';
-  const pct = state.total > 0 ? Math.round((state.uploaded / state.total) * 100) : 0;
+  const busy = state.phase === 'reading' || state.phase === 'registering';
 
   return (
-    <div className="rounded-xl border border-[#353436] bg-[#111113] p-5 space-y-4">
-      <div className="flex items-center gap-2">
-        <Package className="w-4 h-4 text-[#dbfcff]" />
-        <h3 className="text-sm font-bold text-white">Pano2VR Tour Package</h3>
+    <Surface padding="md" className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Package className="w-4 h-4 text-[var(--vz-accent)]" />
+          <h3 className="text-sm font-display font-semibold text-[var(--vz-text-primary)]">
+            Pano2VR Tour Package Importer
+          </h3>
+        </div>
+        <span className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+          JSZip · Auto-Entry
+        </span>
       </div>
-      <p className="text-[11px] text-zinc-500 leading-relaxed">
-        Select the Pano2VR Web Output folder (the folder containing <code className="text-zinc-400">index.html</code>,{' '}
-        <code className="text-zinc-400">pano2vr_player.js</code> and <code className="text-zinc-400">tiles/</code>) or a .zip of it.
-        Upload goes directly to storage; nothing passes through the server.
+
+      <p className="text-xs text-[var(--vz-text-secondary)] leading-relaxed">
+        Select a Pano2VR Web Output folder containing{' '}
+        <code className="font-mono text-[var(--vz-text-primary)]">index.html</code>,{' '}
+        <code className="font-mono text-[var(--vz-text-primary)]">pano2vr_player.js</code>, and{' '}
+        <code className="font-mono text-[var(--vz-text-primary)]">tiles/</code> — or upload a{' '}
+        <code className="font-mono text-[var(--vz-text-primary)]">.zip</code> archive to validate and
+        register the package manifest.
       </p>
 
-      <div className="flex flex-wrap gap-3">
-        <button
-          onClick={() => inputRef.current?.click()}
-          disabled={busy || !experienceId}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#00F0FF] text-black text-xs font-mono font-bold uppercase tracking-wider disabled:opacity-50 disabled:cursor-not-allowed"
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          size="sm"
+          loading={busy}
+          disabled={!experienceId}
+          onClick={() => folderInputRef.current?.click()}
         >
-          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
-          Select output folder
-        </button>
-        {busy && (
-          <button
-            onClick={() => {
-              cancelRef.current = true;
-            }}
-            className="px-4 py-2.5 rounded-lg border border-red-800/60 text-red-300 text-xs font-mono uppercase"
-          >
-            Cancel
-          </button>
-        )}
+          {!busy && <UploadCloud className="w-4 h-4" />}
+          Select Output Folder
+        </Button>
+
+        <label
+          htmlFor="pano2vr-zip-input"
+          className="inline-flex items-center h-9 px-3 rounded-[var(--vz-radius-sm)] border border-[var(--vz-border)] bg-[var(--vz-bg-elevated)] text-xs font-medium text-[var(--vz-text-primary)] hover:border-[var(--vz-border-strong)] cursor-pointer transition-colors"
+        >
+          Upload .zip Archive
+        </label>
       </div>
 
-      {/* Hidden inputs: folder picker and zip picker */}
       <input
-        ref={inputRef}
+        ref={folderInputRef}
         type="file"
         multiple
-        {...({ webkitdirectory: 'true', directory: 'true' } as any)}
+        {...({ webkitdirectory: 'true', directory: 'true' } as Record<string, string>)}
         className="hidden"
         onChange={(e) => onFilesPicked(e.target.files, 'folder')}
       />
       <input
+        id="pano2vr-zip-input"
         type="file"
         accept=".zip"
         className="hidden"
         onChange={(e) => onFilesPicked(e.target.files, 'zip')}
-        id="pano2vr-zip-input"
       />
-      {!busy && state.phase !== 'done' && (
-        <label
-          htmlFor="pano2vr-zip-input"
-          className="inline-block text-[11px] text-zinc-500 underline underline-offset-2 cursor-pointer hover:text-zinc-300"
-        >
-          …or select a .zip of the output folder
-        </label>
-      )}
 
-      {(busy || state.phase === 'done' || state.phase === 'error') && (
-        <div className="space-y-2">
-          {busy && (
-            <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-              <div className="h-full bg-[#00F0FF] transition-all" style={{ width: `${pct}%` }} />
-            </div>
-          )}
-          <div className={`flex items-center gap-2 text-xs ${state.phase === 'error' ? 'text-red-300' : 'text-zinc-400'}`}>
-            {state.phase === 'done' && <CheckCircle2 className="w-4 h-4 text-[#dbfcff]" />}
-            {state.phase === 'error' && <AlertCircle className="w-4 h-4 text-red-400" />}
-            {busy && <Loader2 className="w-4 h-4 animate-spin text-[#00F0FF]" />}
-            <span>
+      {state.phase !== 'idle' && (
+        <div className="p-3.5 rounded-[var(--vz-radius-md)] border border-[var(--vz-border)] bg-[var(--vz-bg-elevated)] space-y-2">
+          <div className="flex items-center gap-2 text-xs">
+            {busy && <Loader2 className="w-4 h-4 animate-spin text-[var(--vz-accent)] shrink-0" />}
+            {state.phase === 'done' && (
+              <CheckCircle2 className="w-4 h-4 text-[var(--vz-success)] shrink-0" />
+            )}
+            {state.phase === 'error' && (
+              <AlertCircle className="w-4 h-4 text-[var(--vz-danger)] shrink-0" />
+            )}
+            <span
+              className={
+                state.phase === 'error'
+                  ? 'text-[var(--vz-danger)]'
+                  : 'text-[var(--vz-text-primary)]'
+              }
+            >
               {state.message}
-              {busy && state.total > 0 ? ` (${state.uploaded}/${state.total})` : ''}
             </span>
           </div>
-          {state.phase === 'done' && state.entryUrl && (
-            <div className="text-[11px] text-zinc-500 break-all">
-              Entry URL: <a className="text-[#00F0FF] underline" href={state.entryUrl} target="_blank" rel="noreferrer">{state.entryUrl}</a>
+
+          {state.phase === 'done' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+              <span>
+                Fingerprint: {state.checksum} · {state.totalFiles} files
+              </span>
+              {state.viewerUrl && (
+                <Link
+                  href={state.viewerUrl}
+                  className="inline-flex items-center gap-1 text-[var(--vz-accent)] hover:underline"
+                >
+                  Open in Virtual Tour Viewer
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              )}
             </div>
           )}
         </div>
       )}
-    </div>
+    </Surface>
   );
 }

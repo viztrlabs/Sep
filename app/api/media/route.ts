@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/api-guard';
+import { requireAuth, requireStaff } from '@/lib/api-guard';
 
 export interface MediaAssetRecord {
   id: string;
@@ -76,7 +76,7 @@ let MEDIA_DB: MediaAssetRecord[] = [
 ];
 
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   const { searchParams } = new URL(req.url);
@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
   try {
     const body = await req.json();

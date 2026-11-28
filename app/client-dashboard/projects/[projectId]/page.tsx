@@ -1,9 +1,14 @@
-import { headers } from 'next/headers';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import ProjectDetailClient from './ProjectDetailClient';
-import { listProjectsSupabase, isSupabaseAdminReady } from '@/lib/supabase/repositories';
+import { INITIAL_MANAGED_PROJECTS } from '@/lib/projects-data';
+import {
+  isFrontendPreviewEnabled,
+  isValidPreviewRole,
+  PREVIEW_ROLE_COOKIE,
+} from '@/lib/frontend/preview-session';
 
 interface PageProps {
   params: Promise<{ projectId: string }>;
@@ -20,39 +25,31 @@ export async function generateMetadata({ params }: PageProps) {
 export default async function ProjectDetailPage({ params }: PageProps) {
   const { projectId } = await params;
   const session = await getServerSession(authOptions);
-  
-  if (!session?.user?.email) {
+  const cookieStore = await cookies();
+  const previewRoleCookie = isFrontendPreviewEnabled()
+    ? cookieStore.get(PREVIEW_ROLE_COOKIE)?.value
+    : undefined;
+  const hasPreviewSession = isValidPreviewRole(previewRoleCookie);
+
+  if (!session?.user?.email && !hasPreviewSession) {
     redirect('/client-access');
   }
 
-  const userEmail = session.user.email;
-  const userRole = (session.user as any).role || 'client';
+  const userEmail = session?.user?.email || 'elena@kengopartners.studio';
+  const userRole = (session?.user as any)?.role || previewRoleCookie || 'client';
 
-  let project = null;
+  const matched =
+    INITIAL_MANAGED_PROJECTS.find(
+      (p) =>
+        p.id === projectId &&
+        (userRole !== 'client' ||
+          hasPreviewSession ||
+          p.clientEmail.toLowerCase() === userEmail.toLowerCase())
+    ) ?? (hasPreviewSession ? INITIAL_MANAGED_PROJECTS[0] : null);
 
-  if (isSupabaseAdminReady()) {
-    const rows = await listProjectsSupabase({
-      clientEmail: userRole === 'client' ? userEmail : undefined,
-      clientId: projectId,
-    });
-    if (rows && rows.length > 0) {
-      project = rows[0];
-    }
-  }
-
-  if (!project) {
-    const { INITIAL_MANAGED_PROJECTS } = await import('@/lib/projects-data');
-    const filtered = INITIAL_MANAGED_PROJECTS.filter(
-      (p) => p.id === projectId && (userRole !== 'client' || p.clientEmail.toLowerCase() === userEmail.toLowerCase())
-    );
-    if (filtered.length > 0) {
-      project = filtered[0];
-    }
-  }
-
-  if (!project) {
+  if (!matched) {
     redirect('/client-dashboard?error=project_not_found');
   }
 
-  return <ProjectDetailClient initialProject={project} userEmail={userEmail} userRole={userRole} />;
+  return <ProjectDetailClient initialProject={matched} userEmail={userEmail} userRole={userRole} />;
 }

@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceClient, getRouteClient } from '@/lib/services/client';
+import { getRouteClient } from '@/lib/services/client';
 import { requireAuth } from '@/lib/api-guard';
 import { verifyResourceAccess } from '@/lib/auth/project-access';
 
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const svc = getRouteClient(guard.supabaseAccessToken);
     if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
 
-    const access = await verifyResourceAccess(guard.userId, 'assets', id, 'project_id', guard.role);
+    const access = await verifyResourceAccess(guard.userId, 'assets', id, 'project_id', guard.role, 'write');
     if (!access.allowed) return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
 
     if (!body.experience_id && !body.project_service_id) {
@@ -77,7 +77,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
     if (!refId) return NextResponse.json({ success: false, error: 'refId required' }, { status: 400 });
 
-    const access = await verifyResourceAccess(guard.userId, 'assets', id, 'project_id', guard.role);
+    const access = await verifyResourceAccess(guard.userId, 'assets', id, 'project_id', guard.role, 'delete');
     if (!access.allowed) return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
 
     const { error } = await svc.from('asset_references').delete().eq('id', refId).eq('asset_id', id);

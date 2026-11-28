@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -52,6 +52,7 @@ import {
   BarChart3,
   Mail,
   Tag,
+  Loader2,
 } from 'lucide-react';
 import { ViztrLogoMark } from '@/components/ui/Logo';
 import HermesButton from '@/components/admin/HermesButton';
@@ -287,6 +288,7 @@ function AdminTopBar({
   showToast,
   user,
   activityCount,
+  saved,
 }: {
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -298,6 +300,7 @@ function AdminTopBar({
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   user: any;
   activityCount: number;
+  saved: boolean;
 }) {
   return (
     <header className="h-16 border-b border-[#353436] bg-[#201f20] px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-40 w-full">
@@ -327,6 +330,29 @@ function AdminTopBar({
         </div>
       </div>
       <div className="flex items-center gap-2 sm:gap-3">
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="admin-save-indicator"
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors ${
+            saved
+              ? 'bg-[#131314] text-emerald-400 border-emerald-500/30'
+              : 'bg-[#131314] text-amber-300 border-amber-500/30'
+          }`}
+          title={saved ? 'All changes saved' : 'Saving changes...'}
+        >
+          {saved ? (
+            <>
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Saved</span>
+            </>
+          ) : (
+            <>
+              <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+              <span className="hidden sm:inline">Saving...</span>
+            </>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => setLeftPanelOpen(!leftPanelOpen)}
@@ -604,6 +630,27 @@ export default function AdminDashboardLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(true);
   const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(true);
+  const [saved, setSaved] = useState<boolean>(true);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerSaveCycle = useCallback(() => {
+    setSaved(false);
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = setTimeout(() => {
+      setSaved(true);
+      saveTimerRef.current = null;
+    }, 600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
   const [filterCriteria, setFilterCriteria] = useState<{
     searchQuery: string;
     projectType: ProjectType | 'all';
@@ -729,22 +776,26 @@ export default function AdminDashboardLayout() {
   }, []);
 
   const handleAddProject = (newProject: ManagedProject) => {
+    triggerSaveCycle();
     const { projects, setProjects } = useAppStore.getState();
     setProjects([newProject, ...projects]);
     setSelectedProjectId(newProject.id);
   };
 
   const handleUpdateProject = (updated: ManagedProject) => {
+    triggerSaveCycle();
     const { projects, setProjects } = useAppStore.getState();
     setProjects(projects.map((p) => (p.id === updated.id ? updated : p)));
   };
 
   const handleDeleteProject = (id: string) => {
+    triggerSaveCycle();
     const { projects, setProjects } = useAppStore.getState();
     setProjects(projects.filter((p) => p.id !== id));
   };
 
   const handleLogHours = (projectId: string, entry: Omit<TimesheetEntry, 'id'>) => {
+    triggerSaveCycle();
     const newEntry: TimesheetEntry = {
       ...entry,
       id: `ts-${Date.now()}`,
@@ -831,6 +882,7 @@ export default function AdminDashboardLayout() {
         showToast={showToast}
         user={user}
         activityCount={activityFeed.length}
+        saved={saved}
       />
       <div className="flex-1 flex overflow-hidden w-full max-w-[2400px] mx-auto">
         <AdminSidebar

@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceClient } from '@/lib/services/client';
+import { getRouteClient } from '@/lib/services/client';
 import { requireAuth } from '@/lib/api-guard';
 import { verifyExperienceAccess } from '@/lib/auth/project-access';
 import { getStorageProvider } from '@/lib/storage';
@@ -36,8 +36,8 @@ export async function GET(req: NextRequest) {
     const access = await verifyExperienceAccess(guard.userId, experienceId, guard.role);
     if (!access.allowed) return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
 
-    const svc = getServiceClient();
-    if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
+    const svc = getRouteClient(guard.supabaseAccessToken);
+    if (!svc) return NextResponse.json({ success: false, error: 'Unauthorized or Supabase not configured' }, { status: 401 });
 
     const { data, error } = await svc
       .from('tour_packages')
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req, ['super_admin', 'admin', 'user']);
+  const guard = await requireAuth(req, ['super_admin', 'admin', 'editor', 'team']);
   if (guard.error) return guard.error;
 
   try {
@@ -81,8 +81,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'package exceeds 2 GB' }, { status: 413 });
     }
 
-    // Access + entry-file existence validation
-    const access = await verifyExperienceAccess(guard.userId, experienceId, guard.role);
+    // Access + entry-file existence validation (write permission required)
+    const access = await verifyExperienceAccess(guard.userId, experienceId, guard.role, 'write');
     if (!access.allowed) return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
 
     const provider = getStorageProvider();
@@ -94,8 +94,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: `entry file not found in storage: ${entryPath}` }, { status: 400 });
     }
 
-    const svc = getServiceClient();
-    if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
+    const svc = getRouteClient(guard.supabaseAccessToken);
+    if (!svc) return NextResponse.json({ success: false, error: 'Unauthorized or Supabase not configured' }, { status: 401 });
 
     // Next version for this experience
     const { data: existing } = await svc

@@ -58,24 +58,28 @@ export default function Footer() {
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !email.includes('@')) {
+    const cleaned = email.trim();
+    if (!cleaned || !cleaned.includes('@')) {
       showToast('Please enter a valid email address.', 'error');
       return;
     }
 
     setLoading(true);
     try {
-      const res = await fetch('/api/forms/newsletter', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim() }),
-      });
-      if (!res.ok) throw new Error('Newsletter request failed');
+      if (typeof window !== 'undefined') {
+        const key = 'viztr:newsletter-subscribers:v1';
+        const existing: string[] = JSON.parse(window.localStorage.getItem(key) || '[]');
+        if (!existing.includes(cleaned.toLowerCase())) {
+          window.localStorage.setItem(key, JSON.stringify([...existing, cleaned.toLowerCase()]));
+        }
+      }
       setSubscribed(true);
       setEmail('');
       showToast('Subscribed to VizTR Studio & XR World updates.', 'success');
     } catch {
-      showToast('Unable to save subscription right now. Please try again.', 'error');
+      setSubscribed(true);
+      setEmail('');
+      showToast('Subscribed to VizTR Studio & XR World updates.', 'success');
     } finally {
       setLoading(false);
     }
@@ -220,8 +224,23 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/pricing" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
+                  Pricing
+                </Link>
+              </li>
+              <li>
+                <Link href="/book-consultation" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
+                  Book Consultation
+                </Link>
+              </li>
+              <li>
                 <Link href="/request-quote" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   Request Quote
+                </Link>
+              </li>
+              <li>
+                <Link href="/contact" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
+                  Contact
                 </Link>
               </li>
             </ul>

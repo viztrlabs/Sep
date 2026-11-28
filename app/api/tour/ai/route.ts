@@ -2,16 +2,16 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
 import { processFloorplanImage } from '@/lib/floorplanAI';
 import type { VtedFloorplanAI } from '@/lib/vted-types';
-import { requireAuth } from '@/lib/api-guard';
+import { enforceRateLimitAsync, requireStaff } from '@/lib/api-guard';
 
 export const maxDuration = 30;
 
 export async function POST(req: NextRequest) {
-  const isDev = process.env.NODE_ENV !== 'production';
-  if (!isDev) {
-    const guard = await requireAuth(req);
-    if (guard.error) return guard.error;
-  }
+  const rateLimited = await enforceRateLimitAsync(req, 'tour:ai', 15, 60_000);
+  if (rateLimited) return rateLimited;
+
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
   try {
     const body = await req.json();
 

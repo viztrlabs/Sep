@@ -2,19 +2,19 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'node:path';
 import { generateTilePyramid } from '@/lib/marzipano/tiling';
-import { requireAuth } from '@/lib/api-guard';
+import { enforceRateLimitAsync, requireStaff } from '@/lib/api-guard';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { getAssetTypeByExtension, validateMagicBytes, getAllAllowedExtensions } from '@/lib/asset-types';
 
 const BUCKET = 'viztr-assets';
 const STORAGE_FOLDER = 'tour';
-const isDev = process.env.NODE_ENV !== 'production';
 
 export async function POST(req: NextRequest) {
-  if (!isDev) {
-    const guard = await requireAuth(req);
-    if (guard.error) return guard.error;
-  }
+  const rateLimited = await enforceRateLimitAsync(req, 'tour:upload', 20, 60_000);
+  if (rateLimited) return rateLimited;
+
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
   try {
     const form = await req.formData();
     const file = form.get('file');

@@ -11,14 +11,12 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { registerTelegramUser, isTelegramRegistered, isUserRegistered } from '@/lib/telegram-services';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
-import { normalizeUserRole, type UserRole } from '@/lib/rbac';
+import { enforceRateLimitAsync, requireAdmin } from '@/lib/api-guard';
 
 export const dynamic = 'force-dynamic';
 
-// Allowed categories for registration
-const VALID_CATEGORIES: UserRole[] = [
+// Allowed categories for registration (profile category metadata; global role remains constrained)
+const VALID_CATEGORIES: string[] = [
   'client',
   'architect',
   '3d_artist',
@@ -28,6 +26,9 @@ const VALID_CATEGORIES: UserRole[] = [
 ];
 
 export async function POST(req: NextRequest) {
+  const rateLimited = await enforceRateLimitAsync(req, 'user:register', 10, 60_000);
+  if (rateLimited) return rateLimited;
+
   try {
     const body = await req.json();
     const { telegramChatId, category, name, email, termsAccepted = false, termsVersion = '1.0' } = body;
@@ -119,6 +120,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  const guard = await requireAdmin(req);
+  if (guard.error) return guard.error;
+
   // Check registration status for a Telegram chat ID
   const { searchParams } = new URL(req.url);
   const telegramChatId = searchParams.get('telegramChatId');

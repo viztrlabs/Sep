@@ -1,21 +1,17 @@
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getTourSettings, saveTourSettings, TourOwnershipError } from '@/lib/toursRepo';
-import { requireAuth } from '@/lib/api-guard';
+import { requireStaff } from '@/lib/api-guard';
 import { parseTourParams } from '@/lib/tourScope';
 
-const isDev = process.env.NODE_ENV !== 'production';
-
-// GET /api/tour/settings?tour=<id-or-slug>[&experience=&project=] —
-// per-tour admin settings (live flag + feature toggles). Returns the stable
-// slug so clients can build the canonical public URL.
+// GET /api/tour/settings?tour=<id-or-slug>[&experience=&project=]
 export async function GET(req: NextRequest) {
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
+
   const { scope } = parseTourParams(req.nextUrl.searchParams);
-  if (!isDev) {
-    const guard = await requireAuth(req);
-    if (guard.error) return guard.error;
-    scope.ownerId = guard.userId;
-  }
+  scope.ownerId = guard.userId;
+
   try {
     const bundle = await getTourSettings(scope);
     return NextResponse.json(bundle);
@@ -24,14 +20,14 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// PUT /api/tour/settings?tour=<id-or-slug> — persist publish state per tour.
+// PUT /api/tour/settings?tour=<id-or-slug> — persist publish state per tour (staff only).
 export async function PUT(req: NextRequest) {
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
+
   const { scope } = parseTourParams(req.nextUrl.searchParams);
-  if (!isDev) {
-    const guard = await requireAuth(req);
-    if (guard.error) return guard.error;
-    scope.ownerId = guard.userId;
-  }
+  scope.ownerId = guard.userId;
+
   try {
     const body = await req.json();
     const existing = await getTourSettings(scope);

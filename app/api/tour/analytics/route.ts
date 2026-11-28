@@ -1,10 +1,14 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
+import { requireStaff } from '@/lib/api-guard';
 
 // Synthetic analytics data. In production this would query a real tracking
 // service. The shape is designed to match what the MarketingPanel expects so
 // swapping in a real provider is a one-line change.
 export async function GET(req: NextRequest) {
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
+
   const { searchParams } = new URL(req.url);
   const from = searchParams.get('from') || '2026-07-01';
   const to = searchParams.get('to') || '2026-08-31';

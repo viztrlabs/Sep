@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceClient, getRouteClient } from '@/lib/services/client';
+import { getRouteClient } from '@/lib/services/client';
 import { requireAuth, sanitizeString } from '@/lib/api-guard';
 import { verifyProjectAccess, verifyResourceAccess } from '@/lib/auth/project-access';
 import type { AssetCategory } from '@/lib/asset-types';
@@ -88,8 +88,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'project_id required' }, { status: 400 });
     }
 
-    // Verify user has access to this project
-    const access = await verifyProjectAccess(guard.userId, projectId, guard.role);
+    // Verify user has write access to this project (denies client/viewer)
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'write');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
@@ -172,8 +172,8 @@ export async function PUT(req: NextRequest) {
     if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
     if (!body.id) return NextResponse.json({ success: false, error: 'id required' }, { status: 400 });
 
-    // Verify access via project chain
-    const access = await verifyResourceAccess(guard.userId, 'assets', body.id, 'project_id', guard.role);
+    // Verify write access via project chain (denies client/viewer)
+    const access = await verifyResourceAccess(guard.userId, 'assets', body.id, 'project_id', guard.role, 'write');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
@@ -210,8 +210,8 @@ export async function DELETE(req: NextRequest) {
     if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
     if (!id) return NextResponse.json({ success: false, error: 'id required' }, { status: 400 });
 
-    // Verify access via project chain
-    const access = await verifyResourceAccess(guard.userId, 'assets', id, 'project_id', guard.role);
+    // Verify delete access via project chain (denies client/viewer)
+    const access = await verifyResourceAccess(guard.userId, 'assets', id, 'project_id', guard.role, 'delete');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }

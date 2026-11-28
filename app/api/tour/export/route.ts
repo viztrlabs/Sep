@@ -1,16 +1,23 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createZip, ZipEntry } from '@/lib/zipStore';
+import { enforceRateLimitAsync, requireStaff } from '@/lib/api-guard';
 
 // GET /api/tour/export — produce a self-hostable ZIP of the tour:
 //   tour.json (rooms + hotspots), settings.json (admin config), and the panorama images.
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const rateLimited = await enforceRateLimitAsync(req, 'tour:export', 10, 60_000);
+  if (rateLimited) return rateLimited;
+
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
+
   try {
-    const dataDir = path.join(process.cwd(), '.data', 'tour');
-    const publicTourDir = path.join(process.cwd(), 'public', 'tour');
+    const dataDir = path.resolve(process.cwd(), '.data', 'tour');
+    const publicTourDir = path.resolve(process.cwd(), 'public', 'tour');
 
     const entries: ZipEntry[] = [];
 
@@ -28,13 +35,15 @@ export async function GET() {
       entries.push({ name: 'settings.json', data: Buffer.from('{}') });
     }
 
-    // panorama images
+    // panorama images (strictly confined to publicTourDir)
     try {
       const files = await fs.readdir(publicTourDir);
       for (const f of files) {
-        if (/\.(jpg|jpeg|png|webp|avif)$/i.test(f)) {
-          const buf = await fs.readFile(path.join(publicTourDir, f));
-          entries.push({ name: `panoramas/${f}`, data: buf });
+        if (/\.(jpg|jpeg|png|webp|avif)$/i.test(f) && !f.includes('..')) {
+          const resolved = path.resolve(publicTourDir, f);
+          if (!resolved.startsWith(publicTourDir + path.sep)) continue;
+          const buf = await fs.readFile(resolved);
+          entries.push({ name: `panoramas/${path.basename(f)}`, data: buf });
         }
       }
     } catch {

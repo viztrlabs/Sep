@@ -1,13 +1,13 @@
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'node:path';
 import { listMediaLibrary, removeMediaLibrary } from '@/lib/mediaLibrary';
-import { requireAuth } from '@/lib/api-guard';
+import { requireStaff } from '@/lib/api-guard';
 
-const isDev = process.env.NODE_ENV !== 'production';
-
-// GET /api/tour/media — list uploaded 360° panoramas available for reuse
-export async function GET() {
+// GET /api/tour/media — list uploaded 360 panoramas available for reuse (staff only)
+export async function GET(req: NextRequest) {
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
   try {
     const assets = await listMediaLibrary();
     return NextResponse.json({ assets });
@@ -16,12 +16,10 @@ export async function GET() {
   }
 }
 
-// DELETE /api/tour/media?name=<filename> — remove a media library asset (and its tiles)
+// DELETE /api/tour/media?name=<filename> — remove a media library asset (staff only)
 export async function DELETE(req: NextRequest) {
-  if (!isDev) {
-    const guard = await requireAuth(req);
-    if (guard.error) return guard.error;
-  }
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
   try {
     const name = req.nextUrl.searchParams.get('name') || '';
     const safeName = path.basename(name);

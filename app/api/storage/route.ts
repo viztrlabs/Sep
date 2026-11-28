@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { enforceRateLimit, requireAuth, sanitizeString } from '@/lib/api-guard';
+import { enforceRateLimitAsync, requireAuth, sanitizeString } from '@/lib/api-guard';
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
 import { verifyProjectAccess } from '@/lib/auth/project-access';
 import {
@@ -17,7 +17,7 @@ import {
 const MAX_FILE_SIZE_MB = 500;
 
 export async function POST(req: NextRequest) {
-  const rateLimited = enforceRateLimit(req, 'storage:upload', 30, 60_000);
+  const rateLimited = await enforceRateLimitAsync(req, 'storage:upload', 30, 60_000);
   if (rateLimited) return rateLimited;
 
   const guard = await requireAuth(req);
@@ -62,9 +62,9 @@ export async function POST(req: NextRequest) {
     const experienceId = sanitizeString(formData.get('experienceId'), 128) || undefined;
 
     if (projectId) {
-      const access = await verifyProjectAccess(guard.userId, projectId, guard.role);
+      const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'write');
       if (!access.allowed) {
-        return NextResponse.json({ success: false, error: 'Forbidden: no access to target project' }, { status: 403 });
+        return NextResponse.json({ success: false, error: 'Forbidden: no write access to target project' }, { status: 403 });
       }
     }
 
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  const rateLimited = enforceRateLimit(req, 'storage:list', 90, 60_000);
+  const rateLimited = await enforceRateLimitAsync(req, 'storage:list', 90, 60_000);
   if (rateLimited) return rateLimited;
 
   const guard = await requireAuth(req);
@@ -173,7 +173,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const rateLimited = enforceRateLimit(req, 'storage:delete', 30, 60_000);
+  const rateLimited = await enforceRateLimitAsync(req, 'storage:delete', 30, 60_000);
   if (rateLimited) return rateLimited;
 
   const guard = await requireAuth(req);
@@ -194,7 +194,7 @@ export async function DELETE(req: NextRequest) {
   if (!isAdmin && !ownsUserPath) {
     if (safePath.startsWith('projects/')) {
       const projectId = safePath.split('/')[1];
-      const access = await verifyProjectAccess(guard.userId, projectId, guard.role);
+      const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'delete');
       if (!access.allowed) {
         return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
       }

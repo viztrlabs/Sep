@@ -12,6 +12,7 @@ import { getViztrAgentReply } from '@/lib/messaging/viztr-agent';
 import { getConversationByThreadId, insertMessage } from '@/lib/chat/session';
 import { publishChatMessage } from '@/lib/chat/realtime';
 import { getChatConfig, parseSupportGroupId } from '@/lib/chat/config';
+import { timingSafeEqualString } from '@/lib/security/crypto';
 
 // Register all command handlers on module load
 registerAllHandlers();
@@ -38,15 +39,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Telegram bot not configured' }, { status: 503 });
   }
 
-  // Validate secret token via header (never in query params per security requirements)
+  // Validate secret token via header (never in query params; fail closed if unconfigured)
   const expectedSecret = chatConfig.webhookSecret || (() => {
     try { return validateTelegramConfig().secret; } catch { return ''; }
   })();
-  if (expectedSecret) {
-    const provided = req.headers.get('x-telegram-bot-api-secret-token');
-    if (provided !== expectedSecret) {
-      return NextResponse.json({ ok: false, error: 'Unauthorized webhook' }, { status: 401 });
-    }
+  if (!expectedSecret) {
+    return NextResponse.json(
+      { ok: false, error: 'Telegram webhook secret not configured' },
+      { status: 503 }
+    );
+  }
+  const provided = req.headers.get('x-telegram-bot-api-secret-token') || '';
+  if (!provided || !timingSafeEqualString(provided, expectedSecret)) {
+    return NextResponse.json({ ok: false, error: 'Unauthorized webhook' }, { status: 401 });
   }
 
   let payload: unknown;

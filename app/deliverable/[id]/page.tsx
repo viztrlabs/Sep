@@ -1,16 +1,25 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { use, useEffect, useState } from 'react';
+import Link from 'next/link';
+import Image from 'next/image';
 import dynamic from 'next/dynamic';
-import { Download, ExternalLink, AlertCircle, Loader2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  Loader2,
+} from 'lucide-react';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 
 const ModelCanvas = dynamic(
   () => import('@/components/viewers/ModelViewer').then((m) => m.ModelCanvas),
   {
     ssr: false,
     loading: () => (
-      <div className="absolute inset-0 flex items-center justify-center bg-[#131314]">
-        <Loader2 className="w-6 h-6 text-[#dbfcff] animate-spin" />
+      <div className="absolute inset-0 flex items-center justify-center bg-[#0A0D10]">
+        <Loader2 className="w-6 h-6 text-[#63D7E8] animate-spin" />
       </div>
     ),
   }
@@ -28,8 +37,20 @@ interface DeliverableData {
   created_at: string;
 }
 
+function isSafeMediaUrl(rawUrl: string): boolean {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function formatFileSize(bytes: number): string {
-  if (!bytes) return 'Unknown size';
+  if (!bytes || bytes <= 0) return 'Standard Deliverable';
   const units = ['B', 'KB', 'MB', 'GB'];
   let idx = 0;
   let size = bytes;
@@ -42,13 +63,24 @@ function formatFileSize(bytes: number): string {
 
 function MediaRenderer({ deliverable }: { deliverable: DeliverableData }) {
   const mime = deliverable.mime_type || '';
-  const url = deliverable.url;
+  const safeUrl = isSafeMediaUrl(deliverable.url) ? deliverable.url : '';
 
-  if (mime.startsWith('model/') || url.endsWith('.glb') || url.endsWith('.gltf')) {
+  if (!safeUrl) {
     return (
-      <div className="relative w-full h-[60vh] min-h-[400px] bg-[#131314] rounded-lg overflow-hidden">
+      <div className="w-full bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] rounded-xl p-12 text-center space-y-2">
+        <AlertCircle className="w-8 h-8 text-[var(--vz-text-tertiary)] mx-auto" />
+        <p className="text-sm text-[var(--vz-text-secondary)]">
+          This deliverable link is unavailable for browser preview.
+        </p>
+      </div>
+    );
+  }
+
+  if (mime.startsWith('model/') || /\.(glb|gltf)$/i.test(safeUrl)) {
+    return (
+      <div className="relative w-full h-[60vh] min-h-[400px] bg-[#0A0D10] rounded-xl overflow-hidden border border-[var(--vz-border)]">
         <ModelCanvas
-          url={url}
+          url={safeUrl}
           rotX={25}
           rotY={45}
           zoom={1}
@@ -60,11 +92,11 @@ function MediaRenderer({ deliverable }: { deliverable: DeliverableData }) {
     );
   }
 
-  if (mime.startsWith('video/') || url.match(/\.(mp4|webm|ogg)$/i)) {
+  if (mime.startsWith('video/') || /\.(mp4|webm|ogg)$/i.test(safeUrl)) {
     return (
-      <div className="relative w-full bg-black rounded-lg overflow-hidden">
+      <div className="relative w-full bg-[#0A0D10] rounded-xl overflow-hidden border border-[var(--vz-border)]">
         <video
-          src={url}
+          src={safeUrl}
           controls
           className="w-full max-h-[70vh] mx-auto"
           preload="metadata"
@@ -75,140 +107,195 @@ function MediaRenderer({ deliverable }: { deliverable: DeliverableData }) {
     );
   }
 
-  if (mime.startsWith('audio/') || url.match(/\.(mp3|wav|ogg|flac|aac)$/i)) {
+  if (mime.startsWith('audio/') || /\.(mp3|wav|ogg|flac|aac)$/i.test(safeUrl)) {
     return (
-      <div className="w-full bg-[#201f20] border border-[#353436] rounded-lg p-8">
-        <audio src={url} controls className="w-full" preload="metadata" />
+      <div className="w-full bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] rounded-xl p-8">
+        <audio src={safeUrl} controls className="w-full" preload="metadata" />
       </div>
     );
   }
 
-  if (mime.startsWith('image/') || url.match(/\.(jpg|jpeg|png|gif|webp|avif|svg)$/i)) {
+  if (mime.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|avif|svg)$/i.test(safeUrl)) {
     return (
-      <div className="relative w-full bg-[#131314] rounded-lg overflow-hidden flex items-center justify-center">
-        <img
-          src={url}
+      <div className="relative w-full h-[65vh] min-h-[360px] bg-[#0A0D10] rounded-xl overflow-hidden border border-[var(--vz-border)]">
+        <Image
+          src={safeUrl}
           alt={deliverable.title}
-          className="max-w-full max-h-[70vh] object-contain"
+          fill
+          sizes="(max-width: 1024px) 100vw, 1024px"
+          referrerPolicy="no-referrer"
+          className="object-contain p-4"
         />
       </div>
     );
   }
 
   return (
-    <div className="w-full bg-[#201f20] border border-[#353436] rounded-lg p-12 text-center">
-      <AlertCircle className="w-12 h-12 text-[#71717a] mx-auto mb-4" />
-      <p className="text-sm text-[#a1a1aa] font-mono">
-        Preview not available for this file type ({mime || 'unknown'}).
+    <div className="w-full bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] rounded-xl p-12 text-center space-y-4">
+      <AlertCircle className="w-10 h-10 text-[var(--vz-text-tertiary)] mx-auto" />
+      <p className="text-sm text-[var(--vz-text-secondary)]">
+        Inline preview is not available for this file format ({mime || 'binary'}).
       </p>
       <a
-        href={url}
+        href={safeUrl}
         download
-        className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-[#dbfcff] text-black text-sm font-mono font-bold rounded hover:bg-[#2fb875] transition-colors"
+        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] text-xs font-display font-bold hover:opacity-90 transition-opacity"
       >
         <Download className="w-4 h-4" />
-        Download File
+        <span>Download File</span>
       </a>
     </div>
   );
 }
 
-export default function DeliverablePage({ params }: { params: Promise<{ id: string }> }) {
+export default function DeliverablePage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const { state } = useFrontendData();
   const [deliverable, setDeliverable] = useState<DeliverableData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    params.then(({ id }) => {
-      fetch(`/api/deliverables/public/${id}`)
-        .then(async (res) => {
-          if (!res.ok) {
-            const body = await res.json().catch(() => ({}));
-            throw new Error(body.error || `HTTP ${res.status}`);
-          }
-          return res.json();
-        })
-        .then((data) => {
+    let cancelled = false;
+
+    async function load() {
+      try {
+        const res = await fetch(`/api/deliverables/public/${encodeURIComponent(id)}`);
+        if (!cancelled && res.ok) {
+          const data = (await res.json()) as DeliverableData;
           setDeliverable(data);
           setLoading(false);
-        })
-        .catch((err) => {
-          setError(err.message || 'Failed to load deliverable');
-          setLoading(false);
+          return;
+        }
+      } catch {
+        // Fall through to standalone workspace asset lookup
+      }
+
+      if (cancelled) return;
+
+      // Standalone local fallback against workspace assets / experiences
+      const asset = state.assets.find((a) => a.id === id);
+      if (asset) {
+        const project = state.projects.find((p) => p.id === asset.projectId);
+        const fallbackPreview = project?.heroImage || '/images/viztr/studio-exterior.jpg';
+        setDeliverable({
+          id: asset.id,
+          title: asset.name,
+          description: `${asset.classification} · Version ${asset.version} · ${asset.storageBucket}`,
+          url: fallbackPreview,
+          mime_type: 'image/jpeg',
+          file_size: Math.round(asset.sizeMb * 1024 * 1024),
+          type: asset.format.toUpperCase(),
+          project_name: project?.title || 'VizTR Project',
+          created_at: asset.uploadedAt,
         });
-    });
-  }, [params]);
+        setLoading(false);
+        return;
+      }
+
+      setError('This deliverable does not exist or is not currently public.');
+      setLoading(false);
+    }
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [id, state.assets, state.projects]);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#131314] flex items-center justify-center">
+      <main className="min-h-screen bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] flex items-center justify-center px-4">
         <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-8 h-8 text-[#dbfcff] animate-spin" />
-          <span className="text-xs text-[#71717a] font-mono">Loading deliverable...</span>
+          <Loader2 className="w-7 h-7 text-[var(--vz-accent)] animate-spin" />
+          <span className="text-xs font-mono text-[var(--vz-text-secondary)]">
+            Loading deliverable...
+          </span>
         </div>
-      </div>
+      </main>
     );
   }
 
   if (error || !deliverable) {
     return (
-      <div className="min-h-screen bg-[#131314] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3 max-w-md text-center px-4">
-          <AlertCircle className="w-10 h-10 text-rose-400" />
-          <h1 className="text-lg font-mono font-bold text-white">Deliverable Not Found</h1>
-          <p className="text-sm text-[#a1a1aa]">{error || 'This deliverable does not exist or is not public.'}</p>
+      <main className="min-h-screen bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] flex items-center justify-center px-4 py-24">
+        <div className="max-w-md w-full rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-8 text-center space-y-4">
+          <AlertCircle className="w-9 h-9 text-rose-400 mx-auto" />
+          <h1 className="text-xl font-display font-bold text-[var(--vz-text-primary)]">
+            Deliverable Not Found
+          </h1>
+          <p className="text-sm text-[var(--vz-text-secondary)]">
+            {error || 'This deliverable does not exist or is not public.'}
+          </p>
+          <div className="pt-2">
+            <Link
+              href="/app/client"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] text-xs font-display font-bold"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Return to Client Portal</span>
+            </Link>
+          </div>
         </div>
-      </div>
+      </main>
     );
   }
 
+  const safeUrl = isSafeMediaUrl(deliverable.url) ? deliverable.url : '';
+
   return (
-    <div className="min-h-screen bg-[#131314] text-white">
-      <div className="max-w-5xl mx-auto px-4 py-6">
-        <div className="mb-6">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="px-2 py-0.5 bg-[#201f20] border border-[#353436] rounded text-[10px] font-mono font-bold text-[#dbfcff] uppercase tracking-wider">
+    <main className="min-h-screen bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pt-28 pb-16 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-5xl mx-auto space-y-6">
+        <header className="space-y-2 border-b border-[var(--vz-border)] pb-6">
+          <div className="flex flex-wrap items-center gap-x-2.5 text-xs font-mono text-[var(--vz-text-tertiary)]">
+            <span className="text-[var(--vz-accent)] font-semibold">
               {deliverable.type || 'Deliverable'}
             </span>
-            <span className="text-[10px] font-mono text-[#71717a]">
-              {formatFileSize(deliverable.file_size)}
-            </span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{formatFileSize(deliverable.file_size)}</span>
+            <span aria-hidden="true">·</span>
+            <span>{deliverable.project_name}</span>
           </div>
-          <h1 className="text-xl font-mono font-bold text-white mt-2">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-balance">
             {deliverable.title || 'Untitled Deliverable'}
           </h1>
           {deliverable.description && (
-            <p className="text-sm text-[#a1a1aa] mt-1 max-w-2xl">{deliverable.description}</p>
+            <p className="text-sm text-[var(--vz-text-secondary)] max-w-2xl">
+              {deliverable.description}
+            </p>
           )}
-          <p className="text-[10px] font-mono text-[#71717a] mt-2">
-            Project: {deliverable.project_name}
-          </p>
-        </div>
+        </header>
 
         <MediaRenderer deliverable={deliverable} />
 
-        <div className="mt-4 flex items-center gap-3">
-          <a
-            href={deliverable.url}
-            download
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#201f20] hover:bg-[#353436] border border-[#353436] rounded text-sm font-mono text-white transition-colors"
-          >
-            <Download className="w-4 h-4 text-[#dbfcff]" />
-            Download
-          </a>
-          {deliverable.url.startsWith('http') && (
+        {safeUrl && (
+          <div className="flex flex-wrap items-center gap-3 pt-2">
             <a
-              href={deliverable.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#201f20] hover:bg-[#353436] border border-[#353436] rounded text-sm font-mono text-[#a1a1aa] transition-colors"
+              href={safeUrl}
+              download
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:opacity-90 text-[var(--vz-accent-contrast)] text-xs font-display font-bold transition-opacity whitespace-nowrap"
             >
-              <ExternalLink className="w-4 h-4" />
-              Open Raw
+              <Download className="w-4 h-4" />
+              <span>Download Deliverable</span>
             </a>
-          )}
-        </div>
+            {safeUrl.startsWith('http') && (
+              <a
+                href={safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
+              >
+                <ExternalLink className="w-4 h-4 text-[var(--vz-accent)]" />
+                <span>Open Direct File</span>
+              </a>
+            )}
+          </div>
+        )}
       </div>
-    </div>
+    </main>
   );
 }

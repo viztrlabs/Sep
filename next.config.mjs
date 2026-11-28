@@ -1,5 +1,36 @@
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
 
+const isProd = process.env.NODE_ENV === 'production';
+
+const BASELINE_CSP = [
+  "default-src 'self'",
+  isProd
+    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://picsum.photos",
+  "media-src 'self' data: blob: https://*.supabase.co",
+  "connect-src 'self' blob: data: ws: wss: https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://code.playcanvas.com",
+  "worker-src 'self' blob:",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  isProd
+    ? "frame-ancestors 'self'"
+    : "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.usercontent.goog https://localhost.corp.google.com:26001",
+].join('; ');
+
+const SECURITY_HEADERS = [
+  { key: 'Content-Security-Policy', value: BASELINE_CSP },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
+  ...(isProd
+    ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' }]
+    : []),
+];
+
 /** @type {(phase: string) => import('next').NextConfig} */
 export default function nextConfig(phase) {
   return {
@@ -16,6 +47,28 @@ export default function nextConfig(phase) {
     },
     experimental: {
       optimizePackageImports: ['lucide-react', 'motion', 'framer-motion'],
+    },
+    async redirects() {
+      return [
+        { source: '/privacy', destination: '/privacy-policy', permanent: true },
+        { source: '/terms', destination: '/terms-conditions', permanent: true },
+        { source: '/studio/animation', destination: '/studio/walkthrough-animation', permanent: true },
+        { source: '/studio/walkthrough', destination: '/studio/walkthrough-animation', permanent: true },
+        { source: '/vizsplat', destination: '/xr-world/vizsplat', permanent: true },
+        { source: '/xr-world/super-splat', destination: '/xr-world/vizsplat', permanent: true },
+        { source: '/xr-world/supersplat', destination: '/xr-world/vizsplat', permanent: true },
+        { source: '/v2', destination: '/', permanent: true },
+        { source: '/app/login', destination: '/login', permanent: true },
+        { source: '/app/register', destination: '/signup', permanent: true },
+      ];
+    },
+    async headers() {
+      return [
+        {
+          source: '/(.*)',
+          headers: SECURITY_HEADERS,
+        },
+      ];
     },
   };
 }

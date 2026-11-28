@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { enforceRateLimit, requireAuth } from '@/lib/api-guard';
+import { enforceRateLimitAsync, requireAuth } from '@/lib/api-guard';
 import { isSupabaseAdminConfigured } from '@/lib/supabase-admin';
 import { verifyProjectAccess } from '@/lib/auth/project-access';
 import { VIZTR_PRIVATE_BUCKET, createPrivateSignedUrl, sanitizeStoragePath } from '@/lib/storage';
@@ -19,14 +19,14 @@ async function canAccessPrivatePath(
   if (safePath.startsWith('projects/')) {
     const projectId = safePath.split('/')[1];
     if (!projectId) return false;
-    const access = await verifyProjectAccess(userId, projectId, role);
+    const access = await verifyProjectAccess(userId, projectId, role, 'read');
     return access.allowed;
   }
   return false;
 }
 
 export async function GET(req: NextRequest) {
-  const rateLimited = enforceRateLimit(req, 'storage:signed-url:get', 90, 60_000);
+  const rateLimited = await enforceRateLimitAsync(req, 'storage:signed-url:get', 90, 60_000);
   if (rateLimited) return rateLimited;
 
   const guard = await requireAuth(req);
@@ -62,7 +62,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const rateLimited = enforceRateLimit(req, 'storage:signed-url:batch', 30, 60_000);
+  const rateLimited = await enforceRateLimitAsync(req, 'storage:signed-url:batch', 30, 60_000);
   if (rateLimited) return rateLimited;
 
   const guard = await requireAuth(req);

@@ -1,241 +1,363 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Server, Cloud, Key, Eye, EyeOff, Save, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  Cloud,
+  QrCode,
+  Save,
+  Server,
+  ShieldCheck,
+} from 'lucide-react';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
+
+interface HostingTargetMeta {
+  region: string;
+  bucket: string;
+  cdnHostname: string;
+}
+
+const HOSTING_META_STORAGE_KEY = 'viztr-static-hosting-target';
+const LEGACY_SECRET_STORAGE_KEY = 'viztr-s3-credentials';
+
+const PRICING_COMPARISON = [
+  { name: 'Static S3 / R2 Object Storage', storagePerGb: 0.023, monthlyAt32Gb: 0.74, recommended: true },
+  { name: 'Shared Web Hosting', storagePerGb: 0.2, monthlyAt32Gb: 6.4, recommended: false },
+  { name: 'Managed Cloud VPS (1 vCPU)', storagePerGb: 0.25, monthlyAt32Gb: 8.0, recommended: false },
+  { name: 'Legacy Virtual Tour SaaS (Standard)', storagePerGb: 4.5, monthlyAt32Gb: 144.0, recommended: false },
+  { name: 'Legacy Virtual Tour SaaS (Enterprise)', storagePerGb: 8.0, monthlyAt32Gb: 256.0, recommended: false },
+];
 
 export default function StaticHostingPage() {
-  const [tab, setTab] = useState<'self' | 'cloud'>('self');
+  const { state } = useFrontendData();
+  const [tab, setTab] = useState<'managed' | 'self'>('managed');
   const [region, setRegion] = useState('ap-southeast-1');
-  const [awsKey, setAwsKey] = useState('');
-  const [secretKey, setSecretKey] = useState('');
-  const [showSecret, setShowSecret] = useState(false);
   const [bucket, setBucket] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [cdnHostname, setCdnHostname] = useState('');
+  const [savedMessage, setSavedMessage] = useState('');
 
-  const save = () => {
+  useEffect(() => {
     try {
-      localStorage.setItem(
-        'viztr-s3-credentials',
-        JSON.stringify({ region, awsKey, secretKey, bucket }),
-      );
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      // Remove any legacy browser-stored credentials if present from older builds
+      window.localStorage.removeItem(LEGACY_SECRET_STORAGE_KEY);
+      const raw = window.localStorage.getItem(HOSTING_META_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<HostingTargetMeta>;
+        if (typeof parsed.region === 'string' && parsed.region) setRegion(parsed.region);
+        if (typeof parsed.bucket === 'string') setBucket(parsed.bucket);
+        if (typeof parsed.cdnHostname === 'string') setCdnHostname(parsed.cdnHostname);
+      }
     } catch {
-      // localStorage unavailable
+      // Ignore storage access errors in restricted contexts
+    }
+  }, []);
+
+  const publishedTours = useMemo(
+    () =>
+      state.experiences.filter(
+        (exp) => exp.serviceKey === 'virtual-tour' && exp.status === 'published'
+      ),
+    [state.experiences]
+  );
+
+  const handleSaveTarget = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanBucket = bucket.trim().toLowerCase().replace(/[^a-z0-9.-]/g, '');
+    const cleanHost = cdnHostname.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+    setBucket(cleanBucket);
+    setCdnHostname(cleanHost);
+    try {
+      const payload: HostingTargetMeta = {
+        region,
+        bucket: cleanBucket,
+        cdnHostname: cleanHost,
+      };
+      window.localStorage.setItem(HOSTING_META_STORAGE_KEY, JSON.stringify(payload));
+      setSavedMessage('Deployment target metadata saved. Storage keys remain server-side.');
+      setTimeout(() => setSavedMessage(''), 3500);
+    } catch {
+      setSavedMessage('Unable to persist local preferences in this browser.');
     }
   };
 
-  const PRICING = [
-    { name: 'Hostinger', storage: 0.2, monthly: 6.4 },
-    { name: 'Godaddy', storage: 0.4, monthly: 12.8 },
-    { name: 'Wix', storage: 0.68, monthly: 21.76 },
-    { name: 'Linode (1 CPU / 1 GB)', storage: 0.2, monthly: 6.4 },
-    { name: 'PanoZVR Cloud', storage: 10, monthly: 320 },
-    { name: '3DVista Cloud', storage: 8, monthly: 256 },
-    { name: 'AWS S3', storage: 0.025, monthly: 0.8, highlight: true },
-  ];
-
   return (
-    <div className="min-h-screen bg-[#131314] text-white p-4 sm:p-6">
-      <div className="max-w-3xl mx-auto space-y-4">
-        <h1 className="text-xl font-mono font-bold text-[#dbfcff] flex items-center gap-2">
-          <Server className="w-5 h-5" />
-          Static Hosting
-        </h1>
-        <p className="text-xs font-mono text-[#A1A1AA]">
-          Host your 360° virtual tours 100× cheaper than SaaS providers by connecting your own S3 bucket.
-        </p>
-
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-[#201f20] border border-[#353436]">
-          <TabBtn id="self" active={tab} setActive={setTab} icon={<Server className="w-3 h-3" />}>Self-hosted</TabBtn>
-          <TabBtn id="cloud" active={tab} setActive={setTab} icon={<Cloud className="w-3 h-3" />}>Panoee Cloud</TabBtn>
-        </div>
-
-        {tab === 'self' && (
-          <div className="rounded-xl border border-[#353436] bg-[#201f20] p-4 space-y-3">
-            <div className="text-[10px] font-mono text-[#71717A]">
-              Your key is stored locally on your browser and never sent anywhere else.
-            </div>
-            <a
-              href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block text-[10px] font-mono text-[#dbfcff] hover:underline"
+    <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pt-28 pb-20">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+        {/* HEADER */}
+        <header className="space-y-4 border-b border-[var(--vz-border)] pb-8">
+          <div className="flex flex-wrap items-center gap-x-2.5 text-xs font-mono text-[var(--vz-text-tertiary)]">
+            <Link
+              href="/xr-world/virtual-tour"
+              className="inline-flex items-center gap-1.5 text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
             >
-              Learn how to get your S3 Credential in 3 minutes →
-            </a>
-            <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA] mb-1">
-                Region
-              </label>
-              <select
-                value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                className="w-full bg-[#131314] border border-[#353436] rounded px-2 py-1.5 text-xs font-mono text-white"
-              >
-                <option value="ap-southeast-1">Asia Pacific (Singapore)</option>
-                <option value="us-west-2">US West (Oregon)</option>
-                <option value="us-east-1">US East (Virginia)</option>
-                <option value="eu-west-1">Europe (Ireland)</option>
-                <option value="ap-east-1">Asia Pacific (Hong Kong)</option>
-                <option value="af-south-1">Africa (Cape Town)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA] mb-1">
-                AWS Key
-              </label>
-              <input
-                value={awsKey}
-                onChange={(e) => setAwsKey(e.target.value)}
-                placeholder="AKIA..."
-                className="w-full bg-[#131314] border border-[#353436] rounded px-2 py-1.5 text-xs font-mono text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA] mb-1">
-                Secret Key
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type={showSecret ? 'text' : 'password'}
-                  value={secretKey}
-                  onChange={(e) => setSecretKey(e.target.value)}
-                  placeholder="••••••••"
-                  className="flex-1 bg-[#131314] border border-[#353436] rounded px-2 py-1.5 text-xs font-mono text-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowSecret((v) => !v)}
-                  className="p-1.5 rounded bg-[#353436] hover:bg-[#3f3f46] text-white"
-                >
-                  {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            </div>
-            <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA] mb-1">
-                Bucket Name
-              </label>
-              <input
-                value={bucket}
-                onChange={(e) => setBucket(e.target.value)}
-                placeholder="my-virtual-tours"
-                className="w-full bg-[#131314] border border-[#353436] rounded px-2 py-1.5 text-xs font-mono text-white"
-              />
-              <p className="text-[9px] font-mono text-[#71717A] mt-0.5">
-                Enter the name of your existing S3 bucket. The bucket must be created by you in your AWS account.
-              </p>
-            </div>
-            <div className="flex items-center gap-2 pt-2">
-              {saved && (
-                <span className="flex items-center gap-1 text-[10px] font-mono text-[#dbfcff]">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Saved
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={save}
-                className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#dbfcff] hover:bg-[#34b876] text-black text-xs font-bold font-mono"
-              >
-                <Save className="w-3.5 h-3.5" />
-                Save Credentials
-              </button>
-            </div>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Virtual Tour</span>
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span>Hosting &amp; Static Package Delivery</span>
           </div>
-        )}
 
-        {tab === 'cloud' && (
-          <div className="rounded-xl border border-[#353436] bg-[#201f20] p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-mono">Current plan</span>
-              <span className="px-2 py-0.5 rounded bg-[#dbfcff]/15 text-[#dbfcff] text-[10px] font-mono">Free</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-mono">Storage used</span>
-              <span className="text-sm font-mono">0.02 GB / 5 GB</span>
-            </div>
-            <div className="w-full h-2 rounded bg-[#353436] overflow-hidden">
-              <div className="h-full bg-[#dbfcff]" style={{ width: '0.4%' }} />
-            </div>
-            <button className="w-full px-3 py-1.5 rounded bg-[#dbfcff] hover:bg-[#34b876] text-black text-xs font-mono font-bold">
-              Buy more Storage
+          <div className="space-y-2.5">
+            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">
+              Virtual Tour Hosting &amp; Static Delivery
+            </h1>
+            <p className="text-sm sm:text-base text-[var(--vz-text-secondary)] leading-relaxed max-w-2xl">
+              Publish multi-resolution 360° Marzipano and Pano2VR packages directly through VizTR Managed Hosting or deploy self-hosted static bundles to your own object storage bucket.
+            </p>
+          </div>
+
+          <div
+            className="inline-flex items-center gap-1 p-1 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)]"
+            role="tablist"
+            aria-label="Hosting mode"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'managed'}
+              onClick={() => setTab('managed')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                tab === 'managed'
+                  ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] font-semibold'
+                  : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>VizTR Managed Hosting</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'self'}
+              onClick={() => setTab('self')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                tab === 'self'
+                  ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] font-semibold'
+                  : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
+              }`}
+            >
+              <Server className="w-3.5 h-3.5" />
+              <span>Self-Hosted Object Storage</span>
             </button>
           </div>
-        )}
+        </header>
 
-        {/* Cost comparison */}
-        <div className="rounded-xl border border-[#353436] bg-[#201f20] p-4 space-y-2">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA]">
-            Cost comparison (per GB / per month at 32 GB)
-          </div>
-          <table className="w-full text-[10px] font-mono">
-            <thead>
-              <tr className="text-[#71717A] border-b border-[#353436]">
-                <th className="text-left p-1.5">Provider</th>
-                <th className="text-right p-1.5">$/GB</th>
-                <th className="text-right p-1.5">Monthly</th>
-              </tr>
-            </thead>
-            <tbody>
-              {PRICING.map((p) => (
-                <tr
-                  key={p.name}
-                  className={`border-b border-[#201f20] last:border-0 ${
-                    p.highlight ? 'bg-[#dbfcff]/5 text-[#dbfcff]' : 'text-white'
-                  }`}
-                >
-                  <td className="p-1.5">{p.name}</td>
-                  <td className="p-1.5 text-right">${p.storage.toFixed(3)}</td>
-                  <td className="p-1.5 text-right">${p.monthly.toFixed(2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* 3 simple steps */}
-        <div className="rounded-xl border border-[#353436] bg-[#201f20] p-4 space-y-2">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA]">
-            3 simple steps
-          </div>
-          {[
-            { n: 1, title: 'Create AWS Credential', body: 'Tutorial link to create AWS Account & S3 credential.' },
-            { n: 2, title: 'Connect your AWS Storage', body: 'Using credentials (access key & secret key).' },
-            { n: 3, title: 'Upload your 360 Virtual Tours', body: 'Start creating & uploading tours.' },
-          ].map((s) => (
-            <div key={s.n} className="flex items-start gap-2 p-2 rounded bg-[#131314] border border-[#353436]">
-              <div className="w-6 h-6 rounded-full bg-[#dbfcff]/15 text-[#dbfcff] flex items-center justify-center text-xs font-mono font-bold shrink-0">
-                {s.n}
-              </div>
+        {tab === 'managed' ? (
+          <section className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--vz-border)] pb-5">
               <div>
-                <div className="text-xs font-mono font-bold">{s.title}</div>
-                <div className="text-[10px] font-mono text-[#A1A1AA]">{s.body}</div>
+                <p className="text-xs font-mono text-[var(--vz-accent)]">
+                  Instant Browser Delivery
+                </p>
+                <h2 className="font-display text-xl font-bold text-[var(--vz-text-primary)]">
+                  Published 360° Tours on VizTR
+                </h2>
+              </div>
+              <Link
+                href="/xr-world/link-generator"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors whitespace-nowrap shrink-0"
+              >
+                <QrCode className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+                <span>Generate Share QR</span>
+              </Link>
+            </div>
+
+            {publishedTours.length > 0 ? (
+              <ul className="divide-y divide-[var(--vz-border)]">
+                {publishedTours.map((tour) => (
+                  <li
+                    key={tour.id}
+                    className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-semibold text-sm text-[var(--vz-text-primary)] truncate">
+                        {tour.title}
+                      </p>
+                      <p className="text-xs font-mono text-[var(--vz-text-tertiary)] truncate">
+                        /experience/{tour.slug} · {tour.engine}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/experience/${tour.slug}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
+                    >
+                      <span>Open Live Tour</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="py-8 text-center space-y-3">
+                <p className="text-sm text-[var(--vz-text-secondary)]">
+                  No published 360° tours are staged yet. Publish a tour from the Virtual Tour Editor to generate an instant URL.
+                </p>
+                <Link
+                  href="/xr-world/virtual-tour/editor"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] text-xs font-semibold"
+                >
+                  <span>Open Virtual Tour Editor</span>
+                </Link>
+              </div>
+            )}
+          </section>
+        ) : (
+          <section className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-6 sm:p-8 space-y-6">
+            <div className="flex items-start gap-3 p-4 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]">
+              <ShieldCheck className="w-5 h-5 text-[var(--vz-accent)] shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-[var(--vz-text-primary)]">
+                  Credentials stay exclusively on the server
+                </p>
+                <p className="text-xs text-[var(--vz-text-secondary)] leading-relaxed">
+                  For security, VizTR never asks for or stores AWS or Cloudflare R2 secret keys in your browser. Configure non-secret destination metadata below, and supply deployment keys only via server-side environment variables (<span className="font-mono">S3_ACCESS_KEY_ID</span> / <span className="font-mono">S3_SECRET_ACCESS_KEY</span>) or your CI deploy runner.
+                </p>
               </div>
             </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
 
-function TabBtn({ id, active, setActive, icon, children }: { id: 'self' | 'cloud'; active: string; setActive: (id: any) => void; icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active === id}
-      onClick={() => setActive(id)}
-      className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded text-xs font-mono ${
-        active === id
-          ? 'bg-[#dbfcff]/15 text-[#dbfcff] border border-[#dbfcff]/30'
-          : 'text-[#71717A] hover:text-white border border-transparent'
-      }`}
-    >
-      {icon}
-      <span>{children}</span>
-    </button>
+            <form onSubmit={handleSaveTarget} className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="s3-region"
+                    className="block text-xs font-mono text-[var(--vz-text-secondary)]"
+                  >
+                    Target Region
+                  </label>
+                  <select
+                    id="s3-region"
+                    value={region}
+                    onChange={(e) => setRegion(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[var(--vz-accent)]"
+                  >
+                    <option value="ap-southeast-1">Asia Pacific (Singapore)</option>
+                    <option value="us-west-2">US West (Oregon)</option>
+                    <option value="us-east-1">US East (Virginia)</option>
+                    <option value="eu-west-1">Europe (Ireland)</option>
+                    <option value="eu-central-1">Europe (Frankfurt)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="s3-bucket"
+                    className="block text-xs font-mono text-[var(--vz-text-secondary)]"
+                  >
+                    Bucket Name (Non-Secret)
+                  </label>
+                  <input
+                    id="s3-bucket"
+                    type="text"
+                    value={bucket}
+                    onChange={(e) => setBucket(e.target.value)}
+                    placeholder="viztr-tour-packages"
+                    maxLength={63}
+                    className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] placeholder:text-[var(--vz-text-tertiary)] px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-[var(--vz-accent)]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="cdn-host"
+                  className="block text-xs font-mono text-[var(--vz-text-secondary)]"
+                >
+                  Custom Public CDN Hostname (Optional)
+                </label>
+                <input
+                  id="cdn-host"
+                  type="text"
+                  value={cdnHostname}
+                  onChange={(e) => setCdnHostname(e.target.value)}
+                  placeholder="tours.yourdomain.com"
+                  maxLength={120}
+                  className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] placeholder:text-[var(--vz-text-tertiary)] px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-[var(--vz-accent)]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                {savedMessage ? (
+                  <span
+                    className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--vz-accent)]"
+                    role="status"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{savedMessage}</span>
+                  </span>
+                ) : (
+                  <span className="text-xs text-[var(--vz-text-tertiary)]">
+                    Static packages export cleanly for S3, Cloudflare R2, or Netlify.
+                  </span>
+                )}
+
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:opacity-90 text-[var(--vz-accent-contrast)] font-display font-bold text-xs transition-opacity cursor-pointer whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Save Target Metadata</span>
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {/* HOSTING COST BENCHMARK */}
+        <section className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] overflow-hidden">
+          <div className="px-6 py-4 border-b border-[var(--vz-border)] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-[var(--vz-text-primary)]">
+                Static Storage Cost Comparison
+              </h2>
+              <p className="text-xs text-[var(--vz-text-secondary)]">
+                Estimated monthly hosting cost for a 32 GB multi-property 360° portfolio.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-[var(--vz-text-tertiary)] tabular-nums">
+              Benchmark · 32 GB
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[var(--vz-border)] text-xs font-mono text-[var(--vz-text-tertiary)]">
+                  <th className="text-left px-6 py-3 font-medium">Hosting Tier</th>
+                  <th className="text-right px-6 py-3 font-medium">USD / GB</th>
+                  <th className="text-right px-6 py-3 font-medium">Est. Monthly (32 GB)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--vz-border)]">
+                {PRICING_COMPARISON.map((row) => (
+                  <tr
+                    key={row.name}
+                    className={row.recommended ? 'bg-[var(--vz-bg-elevated)]' : undefined}
+                  >
+                    <td className="px-6 py-3.5 font-medium text-[var(--vz-text-primary)]">
+                      {row.name}
+                    </td>
+                    <td className="px-6 py-3.5 text-right font-mono tabular-nums text-[var(--vz-text-secondary)]">
+                      ${row.storagePerGb.toFixed(3)}
+                    </td>
+                    <td
+                      className={`px-6 py-3.5 text-right font-mono tabular-nums font-semibold ${
+                        row.recommended
+                          ? 'text-[var(--vz-accent)]'
+                          : 'text-[var(--vz-text-primary)]'
+                      }`}
+                    >
+                      ${row.monthlyAt32Gb.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
   );
 }

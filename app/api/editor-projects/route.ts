@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSupabaseAdmin, TEMPLATES } from '@/lib/supabase-admin';
-import { requireAuth } from '@/lib/api-guard';
+import { requireStaff } from '@/lib/api-guard';
 
 const CreateEditorProjectSchema = z.object({
   name: z.string().max(255).optional(),
@@ -12,7 +12,7 @@ const CreateEditorProjectSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
-    const guard = await requireAuth(request);
+    const guard = await requireStaff(request);
     if (guard.error) return guard.error;
     if (!getSupabaseAdmin()) {
         return NextResponse.json({ error: 'Supabase not configured' }, { status: 503 });
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const guard = await requireAuth(request);
+  const guard = await requireStaff(request);
   if (guard.error) return guard.error;
   if (!getSupabaseAdmin()) {
         return NextResponse.json({ error: 'Supabase not configured' }, { status: 503 });

@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceClient } from '@/lib/services/client';
-import { requireAuth, sanitizeString } from '@/lib/api-guard';
+import { getRouteClient } from '@/lib/services/client';
+import { requireAdmin, requireAuth, sanitizeString } from '@/lib/api-guard';
 import { verifyProjectAccess, verifyResourceAccess } from '@/lib/auth/project-access';
 
 export async function GET(req: NextRequest) {
@@ -12,8 +12,8 @@ export async function GET(req: NextRequest) {
     const projectId = searchParams.get('projectId');
     const id = searchParams.get('id');
 
-    const svc = getServiceClient();
-    if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
+    const svc = getRouteClient(guard.supabaseAccessToken);
+    if (!svc) return NextResponse.json({ success: false, error: 'Unauthorized or Supabase not configured' }, { status: 401 });
 
     if (id) {
       const access = await verifyResourceAccess(guard.userId, 'project_members', id, 'project_id', guard.role);
@@ -39,20 +39,20 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireAdmin(req);
   if (guard.error) return guard.error;
   try {
     const body = await req.json();
-    const svc = getServiceClient();
-    if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
+    const svc = getRouteClient(guard.supabaseAccessToken);
+    if (!svc) return NextResponse.json({ success: false, error: 'Unauthorized or Supabase not configured' }, { status: 401 });
 
     const projectId = sanitizeString(body.project_id);
     if (!projectId) {
       return NextResponse.json({ success: false, error: 'project_id required' }, { status: 400 });
     }
 
-    // Only project owner or admin can add members
-    const access = await verifyProjectAccess(guard.userId, projectId, guard.role);
+    // Only admin or project owner can add members
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'delete');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
@@ -78,15 +78,15 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireAdmin(req);
   if (guard.error) return guard.error;
   try {
     const body = await req.json();
-    const svc = getServiceClient();
-    if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
+    const svc = getRouteClient(guard.supabaseAccessToken);
+    if (!svc) return NextResponse.json({ success: false, error: 'Unauthorized or Supabase not configured' }, { status: 401 });
     if (!body.id) return NextResponse.json({ success: false, error: 'id required' }, { status: 400 });
 
-    const access = await verifyResourceAccess(guard.userId, 'project_members', body.id, 'project_id', guard.role);
+    const access = await verifyResourceAccess(guard.userId, 'project_members', body.id, 'project_id', guard.role, 'delete');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
@@ -113,16 +113,16 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const guard = await requireAuth(req, ['super_admin', 'admin']);
+  const guard = await requireAdmin(req);
   if (guard.error) return guard.error;
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
-    const svc = getServiceClient();
-    if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
+    const svc = getRouteClient(guard.supabaseAccessToken);
+    if (!svc) return NextResponse.json({ success: false, error: 'Unauthorized or Supabase not configured' }, { status: 401 });
     if (!id) return NextResponse.json({ success: false, error: 'id required' }, { status: 400 });
 
-    const access = await verifyResourceAccess(guard.userId, 'project_members', id, 'project_id', guard.role);
+    const access = await verifyResourceAccess(guard.userId, 'project_members', id, 'project_id', guard.role, 'delete');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }

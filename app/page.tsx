@@ -730,14 +730,38 @@ export default function HomePage() {
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </form>
-                  <div className="flex items-center gap-3 text-xs font-mono text-[var(--vz-text-tertiary)]">
-                    <span>Try interactive sample:</span>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-mono text-[var(--vz-text-tertiary)]">
+                    <span>Interactive samples:</span>
+                    <Link
+                      href="/track-project?id=OBS-2026"
+                      prefetch={false}
+                      className="text-[var(--vz-accent)] hover:underline font-semibold"
+                    >
+                      OBS-2026
+                    </Link>
+                    <span aria-hidden="true">·</span>
+                    <Link
+                      href="/track-project?id=SOL-2026"
+                      prefetch={false}
+                      className="text-[var(--vz-accent)] hover:underline font-semibold"
+                    >
+                      SOL-2026
+                    </Link>
+                    <span aria-hidden="true">·</span>
                     <Link
                       href="/track-project?id=VIZTR-DEMO"
                       prefetch={false}
                       className="text-[var(--vz-accent)] hover:underline font-semibold"
                     >
-                      VIZTR-DEMO →
+                      VIZTR-DEMO
+                    </Link>
+                    <span aria-hidden="true">·</span>
+                    <Link
+                      href="/client-access"
+                      prefetch={false}
+                      className="text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] hover:underline"
+                    >
+                      Client Portal →
                     </Link>
                   </div>
                 </div>
@@ -772,7 +796,7 @@ export default function HomePage() {
                   </h2>
                   <p className="text-base text-[#D6DADF] leading-relaxed">
                     Send your CAD drawings, project schedule, or target XR format for an itemized
-                    proposal within 24 hours.
+                    proposal within 24 hours, or schedule a live architectural strategy call.
                   </p>
                   <div className="flex flex-wrap items-center gap-4 pt-2">
                     <Link
@@ -784,11 +808,19 @@ export default function HomePage() {
                       <ArrowRight className="w-4 h-4" />
                     </Link>
                     <Link
-                      href="/contact"
+                      href="/book-consultation"
                       prefetch={false}
                       className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-[#F3F0E9] font-display font-semibold text-sm transition-colors"
                     >
-                      <span>Contact Our Directors</span>
+                      <span>Book Consultation</span>
+                    </Link>
+                    <Link
+                      href="/pricing"
+                      prefetch={false}
+                      className="inline-flex items-center gap-1.5 text-sm font-medium text-[#D6DADF] hover:text-[#63D7E8] transition-colors px-2 py-2"
+                    >
+                      <span>View Pricing Tiers</span>
+                      <ArrowUpRight className="w-4 h-4" />
                     </Link>
                   </div>
                 </div>
@@ -802,24 +834,27 @@ export default function HomePage() {
     }
   };
 
-  if (!mounted) {
-    return (
-      <main
-        id="viztr-homepage"
-        className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]"
-      >
-        {renderSection('hero')}
-        {renderSection('proof-strip')}
-      </main>
-    );
-  }
+  const defaultSectionIds = [
+    'hero',
+    'proof-strip',
+    'studio',
+    'xr-world',
+    'packages',
+    'portfolio',
+    'platform-process',
+    'testimonials',
+    'track-project',
+    'final-cta',
+  ];
+
+  const activeSectionIds = mounted ? orderedSections.map((sec) => sec.id) : defaultSectionIds;
 
   return (
     <main
       id="viztr-homepage"
       className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]"
     >
-      {orderedSections.map((sec) => renderSection(sec.id))}
+      {activeSectionIds.map((id) => renderSection(id))}
     </main>
   );
 }

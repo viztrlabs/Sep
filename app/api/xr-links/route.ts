@@ -1,13 +1,15 @@
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireAuth } from '@/lib/api-guard';
+import { requireAuth, requireStaff } from '@/lib/api-guard';
+import { verifyProjectAccess } from '@/lib/auth/project-access';
 import {
   XR_LINKS_DB,
   getXRLinksFromDB,
   saveXRLinkToDB,
   deleteXRLinkFromDB,
   buildXRLinkRecord,
+  type XRLinkRecord,
 } from '@/lib/xr-links-store';
 
 const CreateXRLinkSchema = z.object({
@@ -28,6 +30,11 @@ const CreateXRLinkSchema = z.object({
   formats: z.array(z.string()).optional(),
 });
 
+function sanitizeXRLinkForResponse(link: XRLinkRecord) {
+  const { accessPasswordHash: _hash, ...safe } = link;
+  return safe;
+}
+
 export async function GET(req: NextRequest) {
   const guard = await requireAuth(req);
   if (guard.error) return guard.error;
@@ -38,59 +45,62 @@ export async function GET(req: NextRequest) {
   const status = searchParams.get('status');
   const slug = searchParams.get('slug');
   const query = searchParams.get('q')?.toLowerCase();
-  const limit = parseInt(searchParams.get('limit') || '50');
-  const offset = parseInt(searchParams.get('offset') || '0');
+  const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '50', 10) || 50, 1), 200);
+  const offset = Math.max(parseInt(searchParams.get('offset') || '0', 10) || 0, 0);
+
+  const isAdmin = guard.role === 'super_admin' || guard.role === 'admin';
+
+  // SECURITY: Non-admin users MUST scope by projectId and pass verifyProjectAccess
+  if (!projectId && !isAdmin) {
+    return NextResponse.json({ success: false, error: 'projectId is required' }, { status: 400 });
+  }
+
+  if (projectId) {
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'read');
+    if (!access.allowed) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+    }
+  }
 
   let links = await getXRLinksFromDB();
 
-  // SECURITY: Non-admin users must scope by projectId to prevent IDOR
-  if (!projectId && guard.role !== 'super_admin') {
-    return NextResponse.json({ success: true, count: 0, total: 0, xrLinks: [] });
-  }
-
-  // Filter by project
   if (projectId) {
     links = links.filter((x) => x.projectId === projectId);
   }
-  // Filter by scene
   if (sceneId) {
     links = links.filter((x) => x.sceneId === sceneId);
   }
-  // Filter by status
   if (status && status !== 'ALL') {
     links = links.filter((x) => x.status === status);
   }
-  // Filter by slug
   if (slug) {
     links = links.filter((x) => x.slug.toLowerCase() === slug.toLowerCase());
   }
-  // Search query
   if (query) {
     links = links.filter(
       (x) =>
         x.name.toLowerCase().includes(query) ||
-        x.shareUrl.toLowerCase().includes(query) ||
+        x.slug.toLowerCase().includes(query) ||
         x.projectId.toLowerCase().includes(query) ||
         (x.sceneId && x.sceneId.toLowerCase().includes(query))
     );
   }
 
-  // Pagination
   const total = links.length;
-  const paginated = links.slice(offset, offset + limit);
+  const paginated = links.slice(offset, offset + limit).map(sanitizeXRLinkForResponse);
 
-  return NextResponse.json({ 
-    success: true, 
+  return NextResponse.json({
+    success: true,
     count: paginated.length,
     total,
     offset,
     limit,
-    xrLinks: paginated 
+    xrLinks: paginated,
   });
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   try {
@@ -102,21 +112,24 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const { name, projectId, sceneId, modelUrl, thumbnailUrl, slug,
-      environment, arPlacement, passwordProtected, accessPassword,
-      expiresAt, engineType, entitiesCount, fileSizeMB, formats } = parsed.data;
 
-    const origin = process.env.NEXT_PUBLIC_APP_URL || new URL(req.url).origin;
+    const access = await verifyProjectAccess(guard.userId, parsed.data.projectId, guard.role, 'write');
+    if (!access.allowed) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+    }
+
     const newXRLink = buildXRLinkRecord({
-      name, projectId, sceneId, modelUrl, thumbnailUrl, slug,
-      environment, arPlacement, passwordProtected, accessPassword,
-      expiresAt, engineType, entitiesCount, fileSizeMB, formats, origin,
+      ...parsed.data,
+      name: parsed.data.name,
+      projectId: parsed.data.projectId,
     });
-
     const saved = await saveXRLinkToDB(newXRLink);
     if (!saved) XR_LINKS_DB.unshift(newXRLink);
 
-    return NextResponse.json({ success: true, xrLink: newXRLink }, { status: 201 });
+    return NextResponse.json(
+      { success: true, xrLink: sanitizeXRLinkForResponse(saved || newXRLink) },
+      { status: 201 }
+    );
   } catch (error: any) {
     console.error('[XR Links] POST error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 400 });
@@ -124,24 +137,15 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   try {
     const body = await req.json();
     const { id, ...updates } = body;
 
-    if (!id) {
+    if (!id || typeof id !== 'string') {
       return NextResponse.json({ success: false, error: 'XR Link ID is required' }, { status: 400 });
-    }
-
-    // SECURITY: Whitelist allowed fields to prevent mass assignment
-    const allowedFields = ['title', 'description', 'slug', 'type', 'url', 'status', 'metadata', 'projectId', 'expiresAt'];
-    const safeUpdates: Record<string, any> = {};
-    for (const field of allowedFields) {
-      if (updates[field] !== undefined) {
-        safeUpdates[field] = updates[field];
-      }
     }
 
     const links = await getXRLinksFromDB();
@@ -151,25 +155,44 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'XR Link not found' }, { status: 404 });
     }
 
-    const updatedLink = {
-      ...links[index],
-      ...safeUpdates,
-      id, // Ensure ID doesn't change
-      updatedAt: new Date().toISOString(),
-      metadata: {
-        ...links[index].metadata,
-        ...(safeUpdates.metadata || {}),
-      },
-    };
-
-    links[index] = updatedLink;
-
-    const saved = await saveXRLinkToDB(updatedLink);
-    if (!saved) {
-      XR_LINKS_DB.splice(0, XR_LINKS_DB.length, ...links);
+    const existing = links[index];
+    const access = await verifyProjectAccess(guard.userId, existing.projectId, guard.role, 'write');
+    if (!access.allowed) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
-    return NextResponse.json({ success: true, xrLink: updatedLink });
+    const allowedFields = [
+      'name',
+      'slug',
+      'status',
+      'expiresAt',
+      'modelUrl',
+      'thumbnailUrl',
+      'environment',
+      'arPlacement',
+      'passwordProtected',
+    ] as const;
+
+    const safeUpdates: Record<string, any> = {};
+    for (const field of allowedFields) {
+      if (updates[field] !== undefined) {
+        safeUpdates[field] = updates[field];
+      }
+    }
+
+    const updatedLink: XRLinkRecord = {
+      ...existing,
+      ...safeUpdates,
+      id: existing.id,
+      projectId: existing.projectId,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const saved = await saveXRLinkToDB(updatedLink);
+    return NextResponse.json({
+      success: true,
+      xrLink: sanitizeXRLinkForResponse(saved || updatedLink),
+    });
   } catch (error: any) {
     console.error('[XR Links] PATCH error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 400 });
@@ -177,7 +200,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   const { searchParams } = new URL(req.url);
@@ -187,18 +210,17 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'XR Link ID is required' }, { status: 400 });
   }
 
-  let links = await getXRLinksFromDB();
-  const initialLength = links.length;
-  links = links.filter((x) => x.id !== id);
-
-  if (links.length === initialLength) {
+  const links = await getXRLinksFromDB();
+  const target = links.find((x) => x.id === id);
+  if (!target) {
     return NextResponse.json({ success: false, error: 'XR Link not found' }, { status: 404 });
   }
 
-  const deleted = await deleteXRLinkFromDB(id);
-  if (!deleted) {
-    XR_LINKS_DB.splice(0, XR_LINKS_DB.length, ...links);
+  const access = await verifyProjectAccess(guard.userId, target.projectId, guard.role, 'delete');
+  if (!access.allowed) {
+    return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
   }
 
+  await deleteXRLinkFromDB(id);
   return NextResponse.json({ success: true, message: `XR Link ${id} deleted successfully` });
 }

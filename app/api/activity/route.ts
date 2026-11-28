@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth, sanitizeString } from '@/lib/api-guard';
+import { requireAdmin, requireAuth, requireStaff, sanitizeString } from '@/lib/api-guard';
+import { verifyProjectAccess } from '@/lib/auth/project-access';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 export async function GET(req: NextRequest) {
@@ -9,12 +10,22 @@ export async function GET(req: NextRequest) {
 
   const db = getSupabaseAdmin();
   if (!db) {
-    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
   }
 
   const { searchParams } = new URL(req.url);
   const projectId = searchParams.get('projectId');
   const limit = Math.min(Number(searchParams.get('limit') || '50'), 200);
+
+  if (projectId) {
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'read');
+    if (!access.allowed) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+    }
+  } else {
+    const adminGuard = await requireAdmin(req);
+    if (adminGuard.error) return adminGuard.error;
+  }
 
   try {
     let query = db
@@ -39,12 +50,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   const db = getSupabaseAdmin();
   if (!db) {
-    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
   }
 
   try {
@@ -61,8 +72,14 @@ export async function POST(req: NextRequest) {
     }
 
     const projectId = sanitizeString(body.project_id, 100);
+    if (projectId) {
+      const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'write');
+      if (!access.allowed) {
+        return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+      }
+    }
     const entityId = sanitizeString(body.entity_id, 255);
-    const userName = sanitizeString(body.user_name, 255) || guard.session?.user?.name || guard.userId;
+    const userName = sanitizeString(body.user_name, 255) || guard.email || guard.userId;
     const metadata = body.metadata && typeof body.metadata === 'object' ? body.metadata : {};
 
     const { data, error } = await db

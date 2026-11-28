@@ -10,6 +10,7 @@ import { GoogleTagManager } from '@/components/analytics/GoogleTagManager';
 import { OrganizationJsonLd, WebSiteJsonLd } from '@/components/seo';
 import ConsentModalWrapper from '@/components/analytics/ConsentModalWrapper';
 import CMSRuntimeBridge from '@/components/providers/CMSRuntimeBridge';
+import { FrontendDataProvider } from '@/components/providers/FrontendDataProvider';
 
 const fontVars = {
   '--font-manrope': "'Manrope', ui-sans-serif, system-ui, sans-serif",
@@ -90,9 +91,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       >
         <NextAuthProvider>
           <ThemeProvider>
-            <CMSRuntimeBridge />
-            <LayoutShell>{children}</LayoutShell>
-            <GlobalViewers />
+            <FrontendDataProvider>
+              <CMSRuntimeBridge />
+              <LayoutShell>{children}</LayoutShell>
+              <GlobalViewers />
+            </FrontendDataProvider>
           </ThemeProvider>
         </NextAuthProvider>
         <GoogleTagManager />

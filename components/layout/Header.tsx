@@ -334,6 +334,18 @@ export default function Header() {
                     </Link>
                   ))}
                 <Link
+                  href="/pricing"
+                  className="px-3 py-2.5 rounded-lg text-sm font-medium text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-surface)]"
+                >
+                  Pricing
+                </Link>
+                <Link
+                  href="/book-consultation"
+                  className="px-3 py-2.5 rounded-lg text-sm font-medium text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-surface)]"
+                >
+                  Book Consultation
+                </Link>
+                <Link
                   href="/blog"
                   className="px-3 py-2.5 rounded-lg text-sm font-medium text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-surface)]"
                 >

@@ -1,13 +1,15 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useSession, signOut } from 'next-auth/react';
 import { getNavigationForRole, normalizeUserRole, type UserRole } from '@/lib/rbac';
 import { useTheme } from '@/lib/theme-provider';
 import { useDashboardAnalytics } from '@/hooks/use-dashboard-analytics';
 import { ViztrLogoMark } from '@/components/ui/Logo';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
+import PreviewRoleBar from '@/components/dashboard/PreviewRoleBar';
 import {
   Activity,
   BarChart3,
@@ -17,6 +19,7 @@ import {
   Calendar,
   CheckCircle,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CreditCard,
   Database,
@@ -53,58 +56,15 @@ interface RoleLayoutProps {
   title?: string;
 }
 
-const ROLE_META: Record<
-  string,
-  { label: string; accent: string; badge: string; home: string }
-> = {
-  super_admin: {
-    label: 'Super Admin',
-    accent: 'text-[#63D7E8] dark:text-[#63D7E8]',
-    badge: 'bg-[#63D7E8]/15 text-[#0B7A8C] dark:text-[#63D7E8] border-[#0B7A8C]/30 dark:border-[#63D7E8]/30',
-    home: '/admin/dashboard',
-  },
-  admin: {
-    label: 'Studio Admin',
-    accent: 'text-[#0B7A8C] dark:text-[#63D7E8]',
-    badge: 'bg-[#0B7A8C]/12 dark:bg-[#63D7E8]/15 text-[#0B7A8C] dark:text-[#63D7E8] border-[#0B7A8C]/25 dark:border-[#63D7E8]/30',
-    home: '/app/admin',
-  },
-  team: {
-    label: 'Team & Creator',
-    accent: 'text-emerald-600 dark:text-emerald-400',
-    badge: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/25',
-    home: '/app/user',
-  },
-  user: {
-    label: 'Team & Creator',
-    accent: 'text-emerald-600 dark:text-emerald-400',
-    badge: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/25',
-    home: '/app/user',
-  },
-  editor: {
-    label: 'Editor',
-    accent: 'text-emerald-600 dark:text-emerald-400',
-    badge: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/25',
-    home: '/app/user',
-  },
-  client: {
-    label: 'Client Portal',
-    accent: 'text-amber-600 dark:text-amber-400',
-    badge: 'bg-amber-500/12 text-amber-700 dark:text-amber-400 border-amber-500/25',
-    home: '/app/client',
-  },
-  viewer: {
-    label: 'Client Viewer',
-    accent: 'text-amber-600 dark:text-amber-400',
-    badge: 'bg-amber-500/12 text-amber-700 dark:text-amber-400 border-amber-500/25',
-    home: '/app/client',
-  },
-  guest: {
-    label: 'Workspace',
-    accent: 'text-[#0B7A8C] dark:text-[#63D7E8]',
-    badge: 'bg-zinc-500/12 text-zinc-700 dark:text-zinc-300 border-zinc-500/25',
-    home: '/app/dashboard',
-  },
+const ROLE_META: Record<string, { label: string; home: string }> = {
+  super_admin: { label: 'Super Admin', home: '/app/super-admin' },
+  admin: { label: 'Admin / PM', home: '/app/admin' },
+  team: { label: 'Editor / Builder', home: '/app/builder' },
+  user: { label: 'Editor / Builder', home: '/app/builder' },
+  editor: { label: 'Editor / Builder', home: '/app/builder' },
+  client: { label: 'Client Portal', home: '/app/client' },
+  viewer: { label: 'Client Portal', home: '/app/client' },
+  guest: { label: 'Workspace', home: '/app/account' },
 };
 
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -139,9 +99,11 @@ const ICON_MAP: Record<string, React.ElementType> = {
 
 function buildBreadcrumbs(pathname: string, roleLabel: string) {
   const segments = pathname.split('/').filter(Boolean);
-  const crumbs: Array<{ label: string; href: string }> = [{ label: roleLabel, href: '/' + segments.slice(0, 2).join('/') }];
+  if (segments.length === 0) return [{ label: roleLabel, href: '/' }];
+  const baseHref = '/' + segments.slice(0, Math.min(2, segments.length)).join('/');
+  const crumbs: Array<{ label: string; href: string }> = [{ label: roleLabel, href: baseHref }];
   if (segments.length > 2) {
-    let acc = '/' + segments.slice(0, 2).join('/');
+    let acc = baseHref;
     for (let i = 2; i < segments.length; i++) {
       acc += '/' + segments[i];
       const label = segments[i]
@@ -154,9 +116,12 @@ function buildBreadcrumbs(pathname: string, roleLabel: string) {
 }
 
 export default function RoleLayout({ children, role }: RoleLayoutProps) {
+  const router = useRouter();
   const pathname = usePathname() || '/';
   const { data: session } = useSession();
   const { resolvedTheme, setTheme } = useTheme();
+  const { activeProfile, clearPreviewRole } = useFrontendData();
+
   const toggleTheme = () => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
   const normalizedRole = normalizeUserRole(role);
   useDashboardAnalytics({ role: normalizedRole });
@@ -164,8 +129,28 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
   const navigation = useMemo(() => getNavigationForRole(normalizedRole), [normalizedRole]);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [quickFilter, setQuickFilter] = useState('');
+
+  useEffect(() => {
+    if (!sidebarOpen && !userMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSidebarOpen(false);
+        setUserMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen, userMenuOpen]);
+
+  const notificationsHref =
+    normalizedRole === 'client' || normalizedRole === 'viewer'
+      ? '/app/client/messages'
+      : normalizedRole === 'editor' || normalizedRole === 'team'
+      ? '/app/builder'
+      : '/app/admin/leads';
 
   const groupedNav = useMemo(() => {
     const groups = new Map<string, typeof navigation>();
@@ -180,8 +165,8 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
   }, [navigation, quickFilter]);
 
   const breadcrumbs = useMemo(() => buildBreadcrumbs(pathname, meta.label), [pathname, meta.label]);
-  const displayName = session?.user?.name || `${meta.label} Workspace`;
-  const displayEmail = session?.user?.email || 'Authenticated Session';
+  const displayName = session?.user?.name || activeProfile.name;
+  const displayEmail = session?.user?.email || activeProfile.email;
   const initials = displayName
     .split(' ')
     .map((s) => s[0])
@@ -189,8 +174,24 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
     .slice(0, 2)
     .toUpperCase();
 
+  const handleSignOut = () => {
+    clearPreviewRole();
+    setUserMenuOpen(false);
+    if (session) {
+      void signOut({ callbackUrl: '/login' });
+    } else {
+      router.push('/login');
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#F3F0E9] dark:bg-[#101316] text-[#14171A] dark:text-[#F4F6F8] transition-colors">
+    <div className="min-h-screen bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] transition-colors">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-[var(--vz-radius-sm)] focus:bg-[var(--vz-accent)] focus:text-[var(--vz-accent-fg)] focus:text-xs focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       {/* Mobile Drawer Backdrop */}
       {sidebarOpen && (
         <div
@@ -199,46 +200,66 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
         />
       )}
 
-      {/* Left Fixed Sidebar (256px) */}
+      {/* Left Fixed Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#FFFFFF] dark:bg-[#161A1E] border-r border-black/10 dark:border-white/10 transform transition-transform duration-200 lg:translate-x-0 flex flex-col ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 bg-[var(--vz-bg-surface)] border-r border-[var(--vz-border)] transform transition-all duration-200 lg:translate-x-0 flex flex-col ${
+          sidebarCollapsed ? 'lg:w-20 w-64' : 'w-64'
+        } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
-        {/* Brand & Role Header */}
-        <div className="h-16 px-5 border-b border-black/10 dark:border-white/10 flex items-center justify-between shrink-0">
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <ViztrLogoMark className="w-7 h-7 transition-transform group-hover:scale-105" />
-            <span className="font-display font-semibold text-base tracking-tight">VizTR</span>
+        {/* Brand Header (Zero-pill, clean hierarchy) */}
+        <div className="h-16 px-4 border-b border-[var(--vz-border)] flex items-center justify-between shrink-0 gap-2">
+          <Link href="/" className="flex items-center gap-2.5 min-w-0">
+            <ViztrLogoMark className="w-7 h-7 shrink-0" />
+            {!sidebarCollapsed && (
+              <div className="min-w-0 leading-tight">
+                <span className="font-display font-semibold text-base tracking-tight text-[var(--vz-text-primary)] block truncate">
+                  VizTR
+                </span>
+                <span className="text-[11px] font-mono text-[var(--vz-text-tertiary)] block truncate">
+                  {meta.label}
+                </span>
+              </div>
+            )}
           </Link>
-          <span
-            className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold uppercase tracking-wider ${meta.badge}`}
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((prev) => !prev)}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="hidden lg:inline-flex p-1.5 rounded-[var(--vz-radius-sm)] text-[var(--vz-text-tertiary)] hover:text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-elevated)] cursor-pointer"
           >
-            {meta.label}
-          </span>
+            {sidebarCollapsed ? (
+              <ChevronRight className="w-4 h-4" />
+            ) : (
+              <ChevronLeft className="w-4 h-4" />
+            )}
+          </button>
         </div>
 
         {/* Sidebar Quick Filter */}
-        <div className="px-3.5 pt-3 pb-2 shrink-0">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={quickFilter}
-              onChange={(e) => setQuickFilter(e.target.value)}
-              placeholder="Jump to view..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-black/[0.03] dark:bg-white/[0.04] border border-black/10 dark:border-white/10 focus:outline-none focus:border-[#0B7A8C] dark:focus:border-[#63D7E8]"
-            />
+        {!sidebarCollapsed && (
+          <div className="px-3.5 pt-3 pb-2 shrink-0">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[var(--vz-text-tertiary)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={quickFilter}
+                onChange={(e) => setQuickFilter(e.target.value)}
+                placeholder="Jump to view..."
+                className="w-full h-9 pl-8 pr-3 rounded-[var(--vz-radius-sm)] text-xs bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-[var(--vz-text-primary)] placeholder:text-[var(--vz-text-tertiary)] focus:outline-none focus:border-[var(--vz-accent)]"
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Grouped Navigation */}
-        <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-5">
+        <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-5" aria-label="Workspace navigation">
           {groupedNav.map(([group, items]) => (
             <div key={group} className="space-y-1">
-              <div className="px-2.5 text-[10px] font-mono font-semibold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
-                {group}
-              </div>
+              {!sidebarCollapsed && (
+                <div className="px-2.5 text-[10px] font-mono font-medium uppercase tracking-[0.14em] text-[var(--vz-text-tertiary)]">
+                  {group}
+                </div>
+              )}
               {items.map((item) => {
                 const Icon = ICON_MAP[item.icon] || LayoutDashboard;
                 const isExact = pathname === item.href;
@@ -246,6 +267,7 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
                   item.href !== '/app/admin' &&
                   item.href !== '/app/client' &&
                   item.href !== '/app/user' &&
+                  item.href !== '/app/super-admin' &&
                   pathname.startsWith(item.href + '/');
                 const isActive = isExact || isNested;
 
@@ -253,15 +275,19 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
                   <Link
                     key={item.href}
                     href={item.href}
+                    title={sidebarCollapsed ? item.name : undefined}
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => setSidebarOpen(false)}
-                    className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+                    className={`flex items-center gap-2.5 px-2.5 h-10 rounded-[var(--vz-radius-sm)] text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--vz-accent)] ${
+                      sidebarCollapsed ? 'justify-center' : ''
+                    } ${
                       isActive
-                        ? 'bg-[#0B7A8C]/12 dark:bg-[#63D7E8]/15 text-[#0B7A8C] dark:text-[#63D7E8] font-semibold'
-                        : 'text-neutral-600 dark:text-neutral-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-neutral-900 dark:hover:text-white'
+                        ? 'bg-[var(--vz-accent)]/12 text-[var(--vz-accent)] font-semibold'
+                        : 'text-[var(--vz-text-secondary)] hover:bg-[var(--vz-bg-elevated)] hover:text-[var(--vz-text-primary)] font-medium'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.name}</span>
+                    {!sidebarCollapsed && <span className="truncate">{item.name}</span>}
                   </Link>
                 );
               })}
@@ -269,55 +295,68 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
           ))}
         </nav>
 
-        {/* Bottom Workspace Switcher / Editor Launch */}
-        <div className="p-3.5 border-t border-black/10 dark:border-white/10 space-y-2 shrink-0">
-          {normalizedRole !== 'client' && (
+        {/* Bottom Workspace Actions */}
+        <div className="p-3.5 border-t border-[var(--vz-border)] space-y-2.5 shrink-0">
+          {normalizedRole !== 'client' && normalizedRole !== 'viewer' && (
             <Link
               href="/creator/3d-editor"
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#0B7A8C] dark:bg-[#63D7E8] text-white dark:text-[#101316] text-xs font-semibold hover:opacity-90 transition-opacity"
+              title="Launch 3D / XR Studio"
+              className="w-full h-9 flex items-center justify-center gap-2 px-3 rounded-[var(--vz-radius-sm)] bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] text-xs font-semibold hover:bg-[var(--vz-accent-hover)] transition-colors whitespace-nowrap"
             >
-              <Box className="w-3.5 h-3.5" />
-              Launch 3D / XR Studio
+              <Box className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span>3D / XR Studio</span>}
             </Link>
           )}
-          <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500 px-1">
-            <Link href="/studio" className="hover:text-[#0B7A8C] dark:hover:text-[#63D7E8] transition-colors">
-              Studio
-            </Link>
-            <Link href="/xr-world" className="hover:text-[#0B7A8C] dark:hover:text-[#63D7E8] transition-colors">
-              XR World
-            </Link>
-            <Link href="/portfolio" className="hover:text-[#0B7A8C] dark:hover:text-[#63D7E8] transition-colors">
-              Portfolio
-            </Link>
-          </div>
+          {!sidebarCollapsed && (
+            <div className="flex items-center justify-between text-[11px] font-mono text-[var(--vz-text-tertiary)] px-1">
+              <Link href="/studio" className="hover:text-[var(--vz-accent)] transition-colors">
+                Studio
+              </Link>
+              <Link href="/xr-world" className="hover:text-[var(--vz-accent)] transition-colors">
+                XR World
+              </Link>
+              <Link href="/portfolio" className="hover:text-[var(--vz-accent)] transition-colors">
+                Portfolio
+              </Link>
+            </div>
+          )}
         </div>
       </aside>
 
       {/* Main Content Shell */}
-      <div className="lg:pl-64 flex flex-col min-h-screen">
-        {/* Top Bar Contract: Breadcrumbs left, controls right */}
-        <header className="sticky top-0 z-30 h-16 bg-[#FFFFFF]/90 dark:bg-[#161A1E]/90 backdrop-blur-md border-b border-black/10 dark:border-white/10 px-4 sm:px-6 flex items-center justify-between gap-4">
+      <div
+        className={`flex flex-col min-h-screen transition-all duration-200 ${
+          sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'
+        }`}
+      >
+        <header className="sticky top-0 z-30 h-16 bg-[var(--vz-bg-surface)]/95 backdrop-blur-md border-b border-[var(--vz-border)] px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen((prev) => !prev)}
               aria-label="Toggle workspace navigation"
-              className="lg:hidden p-2 rounded-lg border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+              aria-expanded={sidebarOpen}
+              className="lg:hidden w-9 h-9 inline-flex items-center justify-center rounded-[var(--vz-radius-sm)] border border-[var(--vz-border)] hover:bg-[var(--vz-bg-elevated)] cursor-pointer"
             >
               {sidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
 
-            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs sm:text-sm truncate">
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 text-xs sm:text-sm truncate"
+            >
               {breadcrumbs.map((crumb, idx) => (
                 <React.Fragment key={crumb.href}>
-                  {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-neutral-400 shrink-0" />}
+                  {idx > 0 && (
+                    <ChevronRight className="w-3.5 h-3.5 text-[var(--vz-text-tertiary)] shrink-0" />
+                  )}
                   <Link
                     href={crumb.href}
+                    aria-current={idx === breadcrumbs.length - 1 ? 'page' : undefined}
                     className={`truncate ${
                       idx === breadcrumbs.length - 1
-                        ? 'font-semibold text-[#14171A] dark:text-white'
-                        : 'text-neutral-500 dark:text-neutral-400 hover:text-[#0B7A8C] dark:hover:text-[#63D7E8]'
+                        ? 'font-semibold text-[var(--vz-text-primary)]'
+                        : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-accent)]'
                     }`}
                   >
                     {crumb.label}
@@ -328,19 +367,25 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PreviewRoleBar />
+
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label="Toggle theme"
-              className="p-2 rounded-lg border border-black/10 dark:border-white/10 text-neutral-600 dark:text-neutral-300 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+              aria-label="Toggle color theme"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-[var(--vz-radius-md)] border border-[var(--vz-border)] text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-elevated)] transition-colors cursor-pointer"
             >
-              {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {resolvedTheme === 'dark' ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
             </button>
 
             <Link
-              href={normalizedRole === 'client' ? '/app/client/messages' : '/app/admin/leads'}
+              href={notificationsHref}
               aria-label="Notifications"
-              className="p-2 rounded-lg border border-black/10 dark:border-white/10 text-neutral-600 dark:text-neutral-300 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-[var(--vz-radius-md)] border border-[var(--vz-border)] text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-elevated)] transition-colors"
             >
               <Bell className="w-4 h-4" />
             </Link>
@@ -348,50 +393,59 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
             <div className="relative">
               <button
                 type="button"
+                aria-expanded={userMenuOpen}
+                aria-haspopup="menu"
                 onClick={() => setUserMenuOpen((prev) => !prev)}
-                className="flex items-center gap-2.5 pl-2 pr-2.5 py-1.5 rounded-lg border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                className="flex items-center gap-2.5 pl-2 pr-2.5 h-9 rounded-[var(--vz-radius-md)] border border-[var(--vz-border)] hover:bg-[var(--vz-bg-elevated)] transition-colors cursor-pointer"
               >
-                <div className="w-7 h-7 rounded-md bg-[#0B7A8C]/15 dark:bg-[#63D7E8]/20 text-[#0B7A8C] dark:text-[#63D7E8] flex items-center justify-center text-xs font-mono font-bold">
+                <div className="w-6 h-6 rounded-[var(--vz-radius-sm)] bg-[var(--vz-accent)]/15 text-[var(--vz-accent)] flex items-center justify-center text-[11px] font-mono font-bold">
                   {initials}
                 </div>
-                <div className="hidden md:block text-left leading-tight">
-                  <div className="text-xs font-semibold truncate max-w-[130px]">{displayName}</div>
-                  <div className="text-[10px] font-mono text-neutral-500 dark:text-neutral-400">
-                    {meta.label}
-                  </div>
-                </div>
-                <ChevronDown className="w-3.5 h-3.5 text-neutral-400" />
+                <span className="hidden md:inline text-xs font-medium truncate max-w-[120px] text-[var(--vz-text-primary)]">
+                  {displayName}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-[var(--vz-text-tertiary)]" />
               </button>
 
               {userMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setUserMenuOpen(false)} />
-                  <div className="absolute right-0 mt-2 w-60 rounded-xl bg-[#FFFFFF] dark:bg-[#1B2025] border border-black/10 dark:border-white/10 shadow-xl py-1.5 z-50">
-                    <div className="px-4 py-2.5 border-b border-black/10 dark:border-white/10">
-                      <div className="text-xs font-semibold truncate">{displayName}</div>
-                      <div className="text-[11px] font-mono text-neutral-500 truncate">{displayEmail}</div>
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-60 rounded-[var(--vz-radius-lg)] bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] shadow-xl py-1.5 z-50"
+                  >
+                    <div className="px-4 py-2.5 border-b border-[var(--vz-border)]">
+                      <div className="text-xs font-semibold truncate text-[var(--vz-text-primary)]">
+                        {displayName}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)] truncate">
+                        {displayEmail}
+                      </div>
                     </div>
                     <Link
-                      href={normalizedRole === 'client' ? '/app/client/profile' : `/app/${normalizedRole === 'admin' || normalizedRole === 'super_admin' ? 'admin' : 'user'}/settings`}
+                      href="/app/account"
+                      role="menuitem"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 px-4 py-2 text-xs hover:bg-black/5 dark:hover:bg-white/5"
+                      className="flex items-center gap-2.5 px-4 py-2 text-xs text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-elevated)]"
                     >
-                      <Settings className="w-3.5 h-3.5 text-neutral-400" />
-                      Account Settings
+                      <Settings className="w-3.5 h-3.5" />
+                      Account &amp; Profile
                     </Link>
                     <Link
                       href="/app/dashboard"
+                      role="menuitem"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 px-4 py-2 text-xs hover:bg-black/5 dark:hover:bg-white/5"
+                      className="flex items-center gap-2.5 px-4 py-2 text-xs text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-elevated)]"
                     >
-                      <Layers className="w-3.5 h-3.5 text-neutral-400" />
+                      <Layers className="w-3.5 h-3.5" />
                       Workspace Hub
                     </Link>
-                    <div className="my-1 border-t border-black/10 dark:border-white/10" />
+                    <div className="my-1 border-t border-[var(--vz-border)]" />
                     <button
                       type="button"
-                      onClick={() => signOut({ callbackUrl: '/login' })}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                      role="menuitem"
+                      onClick={handleSignOut}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-[var(--vz-danger)] hover:bg-[var(--vz-danger)]/10 cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       Sign Out
@@ -403,8 +457,11 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
           </div>
         </header>
 
-        {/* Main Viewport */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto focus:outline-none"
+        >
           {children}
         </main>
       </div>

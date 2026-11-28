@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/api-guard';
+import { requireAdmin } from '@/lib/api-guard';
 
 export interface UserRecord {
   id: string;
@@ -98,7 +98,7 @@ let USERS_DB: UserRecord[] = [
 ];
 
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireAdmin(req);
   if (guard.error) return guard.error;
   const { searchParams } = new URL(req.url);
   const role = searchParams.get('role');
@@ -122,15 +122,22 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req, ['super_admin', 'admin']);
+  const guard = await requireAdmin(req);
   if (guard.error) return guard.error;
   try {
     const body = await req.json();
+    const requestedRole = String(body.role || 'USER').toUpperCase();
+    if (requestedRole === 'SUPER_ADMIN' && guard.role !== 'super_admin') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: only super_admin may create SUPER_ADMIN accounts' },
+        { status: 403 }
+      );
+    }
     const newUser: UserRecord = {
       id: `usr_${Date.now()}`,
       name: body.name || 'New Team Member',
       email: body.email || `user_${Date.now()}@viztr.com`,
-      role: body.role || 'USER',
+      role: (body.role || 'USER') as UserRecord['role'],
       department: body.department || 'Architecture Visualization',
       status: body.status || 'active',
       twoFactorEnabled: !!body.twoFactorEnabled,
@@ -150,7 +157,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const guard = await requireAuth(req, ['super_admin', 'admin']);
+  const guard = await requireAdmin(req);
   if (guard.error) return guard.error;
   try {
     const body = await req.json();
@@ -163,9 +170,22 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
     }
 
+    const target = USERS_DB[index];
+    const requestedRole = body.role ? String(body.role).toUpperCase() : target.role;
+    if (
+      (target.role === 'SUPER_ADMIN' || requestedRole === 'SUPER_ADMIN') &&
+      guard.role !== 'super_admin'
+    ) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: only super_admin may modify SUPER_ADMIN accounts' },
+        { status: 403 }
+      );
+    }
+
     USERS_DB[index] = {
-      ...USERS_DB[index],
+      ...target,
       ...body,
+      id: target.id,
     };
 
     return NextResponse.json({ success: true, user: USERS_DB[index] });
@@ -175,7 +195,7 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const guard = await requireAuth(req, ['super_admin', 'admin']);
+  const guard = await requireAdmin(req);
   if (guard.error) return guard.error;
   const { searchParams } = new URL(req.url);
   const id = searchParams.get('id');
@@ -184,12 +204,19 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'User ID is required' }, { status: 400 });
   }
 
-  const initialLength = USERS_DB.length;
-  USERS_DB = USERS_DB.filter((u) => u.id !== id);
-
-  if (USERS_DB.length === initialLength) {
+  const target = USERS_DB.find((u) => u.id === id);
+  if (!target) {
     return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
   }
+
+  if (target.role === 'SUPER_ADMIN' && guard.role !== 'super_admin') {
+    return NextResponse.json(
+      { success: false, error: 'Forbidden: only super_admin may remove SUPER_ADMIN accounts' },
+      { status: 403 }
+    );
+  }
+
+  USERS_DB = USERS_DB.filter((u) => u.id !== id);
 
   return NextResponse.json({ success: true, message: `User ${id} removed successfully` });
 }

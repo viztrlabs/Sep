@@ -89,22 +89,34 @@ export async function GET(req: NextRequest) {
     if (!svc) return NextResponse.json({ success: false, error: 'Supabase not configured' }, { status: 503 });
 
     if (id) {
-      const access = await verifyExperienceAccess(guard.userId, id, guard.role);
+      const access = await verifyExperienceAccess(guard.userId, id, guard.role, 'read');
       if (!access.allowed) {
         return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
       }
-      return NextResponse.json({ success: true, experience: access.experience });
+      return NextResponse.json({ success: true, experience: access.resource });
     }
 
     if (!projectId && !projectServiceId) {
       return NextResponse.json({ success: false, error: 'projectId or projectServiceId required' }, { status: 400 });
     }
 
-    if (projectId) {
-      const access = await verifyProjectAccess(guard.userId, projectId, guard.role);
-      if (!access.allowed) {
-        return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
-      }
+    let resolvedProjectId = projectId;
+    if (!resolvedProjectId && projectServiceId) {
+      const { data: ps } = await svc
+        .from('project_services')
+        .select('project_id')
+        .eq('id', projectServiceId)
+        .maybeSingle();
+      resolvedProjectId = ps?.project_id ?? null;
+    }
+
+    if (!resolvedProjectId) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+    }
+
+    const access = await verifyProjectAccess(guard.userId, resolvedProjectId, guard.role, 'read');
+    if (!access.allowed) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
     let query = svc.from('experiences').select('*');
@@ -142,7 +154,8 @@ export async function POST(req: NextRequest) {
     if (!svc) return NextResponse.json({ success: false, error: 'Supabase not configured' }, { status: 503 });
 
     const projectId = sanitizeString(body.project_id);
-    const access = await verifyProjectAccess(guard.userId, projectId, guard.role);
+    const requiredAction = body.status === 'published' ? 'publish' : 'write';
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, requiredAction);
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
@@ -227,7 +240,8 @@ export async function PUT(req: NextRequest) {
     const svc = getRouteClient(guard.supabaseAccessToken);
     if (!svc) return NextResponse.json({ success: false, error: 'Supabase not configured' }, { status: 503 });
 
-    const access = await verifyExperienceAccess(guard.userId, body.id, guard.role);
+    const requiredAction = body.status === 'published' ? 'publish' : 'write';
+    const access = await verifyExperienceAccess(guard.userId, body.id, guard.role, requiredAction);
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
@@ -301,7 +315,7 @@ export async function DELETE(req: NextRequest) {
     if (!svc) return NextResponse.json({ success: false, error: 'Supabase not configured' }, { status: 503 });
     if (!id) return NextResponse.json({ success: false, error: 'id required' }, { status: 400 });
 
-    const access = await verifyExperienceAccess(guard.userId, id, guard.role);
+    const access = await verifyExperienceAccess(guard.userId, id, guard.role, 'delete');
     if (!access.allowed) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }

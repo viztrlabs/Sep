@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
 import { listProjectServices, getProjectService } from '@/lib/services/projectServices';
 import { requireAuth } from '@/lib/api-guard';
+import { verifyProjectAccess } from '@/lib/auth/project-access';
 
 export async function GET(req: NextRequest) {
   const guard = await requireAuth(req);
@@ -13,6 +14,11 @@ export async function GET(req: NextRequest) {
 
     if (!projectId) {
       return NextResponse.json({ success: false, error: 'projectId required' }, { status: 400 });
+    }
+
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'read');
+    if (!access.allowed) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
     const rows = await listProjectServices(projectId);
@@ -37,6 +43,11 @@ export async function POST(req: NextRequest) {
 
     if (!projectId || !serviceId) {
       return NextResponse.json({ success: false, error: 'projectId and serviceId required' }, { status: 400 });
+    }
+
+    const access = await verifyProjectAccess(guard.userId, projectId, guard.role, 'read');
+    if (!access.allowed) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
     const row = await getProjectService(projectId, serviceId);

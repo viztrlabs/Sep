@@ -2,25 +2,30 @@
 
 import React, { use, useEffect, useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import {
-  Building,
-  ShieldCheck,
-  Download,
-  Box,
-  Eye,
-  Clock,
-  ExternalLink,
-  Lock,
   ArrowRight,
-  CheckCircle2,
-  TrendingUp,
-  AlertCircle,
-  Loader2
+  Box,
+  Clock,
+  Download,
+  Eye,
+  Loader2,
+  Lock,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import ProjectTracker from '@/components/tracking/ProjectTracker';
-import ProjectStatsWidget, { ProjectStatsData } from '@/components/tracking/ProjectStatsWidget';
+import ProjectStatsWidget, {
+  ProjectStatsData,
+} from '@/components/tracking/ProjectStatsWidget';
+
+interface VerifiedProjectSummary {
+  id: string;
+  slug: string;
+  code: string;
+  title: string;
+  clientOrganization: string;
+  status: string;
+}
 
 const DEFAULT_PROJECT_STATS: Record<string, ProjectStatsData> = {
   'VIZTR-882': {
@@ -61,36 +66,57 @@ const DEFAULT_PROJECT_STATS: Record<string, ProjectStatsData> = {
   },
 };
 
-export default function SharedClientViewPage({ params }: { params: Promise<{ accessCode: string }> }) {
+export default function SharedClientViewPage({
+  params,
+}: {
+  params: Promise<{ accessCode: string }>;
+}) {
   const resolvedParams = use(params);
   const { showToast, openModelViewer, openPanorama } = useAppStore();
 
-  const accessCode = resolvedParams.accessCode || 'VIZTR-882';
+  const accessCode = (resolvedParams.accessCode || 'OBS-2026').trim();
   const cleanCode = accessCode.toUpperCase();
 
   const [validationState, setValidationState] = useState<'pending' | 'valid' | 'invalid'>('pending');
-  const [clientName, setClientName] = useState<string>('');
+  const [verifiedProject, setVerifiedProject] = useState<VerifiedProjectSummary | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+
     async function validate() {
-      // Skip validation for known demo access codes (back-compat for the public read-only demo)
+      // Back-compat demo tracking codes
       if (cleanCode.startsWith('VIZTR-')) {
-        setValidationState('valid');
+        if (!cancelled) {
+          setVerifiedProject({
+            id: cleanCode,
+            slug: 'obsidian-pavilion',
+            code: cleanCode,
+            title: 'The Apex Tower — Stakeholder Review',
+            clientOrganization: 'Foster & Partners',
+            status: 'client_review',
+          });
+          setValidationState('valid');
+        }
         return;
       }
+
       try {
-        const res = await fetch(`/api/clients?accessCode=${encodeURIComponent(cleanCode)}`, {
-          cache: 'no-store',
+        const res = await fetch('/api/backend/client-access', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: cleanCode }),
         });
         if (cancelled) return;
         if (!res.ok) {
           setValidationState('invalid');
           return;
         }
-        const data = await res.json();
-        if (Array.isArray(data.clients) && data.clients.length > 0) {
-          setClientName(data.clients[0].name || '');
+        const data = (await res.json()) as {
+          success?: boolean;
+          project?: VerifiedProjectSummary;
+        };
+        if (data.success && data.project) {
+          setVerifiedProject(data.project);
           setValidationState('valid');
         } else {
           setValidationState('invalid');
@@ -99,6 +125,7 @@ export default function SharedClientViewPage({ params }: { params: Promise<{ acc
         if (!cancelled) setValidationState('invalid');
       }
     }
+
     validate();
     return () => {
       cancelled = true;
@@ -107,34 +134,38 @@ export default function SharedClientViewPage({ params }: { params: Promise<{ acc
 
   if (validationState === 'pending') {
     return (
-      <main className="min-h-screen bg-[#131314] text-[#e5e2e3] flex items-center justify-center">
+      <main className="min-h-screen bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] flex items-center justify-center px-4">
         <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-7 h-7 text-[#dbfcff] animate-spin" />
-          <p className="text-xs font-mono text-[#A1A1AA] uppercase tracking-wider">Validating access token…</p>
+          <Loader2 className="w-7 h-7 text-[var(--vz-accent)] animate-spin" />
+          <p className="text-xs font-mono text-[var(--vz-text-secondary)]">
+            Verifying client access token...
+          </p>
         </div>
       </main>
     );
   }
 
-  if (validationState === 'invalid') {
+  if (validationState === 'invalid' || !verifiedProject) {
     return (
-      <main className="min-h-screen bg-[#131314] text-[#e5e2e3] flex items-center justify-center px-4">
-        <div className="max-w-md text-center space-y-4 p-8 rounded-2xl bg-[#201f20] border border-[#353436]">
-          <Lock className="w-8 h-8 text-amber-400 mx-auto" />
-          <h2 className="text-lg font-bold font-display text-white">Invalid Access Token</h2>
-          <p className="text-xs text-[#A1A1AA]">
-            The access code <span className="font-mono text-white">{accessCode}</span> was not recognized. Please verify the link or contact your VizTR project lead for a valid token.
+      <main className="min-h-screen bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] flex items-center justify-center px-4 py-24">
+        <div className="max-w-md w-full text-center space-y-5 p-8 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)]">
+          <Lock className="w-8 h-8 text-amber-500 mx-auto" />
+          <h1 className="text-xl font-bold font-display text-[var(--vz-text-primary)]">
+            Access Code Not Recognized
+          </h1>
+          <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">
+            The access token <span className="font-mono text-[var(--vz-text-primary)]">{cleanCode}</span> could not be verified. Enter a valid project access code in Client Access or contact your VizTR producer.
           </p>
-          <div className="flex items-center justify-center gap-2 pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             <Link
               href="/client-access"
-              className="px-4 py-2 rounded-lg bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs uppercase tracking-wider"
+              className="px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:opacity-90 text-[var(--vz-accent-contrast)] font-display font-bold text-xs transition-opacity whitespace-nowrap"
             >
-              Client Portal Login
+              Client Access Portal
             </Link>
             <Link
               href="/contact"
-              className="px-4 py-2 rounded-lg bg-[#131314] hover:bg-[#353436] border border-[#353436] text-white font-mono text-xs"
+              className="px-4 py-2.5 rounded-lg bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-[var(--vz-text-primary)] text-xs font-medium transition-colors whitespace-nowrap"
             >
               Contact Studio
             </Link>
@@ -144,109 +175,125 @@ export default function SharedClientViewPage({ params }: { params: Promise<{ acc
     );
   }
 
-  const matchedStats: ProjectStatsData = DEFAULT_PROJECT_STATS[cleanCode] || DEFAULT_PROJECT_STATS['VIZTR-882'];
+  const matchedStats: ProjectStatsData =
+    DEFAULT_PROJECT_STATS[cleanCode] || DEFAULT_PROJECT_STATS['VIZTR-882'];
 
   return (
-    <main className="min-h-screen bg-[#131314] text-[#e5e2e3] py-12 px-4 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pt-28 pb-16 px-4 sm:px-6 lg:px-8">
       <div className="max-w-5xl mx-auto space-y-8">
         {/* TOP NOTICE */}
-        <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff]">
+        <div className="p-4 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-mono text-[var(--vz-accent)]">
             <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>Secure Public Read-Only Milestone & Stats View • Token: {accessCode}</span>
+            <span>
+              Verified Stakeholder Milestone View · {verifiedProject.code}
+            </span>
           </div>
 
           <Link
-            href="/client-access"
-            className="text-xs font-mono text-[#e5e2e3] hover:text-[#dbfcff] inline-flex items-center gap-1 transition-colors"
+            href="/app/client"
+            className="text-xs font-medium text-[var(--vz-text-primary)] hover:text-[var(--vz-accent)] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
           >
-            <span>Full Client Workspace Login</span>
+            <span>Open Full Client Portal</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
-        {/* HERO CARD */}
-        <div className="p-6 sm:p-8 rounded-2xl bg-[#201f20] border border-[#353436] space-y-6 shadow-2xl">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#353436] pb-6">
-            <div className="space-y-1">
-              <span className="text-[10px] font-mono text-[#dbfcff] uppercase tracking-wider font-bold">
-                Commercial High-Rise & WebXR Commission
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-bold font-display text-white">
-                The Apex Tower — Stakeholder Review
+        {/* MAIN PROJECT CARD */}
+        <div className="p-6 sm:p-8 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] space-y-8">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[var(--vz-border)] pb-6">
+            <div className="space-y-1.5">
+              <p className="text-xs font-mono text-[var(--vz-accent)]">
+                Commission Code {verifiedProject.code} · {verifiedProject.status.replace(/_/g, ' ')}
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--vz-text-primary)] text-balance">
+                {verifiedProject.title}
               </h1>
-              <p className="text-xs text-[#A1A1AA]">
-                Client: {clientName || 'Foster & Partners'} • Authorization Key: <span className="text-white font-mono">{accessCode}</span>
+              <p className="text-xs text-[var(--vz-text-secondary)]">
+                Client: {verifiedProject.clientOrganization} · Token:{' '}
+                <span className="font-mono text-[var(--vz-text-primary)]">{cleanCode}</span>
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
-                onClick={() => openModelViewer('models/apex-tower-v3-draco.glb', 'The Apex Tower')}
-                className="px-3 py-2 rounded-lg bg-[#131314] hover:bg-[#353436] border border-[#dbfcff]/40 text-xs font-mono text-[#dbfcff] flex items-center gap-1.5 transition-colors cursor-pointer"
+                type="button"
+                onClick={() => openModelViewer('', verifiedProject.title)}
+                className="px-3.5 py-2 rounded-lg bg-[var(--vz-bg-canvas)] hover:border-[var(--vz-accent)] border border-[var(--vz-border)] text-xs font-medium text-[var(--vz-text-primary)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Box className="w-4 h-4" />
-                <span>3D WebXR Model</span>
+                <Box className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+                <span>3D WebXR View</span>
               </button>
 
               <button
-                onClick={() => openPanorama('https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=2000&q=90', 'The Apex Tower')}
-                className="px-3 py-2 rounded-lg bg-[#131314] hover:bg-[#353436] border border-[#353436] text-xs font-mono text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                type="button"
+                onClick={() =>
+                  openPanorama('/images/viztr/xr-virtual-tour.jpg', verifiedProject.title)
+                }
+                className="px-3.5 py-2 rounded-lg bg-[var(--vz-bg-canvas)] hover:border-[var(--vz-accent)] border border-[var(--vz-border)] text-xs font-medium text-[var(--vz-text-primary)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Eye className="w-4 h-4" />
+                <Eye className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
                 <span>360° Node</span>
               </button>
             </div>
           </div>
 
-          {/* PROJECT STATISTICS TELEMETRY WIDGET */}
-          <div className="space-y-2">
-            <ProjectStatsWidget
-              stats={matchedStats}
-              projectName="The Apex Tower"
-              projectId={cleanCode}
-              readOnly={true}
-            />
-          </div>
+          {/* PROJECT STATISTICS */}
+          <ProjectStatsWidget
+            stats={matchedStats}
+            projectName={verifiedProject.title}
+            projectId={verifiedProject.code}
+            readOnly={true}
+          />
 
-          {/* PROJECT TIMELINE */}
-          <div className="space-y-4 pt-4 border-t border-[#353436]">
-            <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-white flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#dbfcff]" />
-              <span>Production Pipeline Status (7 Stages)</span>
+          {/* 7-STAGE PIPELINE */}
+          <div className="space-y-4 pt-6 border-t border-[var(--vz-border)]">
+            <h2 className="text-sm font-display font-bold text-[var(--vz-text-primary)] flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[var(--vz-accent)]" />
+              <span>7-Stage Production Pipeline</span>
             </h2>
-            <ProjectTracker initialProjectId={accessCode} />
+            <ProjectTracker initialProjectId={verifiedProject.code} />
           </div>
 
-          {/* DELIVERABLE ASSETS PREVIEW */}
-          <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-3">
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-white flex items-center gap-2">
-              <Download className="w-4 h-4 text-[#dbfcff]" />
+          {/* DELIVERABLE PREVIEWS */}
+          <div className="pt-6 border-t border-[var(--vz-border)] space-y-4">
+            <h3 className="text-sm font-display font-bold text-[var(--vz-text-primary)] flex items-center gap-2">
+              <Download className="w-4 h-4 text-[var(--vz-accent)]" />
               <span>Available Milestone Previews</span>
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
-              <div className="p-3 rounded-lg bg-[#201f20] border border-[#353436] flex items-center justify-between">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-4 rounded-lg bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-white font-bold">Stage 4 Approval Proofs (Watermarked)</div>
-                  <div className="text-[10px] text-[#71717A]">4 Stills · 3840x2160 JPEG</div>
+                  <p className="text-sm font-semibold text-[var(--vz-text-primary)]">
+                    Stage 4 Approval Proofs
+                  </p>
+                  <p className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                    4 Stills · 3840x2160 JPEG
+                  </p>
                 </div>
                 <button
-                  onClick={() => showToast('Opening proof bundle...', 'info')}
-                  className="px-2 py-1 rounded bg-[#353436] text-[#dbfcff] hover:bg-[#3F3F46]"
+                  type="button"
+                  onClick={() => showToast('Opening milestone proof gallery...', 'info')}
+                  className="px-3 py-1.5 rounded-md border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-accent)] cursor-pointer whitespace-nowrap"
                 >
-                  View
+                  Inspect
                 </button>
               </div>
 
-              <div className="p-3 rounded-lg bg-[#201f20] border border-[#353436] flex items-center justify-between">
+              <div className="p-4 rounded-lg bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-white font-bold">WebXR Geometry Preview Model</div>
-                  <div className="text-[10px] text-[#71717A]">GLB Binary · 8.4 MB</div>
+                  <p className="text-sm font-semibold text-[var(--vz-text-primary)]">
+                    Interactive Spatial Scene
+                  </p>
+                  <p className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                    WebGL2 · Zero-Install Preview
+                  </p>
                 </div>
                 <button
-                  onClick={() => openModelViewer('models/apex-tower-v3-draco.glb', 'The Apex Tower')}
-                  className="px-2 py-1 rounded bg-[#353436] text-[#dbfcff] hover:bg-[#3F3F46]"
+                  type="button"
+                  onClick={() => openModelViewer('', verifiedProject.title)}
+                  className="px-3 py-1.5 rounded-md border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-accent)] cursor-pointer whitespace-nowrap"
                 >
                   Launch
                 </button>

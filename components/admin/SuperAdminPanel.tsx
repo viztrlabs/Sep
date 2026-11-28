@@ -364,7 +364,7 @@ export default function SuperAdminPanel({
               </span>
             </div>
             <p className="text-xs text-[#A1A1AA] max-w-3xl">
-              Central command console for full-spectrum user RBAC management, monthly recurring revenue telemetry, global GPU Pixel Streaming nodes, feature switchboard, and live diagnostic health.
+              Central command console for full-spectrum user RBAC management, monthly recurring revenue telemetry, XR World runtime governance, feature switchboard, and live diagnostic health.
             </p>
           </div>
 
@@ -823,10 +823,10 @@ export default function SuperAdminPanel({
 
               <div className="space-y-3 pt-2">
                 {[
-                  { name: 'Unreal 5.4 Pixel Streaming Worlds', count: 78, pct: 36, color: 'bg-purple-500' },
-                  { name: '8K Photoreal ArchViz Renders & CGI', count: 64, pct: 30, color: 'bg-[#dbfcff]' },
-                  { name: 'WebXR 3D Spatial & Apple Vision Pro', count: 46, pct: 21, color: 'bg-sky-500' },
-                  { name: '360 Panoramic Virtual Tours & Matterport', count: 28, pct: 13, color: 'bg-amber-500' },
+                  { name: 'VizSplat (Gaussian Splatting) & Spatial Captures', count: 78, pct: 36, color: 'bg-purple-500' },
+                  { name: 'Still Renders (Exterior & Interior) & Walkthroughs', count: 64, pct: 30, color: 'bg-[#dbfcff]' },
+                  { name: 'WebXR, WebAR & Virtual Reality Experiences', count: 46, pct: 21, color: 'bg-sky-500' },
+                  { name: '360° Virtual Tours (Marzipano & Pano2VR)', count: 28, pct: 13, color: 'bg-amber-500' },
                 ].map((item) => (
                   <div key={item.name} className="space-y-1.5 font-mono text-xs">
                     <div className="flex items-center justify-between text-zinc-300">
@@ -1061,7 +1061,7 @@ export default function SuperAdminPanel({
                     { id: 'INV-2025-0891', client: 'Vance Luxury Towers LLC (Dubai)', project: 'The Apex Tower (Stage 4)', amount: '$28,500.00', status: 'PAID', date: 'Aug 26, 2025' },
                     { id: 'INV-2025-0890', client: 'Nordic Monolith Architects (Stockholm)', project: 'Nordic Monolith (Retainer)', amount: '$14,200.00', status: 'PAID', date: 'Aug 24, 2025' },
                     { id: 'INV-2025-0889', client: 'Solarium Holdings (London)', project: 'VR Penthouse Experience', amount: '$36,000.00', status: 'PENDING', date: 'Aug 22, 2025' },
-                    { id: 'INV-2025-0888', client: 'Tokyo Waterfront Urban Development', project: 'Unreal Pixel Streaming GPU Node Fleet', amount: '$18,500.00', status: 'PAID', date: 'Aug 19, 2025' },
+                    { id: 'INV-2025-0888', client: 'Tokyo Waterfront Urban Development', project: 'VizSplat & WebXR Waterfront Masterplan', amount: '$18,500.00', status: 'PAID', date: 'Aug 19, 2025' },
                   ].map((inv) => (
                     <tr key={inv.id} className="hover:bg-[#353436]/30">
                       <td className="py-3 px-4 font-bold text-purple-400">{inv.id}</td>
@@ -1382,7 +1382,7 @@ export default function SuperAdminPanel({
                   {[
                     { action: 'Manage Super Admins & Demote Roles', superAdmin: true, admin: false, artist: false, client: false },
                     { action: 'Configure Global Feature Toggles & Switchboard', superAdmin: true, admin: false, artist: false, client: false },
-                    { action: 'Scale & Restart GPU Pixel Streaming Fleet', superAdmin: true, admin: false, artist: false, client: false },
+                    { action: 'Manage XR World Runtimes & Storage Quotas', superAdmin: true, admin: false, artist: false, client: false },
                     { action: 'View Full Revenue, MRR & Financial Ledgers', superAdmin: true, admin: false, artist: false, client: false },
                     { action: 'Full CMS Editing (Pages, Blogs, SEO, Theme)', superAdmin: true, admin: true, artist: false, client: false },
                     { action: 'Create New Projects & Assign Team Members', superAdmin: true, admin: true, artist: false, client: false },

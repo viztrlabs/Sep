@@ -1,418 +1,211 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useModelSettingsStore } from '@/lib/messaging/model-settings-store';
 import {
-  Zap,
-  Brain,
-  CheckCircle2,
-  AlertCircle,
-  ExternalLink,
-  RefreshCw,
-  Lock,
-  Unlock,
-  ArrowUpRight,
   ChevronDown,
   ChevronUp,
-  Settings,
-  Palette,
-  MessageCircle,
-  MessageSquare,
-  Mic,
-  MicOff,
-  FileText,
-  Folder,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
   Trash2,
-  Edit3,
-  Eye,
-  EyeOff,
-  ChevronRight,
 } from 'lucide-react';
 
-interface ProviderFormProps {
-  provider: 'gemini' | 'openrouter' | 'openai';
-  setProviderConfig: (provider: 'gemini' | 'openrouter' | 'openai', config: Partial<{ enabled: boolean; models: string[]; temperature?: number; maxTokens?: number; topP?: number; timeoutMs?: number }>) => void;
-  getProviderConfig: (provider: 'gemini' | 'openrouter' | 'openai') => { enabled: boolean; models: string[]; temperature?: number; maxTokens?: number; topP?: number; timeoutMs?: number } | undefined;
-}
+type ProviderId = 'gemini' | 'openrouter' | 'openai';
 
-const DEFAULT_MODELS: Record<'gemini' | 'openrouter' | 'openai', string[]> = {
-  gemini: ['gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'],
-  openrouter: ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'anthropic/claude-3-haiku'],
-  openai: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'],
+const PROVIDERS: { id: ProviderId; label: string; envVar: string }[] = [
+  { id: 'gemini', label: 'Google Gemini', envVar: 'GEMINI_API_KEY' },
+  { id: 'openrouter', label: 'OpenRouter', envVar: 'OPENROUTER_API_KEY' },
+  { id: 'openai', label: 'OpenAI', envVar: 'OPENAI_API_KEY' },
+];
+
+const DEFAULT_MODELS: Record<ProviderId, string[]> = {
+  gemini: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+  openrouter: ['google/gemini-2.5-flash', 'anthropic/claude-3.5-haiku'],
+  openai: ['gpt-4o-mini', 'gpt-4o'],
 };
 
-const ProviderForm: React.FC<ProviderFormProps> = ({ provider, setProviderConfig, getProviderConfig }) => {
-  const config = getProviderConfig(provider);
+interface ProviderCardProps {
+  provider: ProviderId;
+  label: string;
+  envVar: string;
+  config:
+    | {
+        enabled: boolean;
+        models: string[];
+        temperature?: number;
+        maxTokens?: number;
+        topP?: number;
+        timeoutMs?: number;
+      }
+    | undefined;
+  onChange: (
+    provider: ProviderId,
+    next: Partial<{
+      enabled: boolean;
+      models: string[];
+      temperature?: number;
+      maxTokens?: number;
+      topP?: number;
+      timeoutMs?: number;
+    }>
+  ) => void;
+}
+
+function ProviderCard({ provider, label, envVar, config, onChange }: ProviderCardProps) {
   const [newModel, setNewModel] = useState('');
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [showAddModel, setShowAddModel] = useState(false);
-  const [fetchStatus, setFetchStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const models = config?.models?.length ? config.models : DEFAULT_MODELS[provider];
+  const enabled = config?.enabled ?? false;
 
-  const handleEnableChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setProviderConfig(provider, { enabled: e.target.checked });
-  };
-
-  // Gemini API key state
-  const [geminiApiKey, setGeminiApiKey] = useState('');
-  // OpenRouter API key state
-  const [openrouterApiKey, setOpenrouterApiKey] = useState('');
-  // OpenAI API key state
-  const [openaiApiKey, setOpenaiApiKey] = useState('');
-
-  const apiKey = provider === 'gemini' ? geminiApiKey : 
-    provider === 'openrouter' ? openrouterApiKey : 
-    openaiApiKey;
-
-  const setApiKey = (value: string) => {
-    if (provider === 'gemini') setGeminiApiKey(value);
-    else if (provider === 'openrouter') setOpenrouterApiKey(value);
-    else setOpenaiApiKey(value);
-  };
-
-  const models = config?.models || [...DEFAULT_MODELS[provider]];
   const handleAddModel = () => {
-    if (!newModel.trim() || models.includes(newModel.trim())) return;
-    setProviderConfig(provider, { models: [...models, newModel.trim()] });
+    const cleaned = newModel.trim();
+    if (!cleaned || models.includes(cleaned)) return;
+    onChange(provider, { models: [...models, cleaned] });
     setNewModel('');
-    setShowAddModel(false);
   };
 
   const handleRemoveModel = (index: number) => {
     const updated = models.filter((_, i) => i !== index);
-    setProviderConfig(provider, { models: updated });
-  };
-
-  const handleEditModel = (index: number, newValue: string) => {
-    const updated = [...models];
-    updated[index] = newValue;
-    setProviderConfig(provider, { models: updated });
-    setEditingIndex(null);
-  };
-
-  const temperature = config?.temperature ?? 0.7;
-  const maxTokens = config?.maxTokens ?? 2048;
-  const topP = config?.topP ?? 0.9;
-  const timeoutMs = config?.timeoutMs ?? 30000;
-
-  // Fetch models from provider API
-  const fetchModels = async () => {
-    setFetchStatus('loading');
-    setFetchError(null);
-    
-    const providerApiKey = provider === 'gemini' ? geminiApiKey : 
-      provider === 'openrouter' ? openrouterApiKey : 
-      openaiApiKey;
-    
-    if (!providerApiKey) {
-      setFetchStatus('error');
-      setFetchError('API key not configured. Add ' + provider + ' API key to .env.local');
-      return;
-    }
-
-    try {
-      let models: string[];
-      
-      if (provider === 'openai') {
-        const response = await fetch('https://api.openai.com/v1/models', {
-          headers: {
-            'Authorization': `Bearer ${providerApiKey}`,
-            'Content-Type': 'application/json',
-          },
-        });
-        if (!response.ok) throw new Error('Failed to fetch OpenAI models: ' + response.status);
-        const data = await response.json();
-        models = data.data.map((m: any) => m.id);
-      } else if (provider === 'openrouter') {
-        const response = await fetch('https://openrouter.ai/api/v1/models', {
-          headers: {
-            'Authorization': `Bearer ${providerApiKey}`,
-            'Content-Type': 'application/json',
-          },
-        });
-        if (!response.ok) throw new Error('Failed to fetch OpenRouter models: ' + response.status);
-        const data = await response.json();
-        models = data.data.map((m: any) => m.id);
-      } else {
-        throw new Error('Gemini model listing not directly available via API. Using defaults.');
-      }
-      
-      setProviderConfig(provider, { models });
-      setFetchStatus('success');
-    } catch (error) {
-      console.error(`[AIModelSettings] Failed to fetch ${provider} models:`, error);
-      setFetchStatus('error');
-      setFetchError(error instanceof Error ? error.message : 'Failed to fetch models');
-    }
+    onChange(provider, { models: updated });
   };
 
   return (
-    <div className="space-y-4">
-      {/* Enable Toggle */}
-      <div className="flex items-center gap-3">
-        <label className="flex items-center gap-2 cursor-pointer">
+    <div
+      className={`rounded-xl border p-5 space-y-5 transition-colors bg-[var(--vz-bg-surface)] ${
+        enabled ? 'border-[var(--vz-accent)]/60' : 'border-[var(--vz-border)] opacity-75'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--vz-border)] pb-3">
+        <div>
+          <h4 className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
+            {label}
+          </h4>
+          <p className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+            Server env · {envVar}
+          </p>
+        </div>
+        <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--vz-text-secondary)] cursor-pointer">
           <input
             type="checkbox"
-            checked={config?.enabled ?? true}
-            onChange={handleEnableChange}
-            className="rounded accent-purple-600"
+            checked={enabled}
+            onChange={(e) => onChange(provider, { enabled: e.target.checked })}
+            className="rounded accent-[var(--vz-accent)]"
           />
-          <span className="text-zinc-300 font-mono text-sm">{provider.toUpperCase()} Provider</span>
+          <span>Enabled</span>
         </label>
       </div>
 
-      {/* API Key Placeholder */}
-      <div className="flex items-center gap-2 rounded-lg border border-zinc-600 p-2 bg-zinc-900 mb-3">
-        <span className="text-xs text-zinc-400 font-mono">API Key:</span>
-        <input
-          type="password"
-          value={apiKey || ''}
-          onChange={(e) => setApiKey(e.target.value)}
-          className="flex-1 bg-zinc-800 border border-zinc-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-purple-500"
-          placeholder="sk-... or GOOGLE_API_KEY..."
-        />
-      </div>
-
-      {/* Model List with Dropdown */}
-      <div>
-        <h4 className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider mb-2">Model List</h4>
-        <div className="flex gap-2 rounded-lg border border-zinc-600 p-3 bg-zinc-900">
-          {/* Default models section */}
-          <div className="flex items-center gap-2">
-            <select
-              defaultValue={models[0]}
-              onChange={(e) => {
-                const selected = e.target.value;
-                if (!models.includes(selected)) return;
-                setProviderConfig(provider, { models: [selected, ...models.filter(m => m !== selected)] });
-              }}
-              className="bg-zinc-800 border border-zinc-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-purple-500 cursor-pointer w-32"
+      {/* Model allowlist */}
+      <div className="space-y-2.5">
+        <p className="text-xs font-mono text-[var(--vz-text-secondary)]">
+          Configured Models
+        </p>
+        <ul className="divide-y divide-[var(--vz-border)] border border-[var(--vz-border)] rounded-lg bg-[var(--vz-bg-canvas)]">
+          {models.map((model, idx) => (
+            <li
+              key={model}
+              className="px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono text-[var(--vz-text-primary)]"
             >
-              <option value="" disabled>
-                Select model
-              </option>
-              {models.map((m, i) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => setShowAddModel(true)}
-              className="px-2 py-1 rounded bg-purple-600/20 hover:bg-purple-700/30 text-purple-400 text-xs transition-colors cursor-pointer"
-              title="Add new model"
-            >
-              <ChevronRight className="w-3 h-3" />
-            </button>
-            {fetchStatus === 'loading' && (
-              <span className="text-xs text-purple-400">Fetching models...</span>
-            )}
-            {fetchStatus === 'success' && (
-              <span className="text-xs text-emerald-400">Models synced from provider</span>
-            )}
-            {fetchStatus === 'error' && (
-              <span className="text-xs text-rose-400">{fetchError}</span>
-            )}
-          </div>
-
-          {/* Current models display */}
-          {models.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {models.map((model, idx) => (
-                <div
-                  key={model}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 text-xs text-zinc-300"
-                >
-                  {model}
-                  {idx < models.length - 1 && (
-                    <span className="text-zinc-500">,</span>
-                  )}
-                  <button
-                    onClick={() => handleRemoveModel(idx)}
-                    className="p-0.5 rounded bg-rose-950/50 hover:bg-rose-900/80 text-rose-300 text-[8px] transition-colors cursor-pointer"
-                    title="Remove"
-                  >
-                    <Trash2 className="w-2 h-2" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Add model dropdown */}
-          {showAddModel && (
-            <div className="mt-2 space-y-2">
-              <select
-                className="w-full bg-zinc-800 border border-zinc-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-purple-500"
-                onChange={(e) => setNewModel(e.target.value)}
-              >
-                <option value="" disabled>
-                  Select a model
-                </option>
-                {DEFAULT_MODELS[provider].map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <span className="truncate">{model}</span>
               <button
-                onClick={handleAddModel}
-                className="w-full px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-xs transition-colors cursor-pointer"
-                title="Add model"
+                type="button"
+                onClick={() => handleRemoveModel(idx)}
+                aria-label={`Remove ${model}`}
+                className="p-1 rounded text-[var(--vz-text-tertiary)] hover:text-rose-400 transition-colors cursor-pointer shrink-0"
               >
-                Add
+                <Trash2 className="w-3.5 h-3.5" />
               </button>
-              <button
-                onClick={() => setShowAddModel(false)}
-                className="w-full px-2 py-1 rounded bg-zinc-800 border border-zinc-600 text-zinc-400 text-xs transition-colors cursor-pointer"
-                title="Cancel"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
+            </li>
+          ))}
+        </ul>
+
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={newModel}
+            onChange={(e) => setNewModel(e.target.value)}
+            placeholder="Add model ID..."
+            maxLength={80}
+            className="flex-1 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] px-3 py-1.5 text-xs font-mono text-[var(--vz-text-primary)] placeholder:text-[var(--vz-text-tertiary)] focus:outline-none focus:border-[var(--vz-accent)]"
+          />
+          <button
+            type="button"
+            onClick={handleAddModel}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+            <span>Add</span>
+          </button>
         </div>
       </div>
 
-      {/* Fetch Models Button */}
-      <button
-        onClick={fetchModels}
-        className="w-full px-3 py-2 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-mono font-bold shadow-md cursor-pointer mt-2"
-        title="Fetch available models from provider"
-      >
-        {provider === 'openai' ? 'Fetch OpenAI Models' : provider === 'openrouter' ? 'Fetch OpenRouter Models' : 'Fetch Gemini Models'}
-      </button>
-
-      {/* Tuning Parameters */}
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <h4 className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider mb-2">Temperature</h4>
+      {/* Non-secret runtime tuning */}
+      <div className="grid grid-cols-2 gap-3 pt-1">
+        <div className="space-y-1">
+          <label className="block text-xs font-mono text-[var(--vz-text-tertiary)]">
+            Temperature
+          </label>
           <input
             type="number"
             min={0}
             max={1}
             step={0.1}
-            value={temperature}
-            onChange={(e) => setProviderConfig(provider, { temperature: Number(e.target.value) })}
-            className="w-full bg-zinc-800 border border-zinc-600 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500"
+            value={config?.temperature ?? 0.7}
+            onChange={(e) =>
+              onChange(provider, { temperature: Number(e.target.value) })
+            }
+            className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] px-2.5 py-1.5 text-xs font-mono tabular-nums text-[var(--vz-text-primary)] focus:outline-none focus:border-[var(--vz-accent)]"
           />
         </div>
-        <div>
-          <h4 className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider mb-2">Max Tokens</h4>
+        <div className="space-y-1">
+          <label className="block text-xs font-mono text-[var(--vz-text-tertiary)]">
+            Max Tokens
+          </label>
           <input
             type="number"
-            min={1}
-            value={maxTokens}
-            onChange={(e) => setProviderConfig(provider, { maxTokens: Number(e.target.value) })}
-            className="w-full bg-zinc-800 border border-zinc-600 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500"
+            min={128}
+            max={32768}
+            value={config?.maxTokens ?? 2048}
+            onChange={(e) =>
+              onChange(provider, { maxTokens: Number(e.target.value) })
+            }
+            className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] px-2.5 py-1.5 text-xs font-mono tabular-nums text-[var(--vz-text-primary)] focus:outline-none focus:border-[var(--vz-accent)]"
           />
         </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <h4 className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider mb-2">Top P</h4>
+        <div className="space-y-1">
+          <label className="block text-xs font-mono text-[var(--vz-text-tertiary)]">
+            Top P
+          </label>
           <input
             type="number"
             min={0}
             max={1}
             step={0.1}
-            value={topP}
-            onChange={(e) => setProviderConfig(provider, { topP: Number(e.target.value) })}
-            className="w-full bg-zinc-800 border border-zinc-600 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500"
+            value={config?.topP ?? 0.9}
+            onChange={(e) => onChange(provider, { topP: Number(e.target.value) })}
+            className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] px-2.5 py-1.5 text-xs font-mono tabular-nums text-[var(--vz-text-primary)] focus:outline-none focus:border-[var(--vz-accent)]"
           />
         </div>
-        <div>
-          <h4 className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider mb-2">Timeout (ms)</h4>
+        <div className="space-y-1">
+          <label className="block text-xs font-mono text-[var(--vz-text-tertiary)]">
+            Timeout (ms)
+          </label>
           <input
             type="number"
-            min={100}
-            value={timeoutMs}
-            onChange={(e) => setProviderConfig(provider, { timeoutMs: Number(e.target.value) })}
-            className="w-full bg-zinc-800 border border-zinc-600 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500"
+            min={1000}
+            max={120000}
+            step={500}
+            value={config?.timeoutMs ?? 30000}
+            onChange={(e) =>
+              onChange(provider, { timeoutMs: Number(e.target.value) })
+            }
+            className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] px-2.5 py-1.5 text-xs font-mono tabular-nums text-[var(--vz-text-primary)] focus:outline-none focus:border-[var(--vz-accent)]"
           />
         </div>
       </div>
     </div>
   );
-};
-
-interface PriorityOrderProps {
-  setProviderConfig: (provider: 'gemini' | 'openrouter' | 'openai', config: Partial<{ enabled: boolean }>) => void;
-  setPriorityOrder: (order: ('gemini' | 'openrouter' | 'openai')[]) => void;
-  reorderPriority: (from: number, to: number) => void;
-  getEnabledProviders: () => ('gemini' | 'openrouter' | 'openai')[];
 }
-
-const PriorityOrder: React.FC<PriorityOrderProps> = ({ setProviderConfig, setPriorityOrder, reorderPriority, getEnabledProviders }) => {
-  const enabled = getEnabledProviders();
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-
-  return (
-    <div>
-      <h4 className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider mb-2">Priority Order</h4>
-      <p className="text-xs text-zinc-500 mb-3">
-        {enabled.length > 0 ? ('Enabled: ' + enabled.map((p) => p.toUpperCase()).join(', ')) : 'No providers enabled'}
-      </p>
-      <div className="flex items-center gap-2 rounded-lg border border-zinc-600 p-3 bg-zinc-900">
-        {enabled.map((provider, index) => (
-          <div key={provider} className="flex items-center gap-2">
-            <span className="w-8 text-xs font-mono text-zinc-300">{index + 1}.</span>
-            <span className="flex-1 bg-zinc-800 border rounded px-3 py-1 text-xs text-white focus:outline-none focus:border-purple-500 cursor-pointer" onClick={() => setProviderConfig(provider, { enabled: true })}>{provider.toUpperCase()}</span>
-            {index < enabled.length - 1 && (
-              <button
-                onClick={() => reorderPriority(index, index + 1)}
-                className="p-1 rounded bg-purple-600/20 hover:bg-purple-700/30 text-purple-400 text-xs transition-colors cursor-pointer"
-                title="Move up"
-              >
-                <ChevronUp className="w-3 h-3" />
-              </button>
-            )}
-            {index > 0 && (
-              <button
-                onClick={() => reorderPriority(index, index - 1)}
-                className="p-1 rounded bg-purple-600/20 hover:bg-purple-700/30 text-purple-400 text-xs transition-colors cursor-pointer"
-                title="Move down"
-              >
-                <ChevronDown className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-interface PromptOverrideProps {
-  setPrompt: (key: 'systemPrompt' | 'escalationPrompt', value: string) => void;
-  getEffectiveSystemPrompt: () => string;
-  getEffectiveEscalationPrompt: () => string;
-}
-
-const PromptOverride: React.FC<PromptOverrideProps> = ({ setPrompt, getEffectiveSystemPrompt, getEffectiveEscalationPrompt }) => {
-  const [systemPrompt, setSystemPrompt] = useState(getEffectiveSystemPrompt());
-  const [escalationPrompt, setEscalationPrompt] = useState(getEffectiveEscalationPrompt());
-
-  return (
-    <div>
-      <h4 className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider mb-2">System Prompt</h4>
-      <textarea
-        value={systemPrompt}
-        onChange={(e) => setSystemPrompt(e.target.value)}
-        rows={3}
-        className="w-full bg-zinc-800 border border-zinc-600 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500 resize-y mb-4"
-      />
-      <h4 className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider mb-2">Escalation Prompt</h4>
-      <textarea
-        value={escalationPrompt}
-        onChange={(e) => setEscalationPrompt(e.target.value)}
-        rows={3}
-        className="w-full bg-zinc-800 border border-zinc-600 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500 resize-y"
-      />
-    </div>
-  );
-};
 
 export default function AIModelSettings() {
   const {
@@ -421,64 +214,136 @@ export default function AIModelSettings() {
     systemPrompt,
     escalationPrompt,
     setProviderConfig,
-    setPriorityOrder,
     reorderPriority,
     setPrompt,
     resetToDefaults,
   } = useModelSettingsStore();
 
+  const enabledOrder = priorityOrder.filter((p) => providers[p]?.enabled);
+
   return (
-    <div className="space-y-6">
-      {/* Provider Forms Section */}
-      <div>
-        <h3 className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider mb-4">Model Configuration</h3>
-        <div className="grid grid-cols-3 gap-4">
-          {['gemini', 'openrouter', 'openai'].map((provider) => {
-            const config = providers[provider as 'gemini' | 'openrouter' | 'openai'];
-            const isEnabled = config?.enabled ?? false;
-            return (
-              <div key={provider} className={`p-4 rounded-xl border ${
-                isEnabled ? 'border-purple-500/50' : 'border-zinc-700/30'}
-                bg-zinc-900 ${!isEnabled && 'opacity-50'}
-              `}>
-                <h4 className="text-xs font-mono font-bold text-white mb-3 uppercase tracking-wider">
-                  {provider.toUpperCase()}
-                </h4>
-                <ProviderForm
-                  provider={provider as 'gemini' | 'openrouter' | 'openai'}
-                  setProviderConfig={setProviderConfig}
-                  getProviderConfig={() => config}
-                />
-              </div>
-            );
-          })}
+    <div className="space-y-6 text-[var(--vz-text-primary)]">
+      {/* Server-side secret notice */}
+      <div className="flex items-start gap-3 p-4 rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)]">
+        <ShieldCheck className="w-5 h-5 text-[var(--vz-accent)] shrink-0 mt-0.5" />
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-[var(--vz-text-primary)]">
+            Server-Managed Provider Keys
+          </p>
+          <p className="text-xs text-[var(--vz-text-secondary)] leading-relaxed">
+            API keys are configured strictly through server environment variables and are never entered or stored in the browser. Use this panel to tune model routing, fallback order, and non-secret parameters.
+          </p>
         </div>
       </div>
 
-      {/* Priority Order Section */}
-      <PriorityOrder
-        setProviderConfig={setProviderConfig}
-        setPriorityOrder={setPriorityOrder}
-        reorderPriority={reorderPriority}
-        getEnabledProviders={() => priorityOrder.filter(p => providers[p]?.enabled)}
-      />
+      {/* Providers Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {PROVIDERS.map((item) => (
+          <ProviderCard
+            key={item.id}
+            provider={item.id}
+            label={item.label}
+            envVar={item.envVar}
+            config={providers[item.id]}
+            onChange={setProviderConfig}
+          />
+        ))}
+      </div>
 
-      {/* Prompt Overrides Section */}
-      <PromptOverride
-        setPrompt={setPrompt}
-        getEffectiveSystemPrompt={() => useModelSettingsStore.getState().systemPrompt || systemPrompt}
-        getEffectiveEscalationPrompt={() => useModelSettingsStore.getState().escalationPrompt || escalationPrompt}
-      />
+      {/* Priority Order */}
+      <div className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
+            Provider Fallback Priority
+          </h4>
+          <span className="text-xs font-mono text-[var(--vz-text-tertiary)] tabular-nums">
+            {enabledOrder.length} enabled
+          </span>
+        </div>
 
-      {/* Reset Defaults */}
-      <div className="flex justify-end">
-        <button
-          onClick={resetToDefaults}
-          className="px-4 py-2 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-mono font-bold shadow-md cursor-pointer"
-          title="Reset all AI model settings to defaults"
-        >
-          Reset Defaults
-        </button>
+        {enabledOrder.length === 0 ? (
+          <p className="text-xs text-[var(--vz-text-secondary)]">
+            Enable at least one provider above to configure fallback priority.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {enabledOrder.map((provider, index) => (
+              <div
+                key={provider}
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]"
+              >
+                <span className="text-xs font-mono text-[var(--vz-text-primary)] tabular-nums">
+                  0{index + 1}. {provider.toUpperCase()}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={index === 0}
+                    onClick={() => reorderPriority(index, index - 1)}
+                    aria-label={`Move ${provider} up`}
+                    className="p-1.5 rounded border border-[var(--vz-border)] text-[var(--vz-text-secondary)] hover:border-[var(--vz-accent)] disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={index === enabledOrder.length - 1}
+                    onClick={() => reorderPriority(index, index + 1)}
+                    aria-label={`Move ${provider} down`}
+                    className="p-1.5 rounded border border-[var(--vz-border)] text-[var(--vz-text-secondary)] hover:border-[var(--vz-accent)] disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Prompt Overrides */}
+      <div className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-5 space-y-4">
+        <div className="space-y-1.5">
+          <label
+            htmlFor="system-prompt-input"
+            className="block text-xs font-mono text-[var(--vz-text-secondary)]"
+          >
+            System Prompt Override
+          </label>
+          <textarea
+            id="system-prompt-input"
+            value={systemPrompt}
+            onChange={(e) => setPrompt('systemPrompt', e.target.value)}
+            rows={3}
+            className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] px-3.5 py-2.5 text-xs text-[var(--vz-text-primary)] focus:outline-none focus:border-[var(--vz-accent)] resize-y"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="escalation-prompt-input"
+            className="block text-xs font-mono text-[var(--vz-text-secondary)]"
+          >
+            Escalation Prompt Override
+          </label>
+          <textarea
+            id="escalation-prompt-input"
+            value={escalationPrompt}
+            onChange={(e) => setPrompt('escalationPrompt', e.target.value)}
+            rows={3}
+            className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] px-3.5 py-2.5 text-xs text-[var(--vz-text-primary)] focus:outline-none focus:border-[var(--vz-accent)] resize-y"
+          />
+        </div>
+
+        <div className="flex justify-end pt-2">
+          <button
+            type="button"
+            onClick={resetToDefaults}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+            <span>Reset Defaults</span>
+          </button>
+        </div>
       </div>
     </div>
   );

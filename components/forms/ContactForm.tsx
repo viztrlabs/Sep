@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState } from 'react';
 import { useAppStore } from '@/lib/store';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import { Send, CheckCircle2 } from 'lucide-react';
 import { ALL_SERVICES, STUDIO_SERVICES, XR_WORLD_SERVICES } from '@/data/viztr-catalog';
+import type { CanonicalServiceKey } from '@/lib/frontend/types';
 
 interface ContactFormProps {
   initialService?: string;
@@ -14,10 +16,27 @@ const XR_OPTION_TITLES = XR_WORLD_SERVICES.map((s) => s.title);
 const COMBINED_PACKAGE_OPTION = 'Combined Studio + XR Package';
 const SERVICE_OPTIONS = [...STUDIO_OPTION_TITLES, ...XR_OPTION_TITLES, COMBINED_PACKAGE_OPTION];
 
+function mapServiceTitleToKeys(serviceLabel: string): CanonicalServiceKey[] {
+  if (serviceLabel === COMBINED_PACKAGE_OPTION) {
+    return ['still-renders', 'walkthrough-animation', 'webxr'];
+  }
+  const match = ALL_SERVICES.find(
+    (s) =>
+      s.title.toLowerCase() === serviceLabel.toLowerCase() ||
+      s.id.toLowerCase() === serviceLabel.toLowerCase()
+  );
+  if (match) {
+    return [match.id as CanonicalServiceKey];
+  }
+  return ['still-renders'];
+}
+
 export default function ContactForm({ initialService = 'Still Renders' }: ContactFormProps) {
   const { showToast } = useAppStore();
+  const { createLead } = useFrontendData();
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [leadReference, setLeadReference] = useState<string>('');
 
   const normalizedInitial = SERVICE_OPTIONS.includes(initialService)
     ? initialService
@@ -27,6 +46,7 @@ export default function ContactForm({ initialService = 'Still Renders' }: Contac
     name: '',
     email: '',
     phone: '',
+    company: '',
     service: normalizedInitial,
     message: '',
     consent: false,
@@ -63,16 +83,22 @@ export default function ContactForm({ initialService = 'Still Renders' }: Contac
 
     setLoading(true);
     try {
-      const res = await fetch('/api/forms/contact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+      const created = createLead({
+        fullName: formData.name.trim(),
+        company: formData.company.trim() || 'Direct Studio Enquiry',
+        email: formData.email.trim(),
+        phone: formData.phone.trim() || undefined,
+        requestedServices: mapServiceTitleToKeys(formData.service),
+        projectTypology: formData.service,
+        budgetRange: 'To be scoped',
+        targetTimeline: 'Within 24h discovery',
+        notes: formData.message.trim(),
       });
-      if (!res.ok) throw new Error('Submission failed');
+      setLeadReference(created.id);
       setSubmitted(true);
       showToast('Project brief received. Our directors will respond within 24 hours.', 'success');
     } catch {
-      showToast('Unable to submit right now. Please email viztr.studio@gmail.com directly.', 'error');
+      showToast('Unable to save brief right now. Please try again.', 'error');
     } finally {
       setLoading(false);
     }
@@ -80,7 +106,7 @@ export default function ContactForm({ initialService = 'Still Renders' }: Contac
 
   if (submitted) {
     return (
-      <div className="p-8 rounded-2xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] text-center space-y-4">
+      <div className="p-8 rounded-2xl bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-center space-y-4">
         <div className="w-11 h-11 rounded-full bg-[var(--vz-accent-subtle)] text-[var(--vz-accent)] flex items-center justify-center mx-auto">
           <CheckCircle2 className="w-5 h-5" />
         </div>
@@ -88,24 +114,33 @@ export default function ContactForm({ initialService = 'Still Renders' }: Contac
           Brief Received
         </h3>
         <p className="text-sm text-[var(--vz-text-secondary)] max-w-md mx-auto leading-relaxed">
-          Thank you, <strong className="text-[var(--vz-text-primary)]">{formData.name}</strong>. Our architectural and XR directors will review your scope and reply to{' '}
-          <strong className="text-[var(--vz-text-primary)]">{formData.email}</strong> within one business day.
+          Thank you, <strong className="text-[var(--vz-text-primary)]">{formData.name}</strong>. Our
+          architectural and XR directors will review your scope and reply to{' '}
+          <strong className="text-[var(--vz-text-primary)]">{formData.email}</strong> within one
+          business day.
         </p>
+        {leadReference && (
+          <div className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+            Reference ID · <span className="text-[var(--vz-accent)] font-semibold">{leadReference}</span>
+          </div>
+        )}
         <button
           type="button"
           onClick={() => {
             setSubmitted(false);
+            setLeadReference('');
             setFormData({
               name: '',
               email: '',
               phone: '',
+              company: '',
               service: normalizedInitial,
               message: '',
               consent: false,
               honeypot: '',
             });
           }}
-          className="px-5 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] hover:border-[var(--vz-accent)] text-sm font-medium text-[var(--vz-text-primary)] transition-colors cursor-pointer"
+          className="px-5 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-sm font-medium text-[var(--vz-text-primary)] transition-colors cursor-pointer"
         >
           Submit Another Brief
         </button>
@@ -162,6 +197,20 @@ export default function ContactForm({ initialService = 'Still Renders' }: Contac
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
+          <label htmlFor="contact-company" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+            Firm / Developer
+          </label>
+          <input
+            type="text"
+            id="contact-company"
+            placeholder="Nordic Atelier Architecture"
+            value={formData.company}
+            onChange={(e) => setFormData({ ...formData, company: e.target.value })}
+            className={inputClass}
+          />
+        </div>
+
+        <div>
           <label htmlFor="contact-phone" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
             Phone / WhatsApp
           </label>
@@ -174,36 +223,36 @@ export default function ContactForm({ initialService = 'Still Renders' }: Contac
             className={inputClass}
           />
         </div>
+      </div>
 
-        <div>
-          <label htmlFor="contact-service" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
-            Service of Interest *
-          </label>
-          <select
-            id="contact-service"
-            value={formData.service}
-            onChange={(e) => setFormData({ ...formData, service: e.target.value })}
-            className={`${inputClass} cursor-pointer`}
-          >
-            <optgroup label="VizTR Studio (2 Services)">
-              {STUDIO_OPTION_TITLES.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="VizTR XR World (5 Services)">
-              {XR_OPTION_TITLES.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Multi-Division">
-              <option value={COMBINED_PACKAGE_OPTION}>{COMBINED_PACKAGE_OPTION}</option>
-            </optgroup>
-          </select>
-        </div>
+      <div>
+        <label htmlFor="contact-service" className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5">
+          Service of Interest *
+        </label>
+        <select
+          id="contact-service"
+          value={formData.service}
+          onChange={(e) => setFormData({ ...formData, service: e.target.value })}
+          className={`${inputClass} cursor-pointer`}
+        >
+          <optgroup label="VizTR Studio (2 Services)">
+            {STUDIO_OPTION_TITLES.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="VizTR XR World (5 Services)">
+            {XR_OPTION_TITLES.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Multi-Division">
+            <option value={COMBINED_PACKAGE_OPTION}>{COMBINED_PACKAGE_OPTION}</option>
+          </optgroup>
+        </select>
       </div>
 
       <div>

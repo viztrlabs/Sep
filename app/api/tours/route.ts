@@ -1,4 +1,4 @@
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   listTours,
@@ -7,12 +7,12 @@ import {
   duplicateTour,
   updateTourMeta,
 } from '@/lib/tourCollaboration';
-import { requireAuth } from '@/lib/api-guard';
+import { requireAdmin, requireStaff } from '@/lib/api-guard';
 
-const isDev = process.env.NODE_ENV !== 'production';
-
-// GET /api/tours — list tours for the authenticated tenant.
-export async function GET() {
+// GET /api/tours — list tours for authorized staff.
+export async function GET(req: NextRequest) {
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
   try {
     const tours = await listTours();
     return NextResponse.json({ tours });
@@ -21,12 +21,10 @@ export async function GET() {
   }
 }
 
-// POST /api/tours — create a new tour.
+// POST /api/tours — create a new tour (staff only).
 export async function POST(req: NextRequest) {
-  if (!isDev) {
-    const guard = await requireAuth(req);
-    if (guard.error) return guard.error;
-  }
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
   try {
     const body = await req.json().catch(() => ({}));
     const created = await createTour(body.title || 'New Tour');
@@ -39,12 +37,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// DELETE /api/tours?id=...  | POST /api/tours/duplicate?id=...
+// DELETE /api/tours?id=... (admin only).
 export async function DELETE(req: NextRequest) {
-  if (!isDev) {
-    const guard = await requireAuth(req, ['super_admin', 'admin']);
-    if (guard.error) return guard.error;
-  }
+  const guard = await requireAdmin(req);
+  if (guard.error) return guard.error;
   try {
     const id = req.nextUrl.searchParams.get('id');
     if (!id) return NextResponse.json({ error: 'missing id' }, { status: 400 });
@@ -55,11 +51,10 @@ export async function DELETE(req: NextRequest) {
   }
 }
 
+// PATCH /api/tours?id=... (staff only).
 export async function PATCH(req: NextRequest) {
-  if (!isDev) {
-    const guard = await requireAuth(req);
-    if (guard.error) return guard.error;
-  }
+  const guard = await requireStaff(req);
+  if (guard.error) return guard.error;
   try {
     const id = req.nextUrl.searchParams.get('id');
     const body = await req.json().catch(() => ({}));

@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Send, ShieldCheck, ArrowRight } from 'lucide-react';
+import { CheckCircle2, Send, ShieldCheck, ArrowRight, Calendar } from 'lucide-react';
 import { ALL_SERVICES, STUDIO_SERVICES, XR_WORLD_SERVICES } from '@/data/viztr-catalog';
 import { useAppStore } from '@/lib/store';
 import { useCMSStore } from '@/lib/cms-store';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
+import type { CanonicalServiceKey } from '@/lib/frontend/types';
 
 const TIMELINES = [
   'Urgent (Under 2 Weeks)',
@@ -21,46 +23,24 @@ const BUDGET_BANDS = [
   '$35,000+ Enterprise / Masterplan',
 ];
 
+function serviceTitlesToKeys(titles: string[]): CanonicalServiceKey[] {
+  const keys: CanonicalServiceKey[] = [];
+  for (const title of titles) {
+    const match = ALL_SERVICES.find(
+      (s) => s.title.toLowerCase() === title.toLowerCase() || s.id === title
+    );
+    if (match) keys.push(match.id as CanonicalServiceKey);
+  }
+  return keys.length > 0 ? keys : ['still-renders'];
+}
+
 export default function RequestQuotePage() {
   const { showToast } = useAppStore();
   const cmsPackages = useCMSStore((s) => s.packages);
+  const { createLead } = useFrontendData();
+
   const [selectedServices, setSelectedServices] = useState<string[]>(['Still Renders']);
   const [selectedPackageName, setSelectedPackageName] = useState<string | null>(null);
-
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const serviceParam = params.get('service');
-      if (serviceParam) {
-        const match = ALL_SERVICES.find(
-          (s) => s.id === serviceParam || s.title.toLowerCase() === serviceParam.toLowerCase()
-        );
-        if (match) {
-          setSelectedServices([match.title]);
-        }
-      }
-      const pkgParam = params.get('package');
-      if (pkgParam) {
-        const pkgMatch = cmsPackages.find(
-          (p) =>
-            p.slug.toLowerCase() === pkgParam.toLowerCase() ||
-            p.name.toLowerCase() === pkgParam.toLowerCase()
-        );
-        if (pkgMatch) {
-          setSelectedPackageName(`${pkgMatch.name} (${pkgMatch.price})`);
-          if (pkgMatch.division === 'xr-world') {
-            setSelectedServices(['WebXR', 'Virtual Tour']);
-          } else if (pkgMatch.division === 'combined') {
-            setSelectedServices(['Still Renders', 'Architectural Walkthrough & Animation', 'WebXR']);
-          }
-        } else {
-          setSelectedPackageName(pkgParam);
-        }
-      }
-    } catch {
-      // Ignore query parse failures
-    }
-  }, [cmsPackages]);
   const [timeline, setTimeline] = useState<string>(TIMELINES[1]);
   const [budget, setBudget] = useState<string>(BUDGET_BANDS[1]);
   const [name, setName] = useState('');
@@ -71,6 +51,68 @@ export default function RequestQuotePage() {
   const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [leadRef, setLeadRef] = useState('');
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+
+      const servicesParam = params.get('services');
+      if (servicesParam) {
+        const ids = servicesParam.split(',').map((s) => s.trim().toLowerCase());
+        const matchedTitles = ALL_SERVICES.filter(
+          (s) => ids.includes(s.id.toLowerCase()) || ids.includes(s.title.toLowerCase())
+        ).map((s) => s.title);
+        if (matchedTitles.length > 0) {
+          setSelectedServices(matchedTitles);
+        }
+      }
+
+      const serviceParam = params.get('service');
+      if (serviceParam) {
+        const match = ALL_SERVICES.find(
+          (s) => s.id === serviceParam || s.title.toLowerCase() === serviceParam.toLowerCase()
+        );
+        if (match) {
+          setSelectedServices([match.title]);
+        }
+      }
+
+      const budgetParam = params.get('budget');
+      if (budgetParam && BUDGET_BANDS.includes(budgetParam)) {
+        setBudget(budgetParam);
+      }
+
+      const pkgParam = params.get('package');
+      if (pkgParam) {
+        const pkgMatch = cmsPackages.find(
+          (p) =>
+            p.slug.toLowerCase() === pkgParam.toLowerCase() ||
+            p.name.toLowerCase() === pkgParam.toLowerCase()
+        );
+        if (pkgMatch) {
+          setSelectedPackageName(`${pkgMatch.name} (${pkgMatch.price})`);
+          if (!servicesParam) {
+            if (pkgMatch.division === 'xr-world') {
+              setSelectedServices(['WebXR', 'Virtual Tour']);
+            } else if (pkgMatch.division === 'combined') {
+              setSelectedServices(['Still Renders', 'Architectural Walkthrough & Animation', 'WebXR']);
+            }
+          }
+        } else {
+          setSelectedPackageName(pkgParam.replace(/-/g, ' '));
+        }
+      }
+    } catch {
+      // Ignore query parse failures
+    }
+  }, [cmsPackages]);
+
+  const scopeSummary = useMemo(() => {
+    const studioCount = STUDIO_SERVICES.filter((s) => selectedServices.includes(s.title)).length;
+    const xrCount = XR_WORLD_SERVICES.filter((s) => selectedServices.includes(s.title)).length;
+    return { studioCount, xrCount };
+  }, [selectedServices]);
 
   const toggleService = (title: string) => {
     setSelectedServices((prev) =>
@@ -91,37 +133,30 @@ export default function RequestQuotePage() {
 
     setLoading(true);
     try {
-      const compiledMessage = [
-        selectedPackageName ? `Selected Package: ${selectedPackageName}` : null,
-        company ? `Company: ${company}` : null,
-        `Selected Services: ${selectedServices.join(', ')}`,
-        `Target Timeline: ${timeline}`,
-        `Estimated Budget: ${budget}`,
-        '',
+      const compiledNotes = [
+        selectedPackageName ? `Package: ${selectedPackageName}` : null,
         notes.trim(),
       ]
         .filter(Boolean)
-        .join('\n');
+        .join('\n\n');
 
-      const res = await fetch('/api/forms/contact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
-          phone: phone.trim(),
-          service: selectedServices.join(', '),
-          message: compiledMessage,
-          consent: true,
-          honeypot: '',
-        }),
+      const created = createLead({
+        fullName: name.trim(),
+        company: company.trim() || 'Private Commission',
+        email: email.trim(),
+        phone: phone.trim() || undefined,
+        requestedServices: serviceTitlesToKeys(selectedServices),
+        projectTypology: selectedPackageName || selectedServices.join(' + '),
+        budgetRange: budget,
+        targetTimeline: timeline,
+        notes: compiledNotes,
       });
 
-      if (!res.ok) throw new Error('Submission failed');
+      setLeadRef(created.id);
       setSubmitted(true);
-      showToast('Quote request submitted. Expect your itemized proposal within 24 hours.', 'success');
+      showToast('Quote request logged. Expect your itemized proposal within 24 hours.', 'success');
     } catch {
-      showToast('Could not submit right now. Please email viztr.studio@gmail.com directly.', 'error');
+      showToast('Could not save quote request right now. Please try again.', 'error');
     } finally {
       setLoading(false);
     }
@@ -137,18 +172,21 @@ export default function RequestQuotePage() {
         <div className="max-w-3xl space-y-3">
           <div className="flex items-center gap-x-2.5 text-xs font-mono text-[var(--vz-text-tertiary)]">
             <span className="text-[var(--vz-accent)] font-semibold">Project Scoping</span>
-            <span>·</span>
+            <span aria-hidden="true">·</span>
             <span>24-Hour Itemized Proposal</span>
           </div>
           <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[var(--vz-text-primary)]">
             Request a Tailored VizTR Quote
           </h1>
           <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
-            Select any combination of VizTR Studio visuals and XR World interactive formats. Our directors will return a transparent milestone schedule and itemized quote.
+            Select any combination of VizTR Studio visuals and XR World interactive formats. Our
+            directors will return a transparent milestone schedule and itemized quote.
           </p>
           {selectedPackageName && (
             <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-lg bg-[var(--vz-accent-subtle)] border border-[var(--vz-accent)]/40 text-xs font-mono text-[var(--vz-text-primary)]">
-              <span>Selected Package: <strong>{selectedPackageName}</strong></span>
+              <span>
+                Selected Package: <strong className="capitalize">{selectedPackageName}</strong>
+              </span>
               <button
                 type="button"
                 onClick={() => setSelectedPackageName(null)}
@@ -166,25 +204,46 @@ export default function RequestQuotePage() {
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-[var(--vz-text-primary)]">
-              Quote Request Received
+              Quote Request Logged
             </h2>
             <p className="text-sm text-[var(--vz-text-secondary)] max-w-lg mx-auto leading-relaxed">
-              Thank you, <strong className="text-[var(--vz-text-primary)]">{name}</strong>. We have logged your scope for{' '}
-              <strong className="text-[var(--vz-text-primary)]">{selectedServices.join(', ')}</strong> and will reply to{' '}
-              <strong className="text-[var(--vz-text-primary)]">{email}</strong> within one business day.
+              Thank you, <strong className="text-[var(--vz-text-primary)]">{name}</strong>. We have
+              recorded your scope for{' '}
+              <strong className="text-[var(--vz-text-primary)]">
+                {selectedServices.join(', ')}
+              </strong>{' '}
+              ({budget}) and will reply to{' '}
+              <strong className="text-[var(--vz-text-primary)]">{email}</strong> within one
+              business day.
             </p>
+            {leadRef && (
+              <div className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                Proposal Reference ·{' '}
+                <span className="text-[var(--vz-accent)] font-semibold">{leadRef}</span>
+              </div>
+            )}
             <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
               <Link
-                href="/portfolio"
+                href="/book-consultation"
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] font-display font-bold text-sm"
+              >
+                <Calendar className="w-4 h-4" />
+                <span>Book Optional Strategy Call</span>
+              </Link>
+              <Link
+                href="/portfolio"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-[var(--vz-border)] text-sm font-medium text-[var(--vz-text-primary)] hover:border-[var(--vz-accent)]"
               >
                 <span>Explore Portfolio</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <button
                 type="button"
-                onClick={() => setSubmitted(false)}
-                className="px-5 py-3 rounded-lg border border-[var(--vz-border)] text-sm font-medium text-[var(--vz-text-primary)] hover:border-[var(--vz-accent)] cursor-pointer"
+                onClick={() => {
+                  setSubmitted(false);
+                  setLeadRef('');
+                }}
+                className="px-5 py-3 rounded-lg text-sm font-medium text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] cursor-pointer"
               >
                 Submit Another Scope
               </button>
@@ -192,6 +251,22 @@ export default function RequestQuotePage() {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-8">
+            {/* LIVE SCOPE BAR */}
+            <div className="px-5 py-3.5 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--vz-text-secondary)]">
+                <span className="text-[var(--vz-accent)] font-semibold">
+                  {selectedServices.length} {selectedServices.length === 1 ? 'Service' : 'Services'} Selected
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Studio: {scopeSummary.studioCount}/2</span>
+                <span aria-hidden="true">·</span>
+                <span>XR World: {scopeSummary.xrCount}/5</span>
+              </div>
+              <div className="text-[var(--vz-text-primary)]">
+                {budget} · {timeline}
+              </div>
+            </div>
+
             {/* STEP 1: SERVICE MULTI-SELECT */}
             <div className="p-7 sm:p-8 rounded-2xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] space-y-6">
               <div>

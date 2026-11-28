@@ -1,10 +1,11 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
-import { requireAuth } from '@/lib/api-guard';
+import { requireAuth, requireStaff } from '@/lib/api-guard';
+import { isAdminRole } from '@/lib/rbac';
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-    const guard = await requireAuth(_request);
+    const guard = await requireStaff(_request);
     if (guard.error) return guard.error;
     const db = getSupabaseAdmin();
     if (!db) {
@@ -23,7 +24,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
-    if (data.owner_id !== guard.userId && guard.role !== 'super_admin') {
+    if (data.owner_id !== guard.userId && !isAdminRole(guard.role)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
@@ -31,7 +32,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const guard = await requireAuth(request);
+  const guard = await requireStaff(request);
   if (guard.error) return guard.error;
   const db = getSupabaseAdmin();
   if (!db) {
@@ -64,7 +65,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
-    if (existing.owner_id !== guard.userId && guard.role !== 'super_admin') {
+    if (existing.owner_id !== guard.userId && !isAdminRole(guard.role)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

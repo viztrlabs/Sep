@@ -5,17 +5,16 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 import { useAppStore } from '@/lib/store';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
+import { verifyClientAccessCodeRemote } from '@/lib/frontend/backend-bridge';
 import {
-  Lock,
-  User,
-  Key,
+  KeyRound,
   ArrowRight,
-  ShieldCheck,
-  Building,
+  Building2,
   Mail,
-  HelpCircle,
-  Sparkles,
-  CheckCircle2
+  ShieldCheck,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import { ViztrLogoMark } from '@/components/ui/Logo';
 
@@ -23,238 +22,329 @@ function ClientAccessInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { setUser, showToast } = useAppStore();
+  const { state, previewEnabled, setPreviewRole, verifyClientAccessCode } = useFrontendData();
+
   const [activeTab, setActiveTab] = useState<'accessCode' | 'email'>('accessCode');
-
-  // Tab 1 state
-  const [accessCode, setAccessCode] = useState('FST-2025-VTR');
-  const [accessCodePassword, setAccessCodePassword] = useState('••••••••');
-
-  // Tab 2 state
-  const [email, setEmail] = useState('elena.rostova@fosterpartners.com');
-  const [emailPassword, setEmailPassword] = useState('••••••••');
-
+  const [accessCode, setAccessCode] = useState(searchParams.get('code') || 'OBS-2026');
+  const [email, setEmail] = useState('claire.beaumont@ateliernord.com');
+  const [password, setPassword] = useState('••••••••');
   const [loading, setLoading] = useState(false);
-  const [showForgotModal, setShowForgotModal] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [showRecoveryModal, setShowRecoveryModal] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState('');
 
-  const callbackUrl = searchParams.get('callbackUrl') || '/client-dashboard';
+  const callbackUrl = searchParams.get('callbackUrl');
 
-  const syncSessionToStore = async (emailStr: string, displayName: string) => {
-    try {
-      const res = await fetch('/api/auth/session');
-      if (!res.ok) return;
-      const data = await res.json();
-      const u = data?.user;
-      if (!u) return;
-      setUser({
-        id: u.id || u.email,
-        name: u.name || displayName,
-        email: u.email || emailStr,
-        role: (u.role as any) || 'CLIENT',
-        clientId: u.clientId,
-        accessCode: u.accessCode,
-        assignedDirector: u.assignedDirector,
-        clientFirm: u.clientFirm,
-      });
-    } catch {
-      // Fallback minimal user
-      setUser({
-        id: emailStr,
-        name: displayName,
-        email: emailStr,
-        role: 'CLIENT',
-      });
-    }
+  const openClientWorkspace = (
+    projectId: string | null,
+    clientName: string,
+    clientEmail: string,
+    clientFirm: string,
+    code?: string
+  ) => {
+    setPreviewRole('client');
+    setUser({
+      id: projectId ? `client-${projectId}` : `client-${clientEmail}`,
+      name: clientName,
+      email: clientEmail,
+      role: 'CLIENT',
+      clientFirm,
+      accessCode: code,
+    });
+    const isSafeCallback =
+      Boolean(callbackUrl) &&
+      callbackUrl!.startsWith('/') &&
+      !callbackUrl!.startsWith('//') &&
+      !callbackUrl!.startsWith('/client-access') &&
+      !callbackUrl!.startsWith('/login');
+
+    const destination = isSafeCallback
+      ? callbackUrl!
+      : projectId
+      ? `/app/client?project=${encodeURIComponent(projectId)}`
+      : '/app/client';
+    router.push(destination);
   };
 
   const handleAccessCodeLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    const result = await signIn('credentials', {
-      email: '',
-      accessCode: accessCode,
-      password: accessCodePassword,
-      redirect: false,
-    });
-    setLoading(false);
-    if (!result || result.error) {
-      showToast('Access code or password incorrect. Please try again.', 'error');
+    setErrorMessage('');
+    const cleaned = accessCode.trim();
+    if (!cleaned) {
+      setErrorMessage('Enter your project access code or commission reference.');
       return;
     }
-    await syncSessionToStore('', 'Client User');
-    showToast('Client project verified. Redirecting to workspace...', 'success');
-    router.push(callbackUrl);
+
+    setLoading(true);
+    const remote = await verifyClientAccessCodeRemote(cleaned);
+
+    if (remote.configured) {
+      if (!remote.project) {
+        setLoading(false);
+        setErrorMessage(
+          remote.error || 'Access code not recognized or expired. Verify your project key.'
+        );
+        showToast('Access code not recognized.', 'error');
+        return;
+      }
+
+      showToast(
+        `Access verified for ${remote.project.title}. Opening Client Workspace...`,
+        'success'
+      );
+      openClientWorkspace(
+        remote.project.id,
+        remote.project.clientOrganization,
+        '',
+        remote.project.clientOrganization,
+        remote.project.code
+      );
+      return;
+    }
+
+    const matchedProject =
+      verifyClientAccessCode(cleaned) ||
+      state.projects.find(
+        (p) =>
+          p.code.toUpperCase() === cleaned.toUpperCase() ||
+          p.slug.toUpperCase() === cleaned.toUpperCase()
+      ) ||
+      null;
+
+    if (!matchedProject) {
+      setLoading(false);
+      setErrorMessage(
+        'Access code not recognized. Verify your project key or select one of the preview commissions below.'
+      );
+      showToast('Access code not recognized.', 'error');
+      return;
+    }
+
+    showToast(`Access verified for ${matchedProject.title}. Opening Client Workspace...`, 'success');
+    openClientWorkspace(
+      matchedProject.id,
+      matchedProject.clientContactName,
+      matchedProject.clientContactEmail,
+      matchedProject.clientOrganization,
+      matchedProject.clientAccessCode
+    );
   };
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    const result = await signIn('credentials', {
-      email: email,
-      password: emailPassword,
-      redirect: false,
-    });
-    setLoading(false);
-    if (!result || result.error) {
-      showToast('Invalid email or password. Please try again.', 'error');
+    setErrorMessage('');
+    if (!email.trim() || !email.includes('@')) {
+      setErrorMessage('Enter a valid work email address.');
       return;
     }
-    await syncSessionToStore(email, email.split('@')[0] || 'Client');
-    showToast('Client session authenticated. Welcome back.', 'success');
-    router.push(callbackUrl);
-  };
 
-  const handleGoogleLogin = async () => {
-    try {
-      setLoading(true);
-      showToast('Redirecting to Google Enterprise OAuth...', 'info');
-      const res = await signIn('google', { callbackUrl, redirect: false });
-      if (res?.error) {
+    setLoading(true);
+
+    if (!previewEnabled) {
+      try {
+        const authRes = await signIn('credentials', {
+          email: email.trim(),
+          password,
+          redirect: false,
+        });
+        if (authRes?.error) {
+          setLoading(false);
+          setErrorMessage('Invalid email or password. Please verify your client credentials.');
+          return;
+        }
+        showToast('Signed in to Client Workspace.', 'success');
+        router.push('/app/client');
+        return;
+      } catch {
         setLoading(false);
-        showToast('Google OAuth is not configured or client ID is invalid. Please use credentials or configure GOOGLE_CLIENT_ID.', 'error');
-      } else if (res?.url) {
-        window.location.href = res.url;
+        setErrorMessage('Unable to sign in right now. Please try again.');
+        return;
       }
-    } catch {
-      setLoading(false);
-      showToast('Unable to connect to Google OAuth service.', 'error');
     }
+
+    const matchedByEmail =
+      state.projects.find(
+        (p) => p.clientContactEmail.toLowerCase() === email.trim().toLowerCase()
+      ) || state.projects[0];
+
+    showToast('Client workspace session ready.', 'success');
+    openClientWorkspace(
+      matchedByEmail?.id || null,
+      matchedByEmail?.clientContactName || email.split('@')[0],
+      email.trim(),
+      matchedByEmail?.clientOrganization || 'Client Organization',
+      matchedByEmail?.clientAccessCode
+    );
   };
 
-  const handleForgotAccessCode = (e: React.FormEvent) => {
-    e.preventDefault();
-    setShowForgotModal(false);
-    showToast(`Access recovery instructions dispatched to ${forgotEmail || 'your authorized email'}.`, 'info');
+  const handleQuickEnter = (projectId: string) => {
+    const proj = state.projects.find((p) => p.id === projectId);
+    if (!proj) return;
+    setAccessCode(proj.clientAccessCode);
+    showToast(`Entering Client Workspace for ${proj.title}...`, 'success');
+    openClientWorkspace(
+      proj.id,
+      proj.clientContactName,
+      proj.clientContactEmail,
+      proj.clientOrganization,
+      proj.clientAccessCode
+    );
   };
+
+  const handleRecoverySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setShowRecoveryModal(false);
+    showToast(
+      `Access recovery instructions queued for ${recoveryEmail || 'your authorized firm email'}.`,
+      'info'
+    );
+    setRecoveryEmail('');
+  };
+
+  const inputClass =
+    'w-full bg-[var(--vz-bg-canvas)] text-sm text-[var(--vz-text-primary)] pl-10 pr-4 py-3 rounded-lg border border-[var(--vz-border)] placeholder:text-[var(--vz-text-tertiary)] focus:outline-none focus:border-[var(--vz-accent)] transition-colors';
 
   return (
-    <main className="min-h-[85vh] flex items-center justify-center py-16 px-4 sm:px-6 bg-[#131314] text-[#e5e2e3]">
-      <div className="max-w-md w-full space-y-6">
-        <div className="text-center space-y-2">
-          <Link href="/" className="inline-flex items-center justify-center p-3 rounded-2xl bg-[#131314] border border-[#3b494b] mx-auto shadow-xl hover:border-[#e2c073]/50 transition-colors group">
-            <ViztrLogoMark className="w-10 h-10 group-hover:scale-105 transition-transform" />
+    <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pt-28 pb-24 px-4 sm:px-6">
+      <div className="max-w-xl mx-auto space-y-8">
+        {/* HEADER */}
+        <div className="text-center space-y-3">
+          <Link
+            href="/"
+            className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] mx-auto hover:border-[var(--vz-accent)] transition-colors"
+            aria-label="VizTR Home"
+          >
+            <ViztrLogoMark className="w-7 h-7" variant="cyan" />
           </Link>
-          <h1 className="text-2xl font-bold font-display text-white tracking-tight">
-            Client Access Portal
+          <div className="flex items-center justify-center gap-2 text-xs font-mono text-[var(--vz-text-tertiary)]">
+            <span className="text-[var(--vz-accent)] font-semibold">VizTR Client Portal</span>
+            <span aria-hidden="true">·</span>
+            <span>Experience &amp; Deliverable Access</span>
+          </div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--vz-text-primary)]">
+            Access Your Project Workspace
           </h1>
-          <p className="text-xs text-[#A1A1AA] leading-relaxed">
-            Review live photorealistic render milestones, interact with WebXR models, and download approved master assets.
+          <p className="text-sm text-[var(--vz-text-secondary)] max-w-md mx-auto leading-relaxed">
+            Review 8K render deliverables, inspect whitecard revisions, and launch published WebXR,
+            Virtual Tour, and VizSplat experiences.
           </p>
         </div>
 
-        {/* CARD CONTAINER */}
-        <div className="p-6 rounded-2xl bg-[#131314] border border-[#3b494b] shadow-2xl space-y-5">
-          {/* TABS */}
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#131314] border border-[#3b494b]">
+        {/* ACCESS CARD */}
+        <div className="p-7 sm:p-8 rounded-2xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] space-y-6">
+          {/* MODE SWITCHER */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)]">
             <button
-              onClick={() => setActiveTab('accessCode')}
-              className={`py-2 text-xs font-mono font-bold rounded-lg transition-all cursor-pointer ${
+              type="button"
+              onClick={() => {
+                setActiveTab('accessCode');
+                setErrorMessage('');
+              }}
+              className={`py-2.5 px-3 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                 activeTab === 'accessCode'
-                  ? 'bg-[#dbfcff] text-black shadow-md'
-                  : 'text-[#A1A1AA] hover:text-white'
+                  ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)]'
+                  : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
               }`}
             >
-              Access Code Login
+              Project Access Code
             </button>
             <button
-              onClick={() => setActiveTab('email')}
-              className={`py-2 text-xs font-mono font-bold rounded-lg transition-all cursor-pointer ${
+              type="button"
+              onClick={() => {
+                setActiveTab('email');
+                setErrorMessage('');
+              }}
+              className={`py-2.5 px-3 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                 activeTab === 'email'
-                  ? 'bg-[#dbfcff] text-black shadow-md'
-                  : 'text-[#A1A1AA] hover:text-white'
+                  ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)]'
+                  : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
               }`}
             >
-              Email Login
+              Client Email Sign-In
             </button>
           </div>
 
-          {/* TAB 1: ACCESS CODE LOGIN */}
-          {activeTab === 'accessCode' && (
+          {errorMessage && (
+            <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400">
+              {errorMessage}
+            </div>
+          )}
+
+          {activeTab === 'accessCode' ? (
             <form onSubmit={handleAccessCodeLogin} className="space-y-4">
               <div>
-                <label className="block text-[11px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-                  Access Code *
+                <label
+                  htmlFor="client-access-code"
+                  className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5"
+                >
+                  Project Access Code *
                 </label>
                 <div className="relative">
-                  <Building className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Building2 className="w-4 h-4 text-[var(--vz-text-tertiary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
+                    id="client-access-code"
                     type="text"
                     required
                     value={accessCode}
                     onChange={(e) => setAccessCode(e.target.value)}
-                    placeholder="e.g. FST-2025-VTR"
-                    className="w-full bg-[#131314] text-xs text-[#e5e2e3] pl-9 pr-3 py-2.5 rounded-lg border border-[#3b494b] focus:outline-none focus:border-[#dbfcff] font-mono transition-colors"
+                    placeholder="e.g. OBS-2026"
+                    className={`${inputClass} font-mono uppercase`}
                   />
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-                  Project Password / Access Key *
-                </label>
-                <div className="relative">
-                  <Key className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    required
-                    value={accessCodePassword}
-                    onChange={(e) => setAccessCodePassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full bg-[#131314] text-xs text-[#e5e2e3] pl-9 pr-3 py-2.5 rounded-lg border border-[#3b494b] focus:outline-none focus:border-[#dbfcff] font-mono transition-colors"
-                  />
-                </div>
+                <p className="text-xs text-[var(--vz-text-tertiary)] mt-1.5">
+                  Enter the project access code shared by your VizTR Project Director.
+                </p>
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-lg disabled:opacity-50"
+                className="w-full py-3.5 px-5 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] font-display font-bold text-sm transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                {loading ? (
-                  <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <span>Track Project</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
+                <span>Open Client Workspace</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </form>
-          )}
-
-          {/* TAB 2: EMAIL LOGIN */}
-          {activeTab === 'email' && (
+          ) : (
             <form onSubmit={handleEmailLogin} className="space-y-4">
               <div>
-                <label className="block text-[11px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-                  Corporate / Client Email *
+                <label
+                  htmlFor="client-email"
+                  className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5"
+                >
+                  Work Email *
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 text-[var(--vz-text-tertiary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
+                    id="client-email"
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="architect@firm.com"
-                    className="w-full bg-[#131314] text-xs text-[#e5e2e3] pl-9 pr-3 py-2.5 rounded-lg border border-[#3b494b] focus:outline-none focus:border-[#dbfcff] font-mono transition-colors"
+                    className={inputClass}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
+                <label
+                  htmlFor="client-password"
+                  className="block text-xs font-semibold text-[var(--vz-text-secondary)] mb-1.5"
+                >
                   Password *
                 </label>
                 <div className="relative">
-                  <Key className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <KeyRound className="w-4 h-4 text-[var(--vz-text-tertiary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
+                    id="client-password"
                     type="password"
                     required
-                    value={emailPassword}
-                    onChange={(e) => setEmailPassword(e.target.value)}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full bg-[#131314] text-xs text-[#e5e2e3] pl-9 pr-3 py-2.5 rounded-lg border border-[#3b494b] focus:outline-none focus:border-[#dbfcff] font-mono transition-colors"
+                    className={inputClass}
                   />
                 </div>
               </div>
@@ -262,99 +352,127 @@ function ClientAccessInner() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-lg disabled:opacity-50"
+                className="w-full py-3.5 px-5 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] font-display font-bold text-sm transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                {loading ? (
-                  <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <span>Login to Client Dashboard</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
+                <span>Sign In to Client Workspace</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </form>
           )}
 
-          {/* SOCIAL LOGIN & FORGOT PASSWORD */}
-          <div className="space-y-3 pt-2">
-            <div className="relative flex py-1 items-center">
-              <div className="flex-grow border-t border-[#3b494b]"></div>
-              <span className="flex-shrink mx-3 text-[10px] font-mono uppercase text-[#71717A]">
-                or connect with
-              </span>
-              <div className="flex-grow border-t border-[#3b494b]"></div>
+          {/* QUICK PREVIEW ACCESS CODES (NON-PRODUCTION) */}
+          {previewEnabled && (
+            <div className="pt-5 border-t border-[var(--vz-border)] space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-mono text-[var(--vz-text-tertiary)]">
+                  Preview Commissions · Click to Open
+                </span>
+                <span className="text-[var(--vz-accent)] font-mono">Mock Workspace</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {state.projects.map((proj) => (
+                  <button
+                    key={proj.id}
+                    type="button"
+                    onClick={() => handleQuickEnter(proj.id)}
+                    className="p-3 rounded-lg bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-left transition-colors cursor-pointer group"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold text-[var(--vz-accent)]">
+                        {proj.clientAccessCode}
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--vz-text-tertiary)] tabular-nums">
+                        {proj.progressPercent}%
+                      </span>
+                    </div>
+                    <div className="text-xs font-semibold text-[var(--vz-text-primary)] truncate mt-1 group-hover:text-[var(--vz-accent)] transition-colors">
+                      {proj.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--vz-text-tertiary)] truncate">
+                      {proj.clientOrganization}
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
+          )}
 
+          {/* FOOTER UTILITY ROW */}
+          <div className="pt-4 border-t border-[var(--vz-border)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--vz-text-secondary)]">
             <button
-              onClick={handleGoogleLogin}
-              disabled={loading}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#131314] hover:bg-[#3b494b] border border-[#3b494b] text-white font-mono text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              type="button"
+              onClick={() => setShowRecoveryModal(true)}
+              className="hover:text-[var(--vz-accent)] transition-colors cursor-pointer"
             >
-              <svg className="w-4 h-4" viewBox="0 0 24 24">
-                <path
-                  fill="#EA4335"
-                  d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.3 9 5 12 5z"
-                />
-                <path
-                  fill="#4285F4"
-                  d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.9 7.3C.7 9.7 0 12.3 0 15.2s.7 5.5 1.9 7.9l3.7-2.9z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 23.5c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2.3-6.4-5.2L1.9 16.5C3.7 20.2 7.5 23.5 12 23.5z"
-                />
-              </svg>
-              <span>Continue with Google Workspace</span>
+              Forgot access code?
             </button>
-
-            <div className="flex items-center justify-between text-[11px] font-mono text-[#71717A] pt-2 border-t border-[#3b494b]">
-              <button
-                onClick={() => setShowForgotModal(true)}
-                className="hover:text-[#dbfcff] transition-colors cursor-pointer"
-              >
-                Forgot access code?
-              </button>
-              <Link href="/client-view/FST-2025-VTR" className="text-[#dbfcff] hover:underline">
-                Public Shared View Demo →
+            <div className="flex items-center gap-4">
+              <Link href="/track-project" className="hover:text-[var(--vz-accent)] transition-colors">
+                Track Milestone →
+              </Link>
+              <Link href="/login" className="text-[var(--vz-accent)] font-semibold hover:underline">
+                Team Sign In
               </Link>
             </div>
           </div>
         </div>
 
-        {/* FORGOT ACCESS MODAL */}
-        {showForgotModal && (
-          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="p-6 rounded-2xl bg-[#131314] border border-[#3b494b] max-w-sm w-full space-y-4">
-              <h3 className="text-sm font-bold font-display text-white">Reset Access Token</h3>
-              <p className="text-xs text-[#A1A1AA]">
-                Enter your firm email to request an automated security token or admin dispatch.
-              </p>
-              <input
-                type="email"
-                placeholder="architect@firm.com"
-                value={forgotEmail}
-                onChange={(e) => setForgotEmail(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#3b494b] text-xs font-mono text-white focus:outline-none focus:border-[#dbfcff]"
-              />
-              <div className="flex items-center justify-end gap-2">
+        {/* SECURITY NOTE */}
+        <div className="flex items-start gap-3 px-4 text-xs text-[var(--vz-text-tertiary)]">
+          <ShieldCheck className="w-4 h-4 text-[var(--vz-accent)] shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            Client portals are project-scoped under NDA. Only published deliverables and approved XR
+            snapshots assigned to your commission are visible in your workspace.
+          </p>
+        </div>
+
+        {/* RECOVERY MODAL */}
+        {showRecoveryModal && (
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="p-6 rounded-2xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] max-w-sm w-full space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-[var(--vz-text-primary)]">
+                  Recover Project Access Code
+                </h2>
                 <button
-                  onClick={() => setShowForgotModal(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-mono text-[#A1A1AA] hover:text-white"
+                  type="button"
+                  onClick={() => setShowRecoveryModal(false)}
+                  aria-label="Close modal"
+                  className="text-[var(--vz-text-tertiary)] hover:text-[var(--vz-text-primary)] cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleForgotAccessCode}
-                  className="px-3 py-1.5 rounded-lg bg-[#dbfcff] text-black font-mono text-xs font-bold"
-                >
-                  Send Recovery Link
+                  <X className="w-4 h-4" />
                 </button>
               </div>
+              <p className="text-xs text-[var(--vz-text-secondary)] leading-relaxed">
+                Enter your registered work email and your Project Director will resend your scoped
+                access code.
+              </p>
+              <form onSubmit={handleRecoverySubmit} className="space-y-4">
+                <input
+                  type="email"
+                  required
+                  placeholder="architect@firm.com"
+                  value={recoveryEmail}
+                  onChange={(e) => setRecoveryEmail(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-sm text-[var(--vz-text-primary)] focus:outline-none focus:border-[var(--vz-accent)]"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowRecoveryModal(false)}
+                    className="px-4 py-2 rounded-lg text-xs font-medium text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] text-xs font-bold cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Send Recovery Request</span>
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
@@ -365,7 +483,11 @@ function ClientAccessInner() {
 
 export default function ClientAccessPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#131314]" />}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]" />
+      }
+    >
       <ClientAccessInner />
     </Suspense>
   );

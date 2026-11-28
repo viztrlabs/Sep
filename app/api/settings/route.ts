@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/api-guard';
+import { requireAdmin, requireSuperAdmin } from '@/lib/api-guard';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { clearSettingsCache } from '@/lib/server-credentials';
 import { z } from 'zod';
@@ -16,7 +16,7 @@ const SettingSchema = z.object({
  * List all credential keys (without values) for admin UI.
  */
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireAdmin(req);
   if (guard.error) return guard.error;
 
   const supabaseAdmin = getSupabaseAdmin();
@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
  * Create or update a credential value. Admin only.
  */
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireSuperAdmin(req);
   if (guard.error) return guard.error;
 
   const supabaseAdmin = getSupabaseAdmin();
@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
  * Delete a credential. Admin only.
  */
 export async function DELETE(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireSuperAdmin(req);
   if (guard.error) return guard.error;
 
   const supabaseAdmin = getSupabaseAdmin();

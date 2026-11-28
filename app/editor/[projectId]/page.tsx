@@ -1,20 +1,19 @@
-import { getProject, getScenes } from '@/lib/supabase-admin';
+import { loadEditorProjectAndScene } from '@/lib/frontend/editor-loader';
 import { getEditorSchema } from '@/lib/editor/schema-stub';
 import EditorClient from './EditorClient';
 
 export default async function EditorPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
-  const [project, scenes] = await Promise.all([
-    getProject(projectId),
-    getScenes(projectId),
-  ]);
+  const { project, scenes } = await loadEditorProjectAndScene(projectId);
 
   if (!project) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#1a1a2e', color: '#fff', fontFamily: 'monospace' }}>
-        <div style={{ textAlign: 'center' }}>
-          <h1 style={{ fontSize: '2rem', marginBottom: '1rem' }}>Project Not Found</h1>
-          <p style={{ color: '#888' }}>Project {projectId} does not exist in Supabase.</p>
+      <div className="flex justify-center items-center h-screen bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] font-mono">
+        <div className="text-center space-y-2">
+          <h1 className="text-2xl font-display font-semibold">Project Not Found</h1>
+          <p className="text-sm text-[var(--vz-text-secondary)]">
+            Project {projectId} could not be resolved in the workspace catalog.
+          </p>
         </div>
       </div>
     );

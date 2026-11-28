@@ -1,265 +1,250 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { motion, AnimatePresence } from 'motion/react';
 import PanoramaViewer from '@/components/viewers/PanoramaViewer';
-import { Sparkles, Box, ArrowRight, ChevronRight, Download, ExternalLink, Loader2, CheckCircle, Globe, Cpu, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Compass, X } from 'lucide-react';
 
-const SAMPLE_IMAGE = 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=2400&q=85';
+interface TourRoom {
+  id: string;
+  title: string;
+  location: string;
+  hotspots: number;
+  image: string;
+  caption: string;
+}
+
+const TOUR_ROOMS: TourRoom[] = [
+  {
+    id: 'room-grand-salon',
+    title: 'Grand Salon & Courtyard',
+    location: 'The Obsidian Pavilion · Kyoto',
+    hotspots: 12,
+    image: '/images/viztr/xr-virtual-tour.jpg',
+    caption: 'Double-height limestone living gallery with daylight & dusk transitions.',
+  },
+  {
+    id: 'room-terrace',
+    title: 'Cantilevered Exterior Terrace',
+    location: 'Solarium Residence · Tribeca',
+    hotspots: 8,
+    image: '/images/viztr/hero-pavilion.jpg',
+    caption: 'Reflecting pool deck with skyline horizon alignment and material tags.',
+  },
+  {
+    id: 'room-master-suite',
+    title: 'Master Suite & Timber Lounge',
+    location: 'Nordic Monolith · Oslo',
+    hotspots: 6,
+    image: '/images/viztr/studio-interior.jpg',
+    caption: 'Warm oak joinery and 2700K recessed lighting with interactive finish specs.',
+  },
+];
+
+const WORKFLOW_STEPS = [
+  {
+    step: '01',
+    title: 'Select an Architectural Node',
+    detail: 'Launch any 16K spherical panorama directly in the browser with adaptive tiled loading.',
+  },
+  {
+    step: '02',
+    title: 'Inspect Surfaces & Sightlines',
+    detail: 'Pan, zoom, and step between connected rooms using spatial navigation hotspots.',
+  },
+  {
+    step: '03',
+    title: 'Share via URL or QR Code',
+    detail: 'Distribute branded tours across sales galleries, listing portals, and VR headsets.',
+  },
+];
 
 export default function MarzipanoShowcasePage() {
-  const [selectedRoom, setSelectedRoom] = useState<string | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeRoom, setActiveRoom] = useState<TourRoom | null>(null);
 
-  // Helper function to get the active panorama URL
-  const getActivePanoramaUrl = (selectedRoom: string | null): string => {
-    if (!selectedRoom) return SAMPLE_IMAGE;
-    
-    const roomData = [
-      { room: 'room-grand-salon', url: 'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=2400&q=85' },
-      { room: 'room-terrace', url: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=2400&q=85' },
-      { room: 'room-master-suite', url: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=2400&q=85' },
-      { room: 'room-kitchen', url: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=2400&q=85' },
-      { room: 'room-cinema', url: 'https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=2400&q=85' }
-    ];
-    
-    return roomData.find(r => r.room === selectedRoom)?.url || SAMPLE_IMAGE;
-  };
-
-  const handleRoomSelect = (roomId: string) => {
-    setSelectedRoom(roomId);
-    setIsModalOpen(true);
-  };
-
-  const closeModal = () => {
-    setIsModalOpen(false);
-    setSelectedRoom(null);
-  };
+  useEffect(() => {
+    if (!activeRoom) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveRoom(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeRoom]);
 
   return (
-    <main className="flex-1 w-full pb-20">
-      {/* 1. HERO PRESENTATION AREA (Full Landing Page Presentation Aspect Ratio) */}
-      <section
-        id="hero-section"
-        className="relative w-full h-screen min-h-[680px] flex flex-col justify-between items-center overflow-hidden text-white select-none transition-colors duration-300 bg-[#131314]"
-      >
-        <div className="absolute inset-0 bg-gradient-to-br from-purple-950/30 via-[#131314] to-[#131314] pointer-events-none z-0" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))_from-purple-500/10_via-transparent_to-transparent] pointer-events-none z-0" />
-
-        {/* TOP AREA: Clears floating header & hosts Eyebrow Badge (No directory breadcrumbs) */}
-        <div className="relative z-20 w-full pt-16 sm:pt-20 shrink-0 flex justify-center px-2 sm:px-4">
-          <div className="hero-eyebrow inline-flex items-center gap-1.5 sm:gap-2.5 px-3 py-1 sm:px-4 sm:py-1.5 rounded-full bg-[#131314] shadow-2xl transition-all border border-[#3b494b] text-[10px] sm:text-xs max-w-[95vw] sm:max-w-none">
-            <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#54de99] animate-pulse shrink-0" />
-            <span className="font-bold text-[#54de99] tracking-wider uppercase shrink-0">Marzipano Virtual Tours</span>
-          </div>
-        </div>
-
-        {/* BOTTOM HERO CONTENT: Fluid typography, original content & CTAs */}
-        <div className="relative z-20 w-full container-ultrawide text-center flex flex-col items-center justify-end mt-auto px-4 sm:px-6 pb-6 sm:pb-8">
-          <h1 className="hero-headline text-fluid-hero font-extrabold tracking-tight mb-2 sm:mb-3 font-sans">
-            Immersive  360o Tours with <span className="text-purple-400">Marzipano</span>
-          </h1>
-
-          <p className="hero-desc text-fluid-desc max-w-2xl 2xl:max-w-3xl text-center prose-readable font-normal leading-relaxed mb-6 text-[#e5e2e3]">
-            Explore real-world spaces with interactive 360o panoramas. Navigate through rooms, discover hotspots, and experience architecture in complete immersion.
-          </p>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-md sm:max-w-none mb-6">
-            <button
-              onClick={() => handleRoomSelect('room-grand-salon')}
-              id="hero-primary-cta"
-              className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-[#00F0FF] hover:bg-[#33f3ff] text-black font-extrabold text-xs sm:text-sm uppercase tracking-wider transition-all duration-300 flex items-center justify-center gap-2.5 cursor-pointer hover:scale-105 active:scale-95"
-            >
-              <Sparkles className="w-4 h-4" /> <span>Start Tour</span>
-            </button>
+    <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pt-28 pb-20">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
+        {/* HEADER */}
+        <header className="space-y-4 border-b border-[var(--vz-border)] pb-8">
+          <div className="flex flex-wrap items-center gap-x-2.5 text-xs font-mono text-[var(--vz-text-tertiary)]">
             <Link
-              href="#how-it-works"
-              id="hero-secondary-cta"
-              className="hero-secondary-btn w-full sm:w-auto px-8 py-3.5 rounded-full font-bold text-xs sm:text-sm uppercase tracking-wider bg-[#131314] hover:bg-[#3b494b] transition-all duration-300 flex items-center justify-center gap-2.5 cursor-pointer shadow-xl hover:scale-105 active:scale-95 border border-[#3b494b]"
+              href="/xr-world"
+              className="inline-flex items-center gap-1.5 text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
             >
-              <ExternalLink className="w-4 h-4 text-[#54de99]" /> <span>How It Works</span>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>VizTR XR World</span>
             </Link>
+            <span aria-hidden="true">/</span>
+            <Link
+              href="/xr-world/virtual-tour"
+              className="hover:text-[var(--vz-text-primary)] transition-colors whitespace-nowrap shrink-0"
+            >
+              Virtual Tour
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span>360° Showcase</span>
           </div>
 
-          {/* Bottom Bar: Scroll Indicator */}
-          <div className="relative w-full flex items-center justify-center pt-2">
-            <div className="sm:block">
-              <a
-                href="#how-it-works"
-                onClick={(e) => {
-                  e.preventDefault();
-                  const target = document.getElementById('how-it-works');
-                  if (target) target.scrollIntoView({ behavior: 'smooth' });
-                  else window.scrollTo({ top: window.innerHeight, behavior: 'smooth' });
-                }}
-                className="hero-scroll-btn group inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#131314] text-[#e5e2e3] text-[10px] font-mono uppercase tracking-widest transition-all cursor-pointer shadow-sm hover:bg-[#131314] border border-[#3b494b]"
-                aria-label="Scroll down to explore"
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="max-w-2xl space-y-3">
+              <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-balance">
+                Interactive 360° Architectural Virtual Tour Showcase
+              </h1>
+              <p className="text-sm sm:text-base text-[var(--vz-text-secondary)] leading-relaxed">
+                Step inside multi-resolution Marzipano spherical panoramas. Click any room below to inspect architectural proportions, lighting mood, and material finish detail in interactive 360°.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveRoom(TOUR_ROOMS[0])}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:opacity-90 text-[var(--vz-accent-contrast)] font-display font-bold text-xs transition-opacity cursor-pointer whitespace-nowrap"
               >
-                <span>Scroll to explore</span>
-                <ChevronRight className="w-3.5 h-3.5 text-[#00F0FF] animate-bounce" />
-              </a>
+                <Compass className="w-4 h-4" />
+                <span>Launch 360° Tour</span>
+              </button>
+              <Link
+                href="/xr-world/virtual-tour/editor"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
+              >
+                <span>Open Tour Studio</span>
+                <ArrowRight className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+              </Link>
             </div>
           </div>
-        </div>
-      </section>
+        </header>
 
-      {/* TOUR GALLERY */}
-      <section className="max-w-7xl mx-auto px-6 -mt-12 relative z-20">
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {/* Grand Salon */}
-          <div className="group relative rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden hover:border-purple-500/50 transition-all cursor-pointer" onClick={() => handleRoomSelect('room-grand-salon')}>            <div className="aspect-[4/3] relative overflow-hidden">
-              <img
-                src="https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=800&q=80"
-                alt="Grand Salon"
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#201f20] via-transparent to-transparent" />
-            </div>
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xl font-bold text-white font-display">Grand Salon</h3>
-                <Sparkles className="w-5 h-5 text-purple-400" />
+        {/* TOUR ROOM CARDS */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {TOUR_ROOMS.map((room, idx) => (
+            <button
+              key={room.id}
+              type="button"
+              onClick={() => setActiveRoom(room)}
+              className="group text-left rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] overflow-hidden hover:border-[var(--vz-accent)] transition-colors cursor-pointer flex flex-col"
+            >
+              <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0A0D10]">
+                <Image
+                  src={room.image}
+                  alt={room.title}
+                  fill
+                  sizes="(max-width: 768px) 100vw, 33vw"
+                  referrerPolicy="no-referrer"
+                  className="object-cover group-hover:scale-105 transition-transform duration-500"
+                />
+                <div
+                  className="absolute inset-0 bg-gradient-to-t from-[#0A0D10]/70 via-transparent to-transparent"
+                  aria-hidden="true"
+                />
               </div>
-              <p className="text-sm text-[#A1A1AA] mb-4">The Solarium Sky Penthouse • Tribeca, Manhattan</p>
-              <div className="flex items-center justify-between">
-                <span className="px-3 py-1 rounded-full bg-purple-950/50 text-purple-400 text-xs font-mono">12 Hotspots</span>
-                <ChevronRight className="w-4 h-4 text-[#71717A] group-hover:text-purple-400 transition-colors" />
-              </div>
-            </div>
-          </div>
 
-          {/* Terrace */}
-          <div className="group relative rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden hover:border-purple-500/50 transition-all cursor-pointer" onClick={() => handleRoomSelect('room-terrace')}>            <div className="aspect-[4/3] relative overflow-hidden">
-              <img
-                src="https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80"
-                alt="Terrace"
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#201f20] via-transparent to-transparent" />
-            </div>
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xl font-bold text-white font-display">Private Terrace</h3>
-                <Box className="w-5 h-5 text-purple-400" />
-              </div>
-              <p className="text-sm text-[#A1A1AA] mb-4">Outdoor Sky Garden • Cantilever Pool</p>
-              <div className="flex items-center justify-between">
-                <span className="px-3 py-1 rounded-full bg-purple-950/50 text-purple-400 text-xs font-mono">8 Hotspots</span>
-                <ChevronRight className="w-4 h-4 text-[#71717A] group-hover:text-purple-400 transition-colors" />
-              </div>
-            </div>
-          </div>
+              <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-mono text-[var(--vz-text-tertiary)] tabular-nums">
+                    Node 0{idx + 1} · {room.hotspots} Hotspots
+                  </p>
+                  <h2 className="font-display text-xl font-bold text-[var(--vz-text-primary)] group-hover:text-[var(--vz-accent)] transition-colors">
+                    {room.title}
+                  </h2>
+                  <p className="text-xs font-mono text-[var(--vz-text-secondary)]">
+                    {room.location}
+                  </p>
+                  <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed pt-1">
+                    {room.caption}
+                  </p>
+                </div>
 
-          {/* Master Suite */}
-          <div className="group relative rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden hover:border-purple-500/50 transition-all cursor-pointer" onClick={() => handleRoomSelect('room-master-suite')}>            <div className="aspect-[4/3] relative overflow-hidden">
-              <img
-                src="https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80"
-                alt="Master Suite"
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#201f20] via-transparent to-transparent" />
-            </div>
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xl font-bold text-white font-display">Master Suite & Spa</h3>
-                <Globe className="w-5 h-5 text-purple-400" />
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--vz-accent)]">
+                  <span>Enter 360° View</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </div>
               </div>
-              <p className="text-sm text-[#A1A1AA] mb-4">Nordic Monolith • Volcanic Stone Spa</p>
-              <div className="flex items-center justify-between">
-                <span className="px-3 py-1 rounded-full bg-purple-950/50 text-purple-400 text-xs font-mono">6 Hotspots</span>
-                <ChevronRight className="w-4 h-4 text-[#71717A] group-hover:text-purple-400 transition-colors" />
+            </button>
+          ))}
+        </section>
+
+        {/* HOW IT WORKS */}
+        <section className="pt-12 border-t border-[var(--vz-border)]">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            {WORKFLOW_STEPS.map((item) => (
+              <div key={item.step} className="space-y-2">
+                <p className="text-xs font-mono text-[var(--vz-accent)] tabular-nums">
+                  {item.step}
+                </p>
+                <h3 className="font-display text-lg font-bold text-[var(--vz-text-primary)]">
+                  {item.title}
+                </h3>
+                <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">
+                  {item.detail}
+                </p>
               </div>
-            </div>
+            ))}
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
-      {/* HOW IT WORKS */}
-      <section id="how-it-works" className="max-w-4xl mx-auto px-6 mt-20">
-        <h2 className="text-3xl font-bold text-center text-white font-display mb-12">How Marzipano Tours Work</h2>
-        <div className="grid md:grid-cols-3 gap-8">
-          <div className="text-center space-y-4">
-            <div className="w-16 h-16 rounded-full bg-purple-950/50 border border-purple-800 flex items-center justify-center mx-auto">
-              <span className="text-2xl font-bold text-purple-400">1</span>
-            </div>
-            <h3 className="text-xl font-bold text-white">Select a Tour</h3>
-            <p className="text-[#A1A1AA]">Choose from our collection of professionally created 360° tours.</p>
-          </div>
-          <div className="text-center space-y-4">
-            <div className="w-16 h-16 rounded-full bg-purple-950/50 border border-purple-800 flex items-center justify-center mx-auto">
-              <span className="text-2xl font-bold text-purple-400">2</span>
-            </div>
-            <h3 className="text-xl font-bold text-white">Navigate Interactively</h3>
-            <p className="text-[#A1A1AA]">Click hotspots, explore rooms, and discover hidden details in each panorama.</p>
-          </div>
-          <div className="text-center space-y-4">
-            <div className="w-16 h-16 rounded-full bg-purple-950/50 border border-purple-800 flex items-center justify-center mx-auto">
-              <span className="text-2xl font-bold text-purple-400">3</span>
-            </div>
-            <h3 className="text-xl font-bold text-white">Experience VR</h3>
-            <p className="text-[#A1A1AA]">Launch in VR mode for full immersion with headset support.</p>
-          </div>
-        </div>
-      </section>
-
-      {/* MODAL VIEWER */}
+      {/* 360° MODAL VIEWER */}
       <AnimatePresence>
-        {isModalOpen && (
+        {activeRoom && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm"
-            onClick={closeModal}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 bg-[#0A0D10]/90 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
+            onClick={() => setActiveRoom(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeRoom.title}
           >
-            <div className="relative w-full h-full flex items-center justify-center p-4">
-              <button
-                onClick={closeModal}
-                className="absolute top-4 right-4 z-20 w-10 h-10 rounded-full bg-[#201f20] border border-[#353436] text-white hover:text-purple-400 transition-colors flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-
-              <div className="w-full max-w-6xl h-[80vh] rounded-xl overflow-hidden bg-[#131314] border border-[#353436]">
-                <PanoramaViewer
-                  activePanoramaUrl={getActivePanoramaUrl(selectedRoom)}
-                  activePanoramaTitle={selectedRoom ?? undefined}
-                />
+            <div
+              className="relative w-full max-w-6xl rounded-xl overflow-hidden border border-white/15 bg-[#101316]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-4 text-[#F3F0E9]">
+                <div className="min-w-0">
+                  <p className="text-xs font-mono text-[#63D7E8] truncate">
+                    {activeRoom.location} · 360° Interactive Panorama
+                  </p>
+                  <h3 className="font-display text-base sm:text-lg font-bold truncate">
+                    {activeRoom.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveRoom(null)}
+                  aria-label="Close 360° viewer"
+                  className="w-10 h-10 rounded-lg border border-white/15 bg-[#1B2025] hover:border-[#63D7E8] text-[#F3F0E9] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <div className="absolute bottom-4 left-4 text-white">
-                <h3 className="text-2xl font-bold font-display">
-                  {[
-                    { room: 'room-grand-salon', name: 'The Solarium Sky Penthouse - Grand Salon' },
-                    { room: 'room-terrace', name: 'Private Panoramic Terrace & Pool' },
-                    { room: 'room-master-suite', name: 'Nordic Monolith Master Suite & Spa' },
-                    { room: 'room-kitchen', name: 'Minimalist Kitchen & Wine Gallery' },
-                    { room: 'room-cinema', name: 'Private Screening Lounge & Cinema' }
-                  ].find(r => r.room === selectedRoom)?.name || selectedRoom}
-                </h3>
-                <p className="text-sm text-[#A1A1AA]">Interactive 360° experience with clickable hotspots</p>
+              <div className="w-full h-[72vh] bg-[#0A0D10]">
+                <PanoramaViewer
+                  activePanoramaUrl={activeRoom.image}
+                  activePanoramaTitle={activeRoom.title}
+                />
               </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* CALL TO ACTION */}
-      <section className="mt-20 bg-gradient-to-r from-purple-950/20 to-transparent py-16 px-6">
-        <div className="max-w-4xl mx-auto text-center space-y-6">
-          <h2 className="text-3xl font-bold text-white font-display">Ready to Explore?</h2>
-          <p className="text-lg text-[#A1A1AA] max-w-2xl mx-auto">
-            Start your virtual tour experience now. Select a space and discover the details that matter.
-          </p>
-          <button
-            onClick={() => handleRoomSelect('room-grand-salon')}
-            className="px-8 py-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-mono font-bold text-sm flex items-center gap-2 transition-all mx-auto cursor-pointer"
-          >
-            <Box className="w-5 h-5" /> Launch Virtual Tour
-          </button>
-        </div>
-      </section>
     </main>
   );
 }

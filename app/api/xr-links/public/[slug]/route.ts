@@ -1,39 +1,80 @@
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
-import { getXRLinksFromDB, getXRLinkBySlug, XRLinkRecord } from '@/lib/xr-links-store';
+import { enforceRateLimitAsync } from '@/lib/api-guard';
+import { getXRLinkBySlug, type XRLinkRecord } from '@/lib/xr-links-store';
+import {
+  getXRLinkCookieName,
+  verifyXRLinkSessionToken,
+} from '@/lib/client-auth';
 
-type PublicLink = Omit<
-  XRLinkRecord,
-  'accessPassword' | 'viewsCount' | 'uniqueVisitors' | 'avgEngagementSecs'
->;
+type PublicXRLink = Omit<XRLinkRecord, 'accessPasswordHash'>;
 
-function toPublic(link: XRLinkRecord): PublicLink {
-  const { accessPassword, viewsCount, uniqueVisitors, avgEngagementSecs, ...rest } = link;
+function toPublicUnlocked(link: XRLinkRecord): PublicXRLink {
+  const { accessPasswordHash: _hash, ...rest } = link;
   return rest;
+}
+
+function toPublicLocked(link: XRLinkRecord) {
+  return {
+    id: link.id,
+    name: link.name,
+    slug: link.slug,
+    thumbnailUrl: link.thumbnailUrl,
+    engineType: link.engineType,
+    passwordProtected: true,
+    expiresAt: link.expiresAt,
+    status: link.status,
+  };
 }
 
 export async function GET(
   req: NextRequest,
   ctx: { params: Promise<{ slug: string }> }
 ): Promise<NextResponse> {
-  const { slug } = await ctx.params;
-  const links = await getXRLinksFromDB();
-  const link = getXRLinkBySlug(slug, links);
+  const rateLimited = await enforceRateLimitAsync(
+    req,
+    'xr-links:public:get',
+    60,
+    60_000
+  );
+  if (rateLimited) return rateLimited;
 
-  if (!link || link.status === 'draft' || link.status === 'processing') {
+  const { slug } = await ctx.params;
+  if (!slug || typeof slug !== 'string') {
+    return NextResponse.json({ success: false, error: 'Invalid slug' }, { status: 400 });
+  }
+
+  const link = await getXRLinkBySlug(slug);
+
+  if (!link || link.status === 'draft' || link.status === 'archived') {
     return NextResponse.json(
-      { success: false, error: !link ? 'Link not found' : 'Link not ready' },
+      { success: false, error: !link ? 'Link not found' : 'Link not available' },
       { status: 404 }
     );
   }
 
-  if (link.status === 'expired') {
-    return NextResponse.json({ success: true, xrLink: toPublic(link), expired: true });
+  if (link.expiresAt && new Date(link.expiresAt).getTime() <= Date.now()) {
+    return NextResponse.json(
+      { success: false, error: 'This shared link has expired', expired: true },
+      { status: 410 }
+    );
   }
 
-  if (link.status === 'revoked') {
-    return NextResponse.json({ success: true, xrLink: toPublic(link), revoked: true });
+  if (link.passwordProtected) {
+    const cookieToken = req.cookies.get(getXRLinkCookieName(link.slug))?.value;
+    const verified = verifyXRLinkSessionToken(cookieToken, link.slug);
+    if (!verified) {
+      return NextResponse.json({
+        success: true,
+        passwordRequired: true,
+        xrLink: toPublicLocked(link),
+      });
+    }
   }
 
-  return NextResponse.json({ success: true, xrLink: toPublic(link) });
+  return NextResponse.json({
+    success: true,
+    passwordRequired: false,
+    xrLink: toPublicUnlocked(link),
+  });
 }

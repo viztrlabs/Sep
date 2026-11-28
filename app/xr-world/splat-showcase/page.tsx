@@ -3,18 +3,13 @@
 import React, { Suspense } from 'react';
 import Link from 'next/link';
 import SplatConfigurator from '@/components/xr/SplatConfigurator';
-import GaussianSplatViewer from '@/components/xr/GaussianSplatViewer';
 import {
-  Sparkles,
-  Box,
+  ArrowLeft,
   ArrowRight,
-  ChevronRight,
-  Download,
-  ExternalLink,
+  Box,
+  Layers,
   Loader2,
-  CheckCircle2,
-  Globe,
-  Cpu,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 const SPLAT_SCENES = [
@@ -26,13 +21,13 @@ const SPLAT_SCENES = [
   },
   {
     id: 'garden',
-    name: 'Garden Scene',
+    name: 'Garden Courtyard',
     url: 'https://huggingface.co/cakewalk/splat-data/resolve/main/garden.splat',
     format: 'splat' as const,
   },
   {
     id: 'bonsai',
-    name: 'Bonsai Tree',
+    name: 'Bonsai Study',
     url: 'https://huggingface.co/cakewalk/splat-data/resolve/main/bonsai.splat',
     format: 'splat' as const,
   },
@@ -44,230 +39,155 @@ const SPLAT_SCENES = [
   },
 ];
 
+const ENGINE_SPECS = [
+  { label: 'Supported Formats', detail: 'Binary .splat, .ply, and compressed .ksplat radiance fields' },
+  { label: 'Progressive Streaming', detail: 'Real-time GPU sorting with smooth orbit, pan, and zoom' },
+  { label: 'Multi-Scene Visibility', detail: 'Switch captures and inspect point-cloud fidelity inside WebGL2' },
+  { label: 'SuperSplat Authoring', detail: 'Clean crop, orient, and compress captures directly in VizTR Studio' },
+];
+
 export default function SplatShowcasePage() {
   return (
-    <main className="flex-1 w-full pb-20">
-      {/* 1. HERO PRESENTATION AREA (Full Landing Page Presentation Aspect Ratio) */}
-      <section
-        id="hero-section"
-        className="relative w-full h-screen min-h-[680px] flex flex-col justify-between items-center overflow-hidden text-white select-none transition-colors duration-300 bg-[#131314]"
-      >
-        <div className="absolute inset-0 bg-gradient-to-br from-rose-950/30 via-[#131314] to-[#131314] pointer-events-none z-0" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))_from-rose-500/10_via-transparent_to-transparent] pointer-events-none z-0" />
-
-        {/* TOP AREA: Clears floating header & hosts Eyebrow Badge */}
-        <div className="relative z-20 w-full pt-16 sm:pt-20 shrink-0 flex justify-center px-2 sm:px-4">
-          <div className="hero-eyebrow inline-flex items-center gap-1.5 sm:gap-2.5 px-3 py-1 sm:px-4 sm:py-1.5 rounded-full bg-[#131314] shadow-2xl transition-all border border-[#3b494b] text-[10px] sm:text-xs max-w-[95vw] sm:max-w-none">
-            <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
-            <span className="font-bold text-rose-400 tracking-wider uppercase shrink-0">Gaussian Splatting Engine</span>
-          </div>
-        </div>
-
-        {/* BOTTOM HERO CONTENT */}
-        <div className="relative z-20 w-full container-ultrawide text-center flex flex-col items-center justify-end mt-auto px-4 sm:px-6 pb-6 sm:pb-8">
-          <h1 className="hero-headline text-fluid-hero font-extrabold tracking-tight mb-2 sm:mb-3 font-sans">
-            Real-Time <span className="text-rose-400">Gaussian Splat</span> Viewer
-          </h1>
-
-          <p className="hero-desc text-fluid-desc max-w-2xl 2xl:max-w-3xl text-center prose-readable font-normal leading-relaxed mb-6 text-[#e5e2e3]">
-            Interactive WebGL Gaussian Splatting renderer powered{' '}
-            <code className="font-mono text-[#dbfcff] px-1.5 py-0.5 rounded bg-[#201f20] border border-[#353436]">
-              @mkkellogg/gaussian-splats-3d
-            </code>{' '}
-            . Switch between multiple scenes, toggle visibility, explore 3D Gaussian splats real-time zero install, runs any browser.
-          </p>
-
-          <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-4 w-full max-w-2xl mx-auto mb-6">
+    <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pt-28 pb-20">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+        {/* HEADER */}
+        <header className="space-y-4 border-b border-[var(--vz-border)] pb-8">
+          <div className="flex flex-wrap items-center gap-x-2.5 text-xs font-mono text-[var(--vz-text-tertiary)]">
             <Link
-              href="/admin/dashboard"
-              id="hero-primary-cta"
-              className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider transition-all duration-300 flex items-center justify-center gap-2.5 cursor-pointer hover:scale-105 active:scale-95"
+              href="/xr-world"
+              className="inline-flex items-center gap-1.5 text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
             >
-              <Cpu className="w-4 h-4" />
-              <span>Open Admin Dashboard</span>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>VizTR XR World</span>
             </Link>
-
+            <span aria-hidden="true">/</span>
             <Link
-              href="/xr-world/super-splat"
-              className="hero-secondary-btn w-full sm:w-auto px-8 py-3.5 rounded-full font-bold text-xs sm:text-sm uppercase tracking-wider bg-[#131314] hover:bg-[#3b494b] transition-all duration-300 flex items-center justify-center gap-2.5 cursor-pointer hover:scale-105 active:scale-95 border border-[#3b494b]"
+              href="/xr-world/vizsplat"
+              className="hover:text-[var(--vz-text-primary)] transition-colors whitespace-nowrap shrink-0"
             >
-              <Sparkles className="w-4 h-4 text-rose-400" />
-              <span>Open SuperSplat Editor</span>
+              VizSplat
             </Link>
+            <span aria-hidden="true">/</span>
+            <span>Interactive Splat Showcase</span>
           </div>
-          
-          <div className="relative w-full flex items-center justify-center pt-2">
-            <div className="sm:block">
+
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="max-w-2xl space-y-3">
+              <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-balance">
+                Real-Time VizSplat Gaussian Splatting Showcase
+              </h1>
+              <p className="text-sm sm:text-base text-[var(--vz-text-secondary)] leading-relaxed">
+                Explore photorealistic 3D Gaussian Splatting captures directly inside the browser. Use the viewport controls to switch between sample captures, toggle scene visibility, and orbit volumetric architecture with zero installation.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
               <Link
-                href="/xr-world"
-                className="hero-scroll-btn group inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#131314] text-[#e5e2e3] text-[10px] font-mono uppercase tracking-widest transition-all cursor-pointer shadow-sm hover:bg-[#131314] border border-[#3b494b]"
+                href="/creator/supersplat"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:opacity-90 text-[var(--vz-accent-contrast)] font-display font-bold text-xs transition-opacity whitespace-nowrap"
               >
-                <Globe className="w-3.5 h-3.5 text-rose-400" />
-                <span>Back World Hub</span>
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Open VizSplat Studio</span>
+              </Link>
+              <Link
+                href="/request-quote?service=vizsplat"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
+              >
+                <span>Commission Capture</span>
+                <ArrowRight className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
               </Link>
             </div>
           </div>
-        </div>
-      </section>
+        </header>
 
-      {/* MAIN VIEWER SECTION */}
-      <section className="py-16 px-6 max-w-[1400px] mx-auto">
-        <div className="grid lg:grid-cols-3 gap-8 items-start">
-          {/* LEFT PANEL Scene Info Controls */}
-          <div className="lg:col-span-1 space-y-6">
-            {/* Scene Selector Card */}
-            <div className="bg-[#201f20] border border-[#353436] rounded-2xl p-6 space-y-4">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase">
-                <Box className="w-4 h-4" />
-                <span>Scene Library</span>
+        {/* VIEWER WORKBENCH */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* LEFT PANEL */}
+          <div className="lg:col-span-4 space-y-6">
+            <div className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-6 space-y-5">
+              <div className="flex items-center gap-2 text-xs font-mono text-[var(--vz-accent)]">
+                <Layers className="w-4 h-4" />
+                <span>Loaded Capture Presets</span>
               </div>
 
-              <p className="text-sm text-[#71717A]">
-                Choose curated public Gaussian Splat samples hosted Hugging Face.
-                All scenes use{' '}
-                <code className="font-mono text-[#dbfcff] px-1 py-0.5 rounded bg-[#131314]">.splat</code> binary format.
+              <p className="text-xs text-[var(--vz-text-secondary)] leading-relaxed">
+                Four reference <span className="font-mono text-[var(--vz-text-primary)]">.splat</span> captures are pre-registered in the viewport switcher on the right so you can compare exterior, landscape, and interior radiance fields.
               </p>
 
-              <div className="space-y-2 pt-2 border-t border-[#353436]">
-                {SPLAT_SCENES.map((scene) => (
-                  <div
-                    key={scene.id}
-                    className="flex items-center gap-3 p-3 rounded-lg bg-[#131314] border border-[#353436] hover:border-[#dbfcff]/50 transition-colors cursor-pointer group"
-                  >
-                    <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-rose-500/30 to-rose-600/30 flex items-center justify-center flex-shrink-0">
-                      <Box className="w-5 h-5 text-rose-400" />
-                    </div>
-                    <div className="flex-1 min-w-0 text-left">
-                      <p className="text-sm font-medium text-white truncate group-hover:text-rose-400 transition-colors">
-                        {scene.name}
+              <ul className="divide-y divide-[var(--vz-border)] border-t border-[var(--vz-border)]">
+                {SPLAT_SCENES.map((scene, idx) => (
+                  <li key={scene.id} className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[var(--vz-text-primary)] truncate">
+                        0{idx + 1}. {scene.name}
                       </p>
-                      <p className="text-[10px] font-mono text-[#71717A]">
-                        {scene.format.toUpperCase()} • {scene.url.split('/').slice(-2).join('/')}
+                      <p className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                        {scene.format.toUpperCase()} · Streaming Radiance Field
                       </p>
                     </div>
-                    <ExternalLink className="w-4 h-4 text-[#71717A] group-hover:text-rose-400 transition-colors opacity-0 group-hover:opacity-100" />
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
 
-            {/* Technical Specs Card */}
-            <div className="bg-[#201f20] border border-[#353436] rounded-2xl p-6 space-y-4">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase">
-                <CheckCircle2 className="w-4 h-4" />
+            <div className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-6 space-y-4">
+              <div className="flex items-center gap-2 text-xs font-mono text-[var(--vz-accent)]">
+                <Box className="w-4 h-4" />
                 <span>Engine Capabilities</span>
               </div>
 
-              <div className="space-y-3 text-sm">
-                {[
-                  { icon: Box, label: 'Format Support', desc: '.splat, .ply, .ksplat binary formats' },
-                  { icon: Loader2, label: 'Progressive Loading', desc: 'Streaming real-time progress indicator' },
-                  { icon: Sparkles, label: 'Interactive Controls', desc: 'Orbit, pan, zoom mouse/touch' },
-                  { icon: Globe, label: 'Multi-Scene Toggle', desc: 'Show/hide multiple splats simultaneously' },
-                  { icon: Cpu, label: 'GPU Accelerated', desc: 'WebGL2 compute shaders, auto-fallback' },
-                  { icon: Download, label: 'Zero Install', desc: 'Runs any modern browser WebXR' },
-                ].map((item, i) => (
-                  <div key={i} className="flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-[#131314] border border-[#353436] flex items-center justify-center flex-shrink-0">
-                      <item.icon className="w-4 h-4 text-rose-400" />
-                    </div>
-                    <div>
-                      <p className="font-medium text-white">{item.label}</p>
-                      <p className="text-[11px] text-[#71717A] font-mono">{item.desc}</p>
-                    </div>
+              <dl className="divide-y divide-[var(--vz-border)]">
+                {ENGINE_SPECS.map((spec) => (
+                  <div key={spec.label} className="py-3 first:pt-0 last:pb-0 space-y-1">
+                    <dt className="text-sm font-semibold text-[var(--vz-text-primary)]">
+                      {spec.label}
+                    </dt>
+                    <dd className="text-xs text-[var(--vz-text-secondary)] leading-relaxed">
+                      {spec.detail}
+                    </dd>
                   </div>
                 ))}
-              </div>
-            </div>
-
-            {/* CTA Card */}
-            <div className="bg-gradient-to-br from-rose-950/60 via-[#201f20] to-[#131314] border border-rose-500/50 rounded-2xl p-6 space-y-4">
-              <div className="flex items-center gap-2 text-xs font-mono text-rose-400 font-bold uppercase">
-                <Sparkles className="w-4 h-4" />
-                <span>XR Integration Ready</span>
-              </div>
-
-              <h3 className="text-xl font-bold font-display text-white">
-                Deploy Vision Pro Quest
-              </h3>
-
-              <p className="text-sm text-[#A1A1AA]">
-                Gaussian Splat engine integrates directly VizTR&apos;s WebXR pipeline.
-                Launch immersive sessions Apple Vision Pro, Meta Quest, any WebXR-compatible device.
-              </p>
-
-              <Link
-                href="/xr-world/webxr"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm transition-colors"
-              >
-                <ArrowRight className="w-4 h-4" />
-                <span>Explore WebXR Pipeline</span>
-              </Link>
+              </dl>
             </div>
           </div>
 
-          {/* RIGHT PANEL Viewer */}
-          <div className="lg:col-span-2">
-            <div className="bg-[#201f20] border border-[#353436] rounded-2xl overflow-hidden">
-              {/* Viewer Header */}
-              <div className="px-4 py-3 border-b border-[#353436] flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Box className="w-5 h-5 text-rose-400" />
-                  <span className="font-mono font-bold text-white">Gaussian Splat Viewer</span>
-                </div>
-                <div className="flex items-center gap-2 text-xs font-mono text-[#71717A]">
-                  <span className="px-2 py-0.5 rounded bg-[#131314] border border-[#353436]">WebGL2</span>
-                  <span className="px-2 py-0.5 rounded bg-[#131314] border border-[#353436]">@mkkellogg/gaussian-splats-3d</span>
-                </div>
+          {/* RIGHT LIVE VIEWPORT */}
+          <div className="lg:col-span-8 rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--vz-border)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Box className="w-4 h-4 text-[var(--vz-accent)]" />
+                <span className="text-sm font-semibold text-[var(--vz-text-primary)]">
+                  VizSplat WebGL2 Viewport
+                </span>
               </div>
+              <span className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                3D Gaussian Splatting · Interactive Orbit
+              </span>
+            </div>
 
-              {/* Viewer Container */}
-              <div className="relative h-[600px] w-full">
-                <Suspense
-                  fallback={
-                    <div className="absolute inset-0 flex items-center justify-center bg-[#131314]">
-                      <div className="text-center space-y-3">
-                        <Loader2 className="w-8 h-8 text-rose-400 animate-spin mx-auto" />
-                        <p className="text-sm font-mono text-[#71717A]">Initializing Gaussian Splat Engine...</p>
-                        <p className="text-[10px] text-[#dbfcff]">Loading @mkkellogg/gaussian-splats-3d WASM module</p>
-                      </div>
+            <div className="relative h-[600px] w-full bg-[#0A0D10]">
+              <Suspense
+                fallback={
+                  <div className="absolute inset-0 flex items-center justify-center bg-[#0A0D10] text-[#F3F0E9]">
+                    <div className="text-center space-y-3">
+                      <Loader2 className="w-7 h-7 text-[#63D7E8] animate-spin mx-auto" />
+                      <p className="text-xs font-mono text-[#D5DDE3]">
+                        Initializing Gaussian Splatting viewport...
+                      </p>
                     </div>
-                  }
-                >
-                  <SplatConfigurator
-                    scenes={SPLAT_SCENES}
-                    height="h-full w-full"
-                    showControls={true}
-                  />
-                </Suspense>
-              </div>
+                  </div>
+                }
+              >
+                <SplatConfigurator
+                  scenes={SPLAT_SCENES}
+                  height="h-full w-full"
+                  showControls={true}
+                />
+              </Suspense>
             </div>
           </div>
         </div>
-      </section>
-
-      {/* FOOTER INFO */}
-      <section className="py-12 px-6 border-t border-[#353436]">
-        <div className="max-w-[1400px] mx-auto">
-          <div className="grid md:grid-cols-3 gap-8 text-center md:text-left">
-            <div className="space-y-2">
-              <Box className="w-10 h-10 text-rose-400 mx-auto md:mx-0" />
-              <h4 className="font-bold text-white">Source Data</h4>
-              <p className="text-sm text-[#71717A] font-mono">Hugging Face: cakewalk/splat-data</p>
-            </div>
-            <div className="space-y-2">
-              <Sparkles className="w-10 h-10 text-[#dbfcff] mx-auto md:mx-0" />
-              <h4 className="font-bold text-white">Engine</h4>
-              <p className="text-sm text-[#71717A] font-mono">@mkkellogg/gaussian-splats-3d v0.4.7</p>
-            </div>
-            <div className="space-y-2">
-              <Globe className="w-10 h-10 text-rose-400 mx-auto md:mx-0" />
-              <h4 className="font-bold text-white">Runtime</h4>
-              <p className="text-sm text-[#71717A] font-mono">WebGL2 WASM Three.js r167</p>
-            </div>
-          </div>
-        </div>
-      </section>
+      </div>
     </main>
   );
 }

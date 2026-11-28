@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
 import { getNextAuthSecret } from '@/lib/security/crypto';
-import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/security/rate-limit';
+import {
+  checkRateLimit,
+  checkRateLimitDistributed,
+  getClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/security/rate-limit';
+import { normalizeUserRole, ROLE_WEIGHT, type CanonicalRole } from '@/lib/rbac';
 import type { ViztrRole } from '@/lib/auth';
 
 export interface AuthenticatedUser {
@@ -22,15 +28,7 @@ export interface GuardResult {
   response?: NextResponse;
 }
 
-const ROLE_WEIGHT: Record<ViztrRole, number> = {
-  public: 0,
-  viewer: 10,
-  client: 20,
-  team: 40,
-  editor: 50,
-  admin: 80,
-  super_admin: 100,
-};
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function sanitizeString(value: unknown, maxLength = 2000): string {
   if (typeof value !== 'string') return '';
@@ -56,6 +54,17 @@ export function enforceRateLimit(
 ): NextResponse | null {
   const ip = getClientIp(req);
   const result = checkRateLimit(`${scope}:${ip}`, limit, windowMs);
+  return result.allowed ? null : rateLimitExceededResponse(result);
+}
+
+export async function enforceRateLimitAsync(
+  req: NextRequest | Request,
+  scope: string,
+  limit = 60,
+  windowMs = 60_000
+): Promise<NextResponse | null> {
+  const ip = getClientIp(req);
+  const result = await checkRateLimitDistributed(`${scope}:${ip}`, limit, windowMs);
   return result.allowed ? null : rateLimitExceededResponse(result);
 }
 
@@ -100,7 +109,7 @@ async function resolveSessionFromRequest(
     typeof req.headers?.get === 'function' ? req.headers.get('authorization') : null;
   if (authHeader?.startsWith('Bearer ') && isSupabaseAdminConfigured()) {
     const jwt = authHeader.slice(7).trim();
-    if (jwt.length >= 20) {
+    if (jwt.split('.').length === 3 && jwt.length >= 20) {
       try {
         const admin = getSupabaseAdmin();
         const { data, error } = await admin.auth.getUser(jwt);
@@ -115,7 +124,7 @@ async function resolveSessionFromRequest(
             return null;
           }
 
-          const role = (profile?.role as ViztrRole) || 'viewer';
+          const role = normalizeUserRole(profile?.role || 'viewer');
           return {
             user: {
               id: data.user.id,
@@ -132,20 +141,63 @@ async function resolveSessionFromRequest(
     }
   }
 
-  // 2. Check signed NextAuth JWT cookie
+  // 2. Check encrypted HttpOnly NextAuth JWT cookie (tokens decrypted server-side only)
   try {
     const token = await getToken({
       req: req as NextRequest,
       secret: getNextAuthSecret(),
     });
     if (token?.sub) {
+      // Fail closed if server-side Supabase refresh failed
+      if ((token as any).authError === 'RefreshAccessTokenError') {
+        return null;
+      }
+
+      let role: CanonicalRole = normalizeUserRole((token as any).role);
+      let name = typeof token.name === 'string' ? token.name : undefined;
+
+      // Re-verify active profile status & authoritative role from DB when Supabase is configured
+      if (isSupabaseAdminConfigured() && UUID_RE.test(token.sub)) {
+        try {
+          const admin = getSupabaseAdmin();
+          const { data: profile } = await admin
+            .from('profiles')
+            .select('role, full_name, status')
+            .eq('id', token.sub)
+            .maybeSingle();
+
+          if (profile) {
+            if (profile.status && profile.status !== 'active') {
+              return null;
+            }
+            if (profile.role) {
+              role = normalizeUserRole(profile.role);
+            }
+            if (profile.full_name) {
+              name = profile.full_name;
+            }
+          }
+        } catch {
+          // If DB lookup fails transiently, fail closed for privileged roles
+          if (role === 'super_admin' || role === 'admin') {
+            return null;
+          }
+        }
+      }
+
+      const supabaseAccessToken =
+        typeof (token as any).supabaseAccessToken === 'string'
+          ? ((token as any).supabaseAccessToken as string)
+          : undefined;
+
       return {
         user: {
           id: token.sub,
           email: typeof token.email === 'string' ? token.email : '',
-          name: typeof token.name === 'string' ? token.name : undefined,
-          role: ((token as any).role as ViztrRole) || 'viewer',
+          name,
+          role,
         },
+        supabaseAccessToken,
       };
     }
   } catch {
@@ -167,8 +219,11 @@ export async function requireAuth(
     return buildDenied(401, 'Authentication required');
   }
 
-  if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(resolved.user.role)) {
-    return buildDenied(403, 'Insufficient permissions for this resource');
+  if (allowedRoles && allowedRoles.length > 0) {
+    const normalizedAllowed = allowedRoles.map((r) => normalizeUserRole(r));
+    if (!normalizedAllowed.includes(resolved.user.role)) {
+      return buildDenied(403, 'Insufficient permissions for this resource');
+    }
   }
 
   return {
@@ -188,7 +243,7 @@ export async function requireRole(
   if (!auth.authorized || !auth.user) return auth;
 
   const userWeight = ROLE_WEIGHT[auth.user.role] ?? 0;
-  const requiredWeight = ROLE_WEIGHT[minimumRole] ?? 100;
+  const requiredWeight = ROLE_WEIGHT[normalizeUserRole(minimumRole)] ?? 100;
   if (userWeight < requiredWeight) {
     return buildDenied(403, 'Insufficient permissions for this resource');
   }
@@ -198,6 +253,10 @@ export async function requireRole(
 
 export async function requireStaff(req?: NextRequest | Request | any): Promise<GuardResult> {
   return requireRole(req, 'team');
+}
+
+export async function requireEditor(req?: NextRequest | Request | any): Promise<GuardResult> {
+  return requireRole(req, 'editor');
 }
 
 export async function requireAdmin(req?: NextRequest | Request | any): Promise<GuardResult> {
@@ -212,10 +271,12 @@ const apiGuard = {
   sanitizeString,
   validateEnum,
   enforceRateLimit,
+  enforceRateLimitAsync,
   verifyOriginHeader,
   requireAuth,
   requireRole,
   requireStaff,
+  requireEditor,
   requireAdmin,
   requireSuperAdmin,
 };

@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
 import { SceneSnapshot } from '@/lib/3d/bridge/types';
-import { requireAuth } from '@/lib/api-guard';
+import { requireStaff } from '@/lib/api-guard';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 /**
@@ -9,7 +9,7 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin';
  * Hydrates the latest scene snapshot from the database.
  */
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   const supabaseAdmin = getSupabaseAdmin();
@@ -117,7 +117,7 @@ export async function GET(req: NextRequest) {
  * Persists updated scene snapshot to the database.
  */
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   const supabaseAdmin = getSupabaseAdmin();

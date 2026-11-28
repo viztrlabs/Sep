@@ -1,5 +1,5 @@
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
-import { hashToken } from '@/lib/security/crypto';
+import { hashPasswordScrypt } from '@/lib/security/crypto';
 
 export interface XRLinkRecord {
   id: string;
@@ -106,7 +106,7 @@ export function buildXRLinkRecord(input: Partial<XRLinkRecord> & { name: string;
     environment: input.environment || 'studio',
     arPlacement: input.arPlacement || 'floor',
     passwordProtected: Boolean(input.passwordProtected && input.accessPassword),
-    accessPasswordHash: input.accessPassword ? hashToken(input.accessPassword) : input.accessPasswordHash,
+    accessPasswordHash: input.accessPassword ? hashPasswordScrypt(input.accessPassword) : input.accessPasswordHash,
     expiresAt: input.expiresAt,
     engineType: input.engineType || 'webxr',
     entitiesCount: input.entitiesCount ?? 0,

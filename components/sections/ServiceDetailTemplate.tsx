@@ -17,6 +17,12 @@ export interface DisciplineTabOption {
   summary?: string;
 }
 
+export interface ServiceHeroAction {
+  label: string;
+  href?: string;
+  onClick?: () => void;
+}
+
 export interface ServiceDetailTemplateProps {
   service: CatalogService;
   gallery: {
@@ -35,6 +41,8 @@ export interface ServiceDetailTemplateProps {
     value: string;
   }[];
   relatedProjects: PortfolioProject[];
+  primaryAction?: ServiceHeroAction;
+  secondaryAction?: ServiceHeroAction;
 }
 
 export default function ServiceDetailTemplate({
@@ -44,6 +52,8 @@ export default function ServiceDetailTemplate({
   technicalSpecs,
   budgetGuidelines,
   relatedProjects,
+  primaryAction,
+  secondaryAction,
 }: ServiceDetailTemplateProps) {
   const { openLightbox } = useAppStore();
   const [activeDiscipline, setActiveDiscipline] = useState<string>('all');
@@ -112,7 +122,10 @@ export default function ServiceDetailTemplate({
             className="max-w-3xl space-y-5"
           >
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-[#D5DDE3]">
-              <Link href="/studio" className="text-[#63D7E8] hover:text-white transition-colors">
+              <Link
+                href={service.division === 'xr-world' ? '/xr-world' : '/studio'}
+                className="text-[#63D7E8] hover:text-white transition-colors"
+              >
                 {service.divisionLabel}
               </Link>
               <span className="text-white/35">·</span>
@@ -121,7 +134,7 @@ export default function ServiceDetailTemplate({
               <span>{service.turnaround}</span>
             </div>
 
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.06] text-[#F3F0E9]">
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.06] text-[#F3F0E9] text-balance">
               {service.title}
             </h1>
 
@@ -134,21 +147,59 @@ export default function ServiceDetailTemplate({
             </p>
 
             <div className="pt-2 flex flex-wrap items-center gap-3.5">
-              <a
-                href="#service-quote"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#82E2F0] text-[#101316] font-display font-bold text-sm transition-colors"
-              >
-                <span>Commission {service.shortTitle}</span>
-                <ArrowRight className="w-4 h-4" />
-              </a>
+              {primaryAction?.onClick ? (
+                <button
+                  type="button"
+                  onClick={primaryAction.onClick}
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#82E2F0] text-[#101316] font-display font-bold text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <span>{primaryAction.label}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              ) : primaryAction?.href ? (
+                <Link
+                  href={primaryAction.href}
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#82E2F0] text-[#101316] font-display font-bold text-sm transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>{primaryAction.label}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              ) : (
+                <a
+                  href="#service-quote"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#82E2F0] text-[#101316] font-display font-bold text-sm transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>Commission {service.shortTitle}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+              )}
 
-              <Link
-                href="/portfolio"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-[#101316]/60 hover:bg-[#101316]/85 backdrop-blur-md text-[#F3F0E9] font-medium text-sm transition-colors"
-              >
-                <Eye className="w-4 h-4 text-[#63D7E8]" />
-                <span>View Portfolio</span>
-              </Link>
+              {secondaryAction?.onClick ? (
+                <button
+                  type="button"
+                  onClick={secondaryAction.onClick}
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-[#101316]/60 hover:bg-[#101316]/85 backdrop-blur-md text-[#F3F0E9] font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Eye className="w-4 h-4 text-[#63D7E8]" />
+                  <span>{secondaryAction.label}</span>
+                </button>
+              ) : secondaryAction?.href ? (
+                <Link
+                  href={secondaryAction.href}
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-[#101316]/60 hover:bg-[#101316]/85 backdrop-blur-md text-[#F3F0E9] font-medium text-sm transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Eye className="w-4 h-4 text-[#63D7E8]" />
+                  <span>{secondaryAction.label}</span>
+                </Link>
+              ) : (
+                <Link
+                  href="/portfolio"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-[#101316]/60 hover:bg-[#101316]/85 backdrop-blur-md text-[#F3F0E9] font-medium text-sm transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Eye className="w-4 h-4 text-[#63D7E8]" />
+                  <span>View Portfolio</span>
+                </Link>
+              )}
             </div>
           </motion.div>
         </div>
@@ -372,7 +423,7 @@ export default function ServiceDetailTemplate({
               {budgetGuidelines.map((row) => (
                 <div key={row.label} className="py-3.5 flex items-center justify-between gap-4 text-sm">
                   <span className="text-[var(--vz-text-secondary)]">{row.label}</span>
-                  <span className="font-mono font-semibold text-[var(--vz-text-primary)] text-right">
+                  <span className="font-mono tabular-nums font-semibold text-[var(--vz-text-primary)] text-right">
                     {row.value}
                   </span>
                 </div>

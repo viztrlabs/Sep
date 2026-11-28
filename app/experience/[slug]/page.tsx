@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import CanonicalExperienceHub from '@/components/experience/CanonicalExperienceHub';
 import { getServiceClient } from '@/lib/services/client';
+import { findLocalPublishedExperienceBySlug } from '@/lib/backend/local-workspace-store';
 import {
   CANONICAL_EXPERIENCES,
   getCanonicalExperienceBySlug,
@@ -36,9 +37,50 @@ async function resolvePublicExperience(slug: string) {
       return {
         source: 'supabase' as const,
         experience,
-        config: (configRow?.config as Record<string, any>) || experience.metadata?.config || {},
+        config: (configRow?.config as Record<string, unknown>) || experience.metadata?.config || {},
       };
     }
+  }
+
+  const localPublished = findLocalPublishedExperienceBySlug(cleanSlug);
+  if (localPublished) {
+    const { experience: exp, project } = localPublished;
+    return {
+      source: 'canonical' as const,
+      experience: {
+        id: exp.id,
+        slug: exp.slug,
+        title: exp.title,
+        description:
+          project?.summary ||
+          'Published VizTR interactive architectural experience.',
+        status: exp.status,
+        published_at: exp.publishHistory[0]?.publishedAt || exp.updatedAt,
+        service_slug: exp.serviceKey,
+        metadata: {
+          serviceSlug: exp.serviceKey,
+          projectName: project?.title || exp.title,
+          clientName: project?.clientOrganization || 'VizTR Commission',
+          location: project?.location || 'Global',
+          heroImage: exp.thumbnailUrl || '/images/viztr/xr-webxr.jpg',
+          specs: {
+            engine: exp.engine,
+            cameraPreset: exp.config.cameraPresetName,
+            environment: exp.config.environmentPreset,
+          },
+        },
+      },
+      config: {
+        environmentPreset: exp.config.environmentPreset,
+        exposure: exp.config.exposure,
+        fov: exp.config.fov,
+        autoRotate: exp.config.autoRotate,
+        showFloorplanOverlay: exp.config.showFloorplanOverlay,
+        allowMeasurements: exp.config.allowMeasurements,
+        entrySceneUrl: exp.config.entrySceneUrl,
+        hotspots: exp.config.hotspots,
+      },
+    };
   }
 
   const canonical = getCanonicalExperienceBySlug(cleanSlug);

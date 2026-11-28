@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { enforceRateLimit, requireAuth, sanitizeString } from '@/lib/api-guard';
+import { enforceRateLimitAsync, requireAuth, sanitizeString } from '@/lib/api-guard';
 import { verifyProjectAccess } from '@/lib/auth/project-access';
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
 
@@ -13,7 +13,7 @@ type RouteContext = { params: Promise<{ id: string }> };
  * project receives HTTP 403 Forbidden.
  */
 export async function GET(req: NextRequest, context: RouteContext) {
-  const rateLimited = enforceRateLimit(req, 'workspace:project:get', 90, 60_000);
+  const rateLimited = await enforceRateLimitAsync(req, 'workspace:project:get', 90, 60_000);
   if (rateLimited) return rateLimited;
 
   const guard = await requireAuth(req);
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
     return NextResponse.json({ success: false, error: 'Project ID required' }, { status: 400 });
   }
 
-  const access = await verifyProjectAccess(guard.user.id, projectId, guard.role);
+  const access = await verifyProjectAccess(guard.user.id, projectId, guard.role, 'read');
   if (!access.allowed) {
     return NextResponse.json(
       { success: false, error: 'Forbidden: you do not have access to this project' },
@@ -75,7 +75,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
  * Submit client milestone approval or review feedback on an authorized project.
  */
 export async function POST(req: NextRequest, context: RouteContext) {
-  const rateLimited = enforceRateLimit(req, 'workspace:project:action', 30, 60_000);
+  const rateLimited = await enforceRateLimitAsync(req, 'workspace:project:action', 30, 60_000);
   if (rateLimited) return rateLimited;
 
   const guard = await requireAuth(req);
@@ -83,17 +83,21 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
   const { id } = await context.params;
   const projectId = sanitizeString(id, 128);
-  const access = await verifyProjectAccess(guard.user.id, projectId, guard.role);
-  if (!access.allowed) {
-    return NextResponse.json(
-      { success: false, error: 'Forbidden: you do not have access to this project' },
-      { status: 403 }
-    );
-  }
 
   try {
     const body = await req.json();
+    const ALLOWED_CLIENT_ACTIONS = ['feedback', 'approval', 'revision_request'];
     const actionType = sanitizeString(body?.action, 60) || 'feedback';
+    const requiredAction = ALLOWED_CLIENT_ACTIONS.includes(actionType) ? 'read' : 'write';
+
+    const access = await verifyProjectAccess(guard.user.id, projectId, guard.role, requiredAction);
+    if (!access.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: you do not have permission for this project action' },
+        { status: 403 }
+      );
+    }
+
     const note = sanitizeString(body?.note || body?.comment, 2000);
 
     if (!note && actionType === 'feedback') {

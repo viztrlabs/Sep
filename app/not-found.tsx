@@ -4,40 +4,40 @@ import { ArrowLeft, Compass } from 'lucide-react';
 
 export default function NotFound() {
   return (
-    <div className="min-h-[80vh] flex flex-col items-center justify-center text-center px-4 py-16 bg-[#131314] text-[#e5e2e3]">
+    <main className="min-h-[80vh] flex flex-col items-center justify-center text-center px-4 py-24 bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]">
       <div className="max-w-md w-full space-y-6">
-        <div className="w-16 h-16 rounded-2xl bg-[#201f20] border border-[#353436] flex items-center justify-center mx-auto text-[#dbfcff] shadow-xl">
-          <Compass className="w-8 h-8 animate-spin-slow" />
+        <div className="w-14 h-14 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] flex items-center justify-center mx-auto text-[var(--vz-accent)]">
+          <Compass className="w-7 h-7" />
         </div>
 
-        <div className="space-y-2">
-          <h1 className="text-7xl sm:text-8xl font-bold font-display tracking-tight text-[#e5e2e3]">
-            404
+        <div className="space-y-2.5">
+          <p className="text-xs font-mono text-[var(--vz-accent)] tabular-nums">
+            Error 404
+          </p>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">
+            Scene or Page Not Found
           </h1>
-          <h2 className="text-xl font-bold text-[#e5e2e3]">
-            Coordinates Not Found
-          </h2>
-          <p className="text-sm text-[#A1A1AA] leading-relaxed">
-            The architectural scene, 3D coordinate, or XR portal you are looking for has been relocated or is currently in render cache.
+          <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">
+            The architectural visualization route, experience slug, or studio page you requested has been moved or is not currently published.
           </p>
         </div>
 
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link
             href="/"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs uppercase tracking-wider transition-colors shadow-lg"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:opacity-90 text-[var(--vz-accent-contrast)] font-display font-bold text-xs transition-opacity whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Return to Studio Home</span>
+            <span>Return to Home</span>
           </Link>
           <Link
-            href="/contact"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded bg-[#201f20] hover:bg-[#353436] border border-[#353436] text-[#e5e2e3] font-mono text-xs transition-colors"
+            href="/xr-world"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-[var(--vz-text-primary)] font-medium text-xs transition-colors whitespace-nowrap"
           >
-            <span>Contact Studio Support</span>
+            <span>Explore XR World</span>
           </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

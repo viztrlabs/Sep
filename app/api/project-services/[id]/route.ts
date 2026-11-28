@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceClient } from '@/lib/services/client';
+import { getRouteClient } from '@/lib/services/client';
 import { requireAuth } from '@/lib/api-guard';
 import { verifyProjectAccess } from '@/lib/auth/project-access';
 
@@ -17,14 +17,14 @@ import { verifyProjectAccess } from '@/lib/auth/project-access';
 const ALLOWED_STATUSES = ['active', 'paused', 'completed', 'archived'];
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const guard = await requireAuth(req, ['super_admin', 'admin', 'user']);
+  const guard = await requireAuth(req, ['super_admin', 'admin', 'editor', 'team']);
   if (guard.error) return guard.error;
 
   try {
     const { id } = await params;
     const body = await req.json();
-    const svc = getServiceClient();
-    if (!svc) return NextResponse.json({ success: false, error: 'supabase not configured' }, { status: 500 });
+    const svc = getRouteClient(guard.supabaseAccessToken);
+    if (!svc) return NextResponse.json({ success: false, error: 'Unauthorized or Supabase not configured' }, { status: 401 });
 
     // Resolve the parent project for access verification
     const { data: row, error: rowErr } = await svc
@@ -34,7 +34,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       .single();
     if (rowErr || !row) return NextResponse.json({ success: false, error: 'project service not found' }, { status: 404 });
 
-    const access = await verifyProjectAccess(guard.userId, row.project_id, guard.role);
+    const access = await verifyProjectAccess(guard.userId, row.project_id, guard.role, 'write');
     if (!access.allowed) return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
 
     const update: Record<string, any> = {};

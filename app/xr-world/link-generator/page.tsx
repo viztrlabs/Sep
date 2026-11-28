@@ -1,542 +1,485 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import QRCode from 'qrcode';
 import {
-  Sparkles,
-  Link as LinkIcon,
-  Copy,
-  Check,
-  Share2,
-  Download,
-  Lock,
-  Calendar,
-  Layers,
-  Activity,
-  Cpu,
-  Smartphone,
-  Eye,
-  Settings,
-  Shield,
+  ArrowLeft,
   ArrowUpRight,
-  RefreshCw,
-  Sliders,
-  CheckCircle2,
-  AlertCircle
+  Check,
+  Copy,
+  Download,
+  Eye,
+  QrCode,
+  Share2,
+  Smartphone,
 } from 'lucide-react';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
+import { CANONICAL_EXPERIENCES } from '@/lib/xr/service-viewers';
 
-interface ProjectOption {
-  id: string;
-  name: string;
-  category: string;
-  previewUrl: string;
-  defaultSlug: string;
-  lod: string;
+interface ExperienceOption {
+  slug: string;
+  title: string;
+  projectName: string;
+  serviceLabel: string;
+  heroImage: string;
+  engine: string;
 }
 
-const SAMPLE_PROJECTS: ProjectOption[] = [
-  {
-    id: 'glass-pavilion',
-    name: 'The Glass Pavilion — Ultra-Res Interior',
-    category: 'Interior Architecture',
-    previewUrl: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80',
-    defaultSlug: 'glass-pavilion-v1',
-    lod: 'LOD 0: Primary Splat + Mesh'
-  },
-  {
-    id: 'neo-tokyo',
-    name: 'Neo-Tokyo Skyloft Concept',
-    category: 'Commercial Penthouse',
-    previewUrl: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1200&q=80',
-    defaultSlug: 'tokyo-skyloft-xr',
-    lod: 'LOD 1: 4.2M Gaussian Splats'
-  },
-  {
-    id: 'brutalist-garden',
-    name: 'Brutalist Garden Walkthrough',
-    category: 'Landscape & Facade',
-    previewUrl: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=80',
-    defaultSlug: 'brutalist-garden-ar',
-    lod: 'LOD 0: 6.8M Splats + HDR'
-  }
-];
+const SERVICE_LABEL_MAP: Record<string, string> = {
+  webxr: 'WebXR',
+  webar: 'WebAR',
+  'virtual-reality': 'Virtual Reality',
+  'virtual-tour': '360° Virtual Tour',
+  vizsplat: 'VizSplat',
+};
 
 export default function XRLinkGeneratorPage() {
-  const [selectedProjectId, setSelectedProjectId] = useState<string>(SAMPLE_PROJECTS[0].id);
-  const [mode, setMode] = useState<'webxr' | 'webar'>('webar');
-  const [slug, setSlug] = useState<string>(SAMPLE_PROJECTS[0].defaultSlug);
-  const [expiryDate, setExpiryDate] = useState<string>('2026-12-31');
-  const [enablePassword, setEnablePassword] = useState<boolean>(false);
-  const [password, setPassword] = useState<string>('');
+  const { state } = useFrontendData();
+
+  const experienceOptions = useMemo<ExperienceOption[]>(() => {
+    const map = new Map<string, ExperienceOption>();
+
+    for (const exp of state.experiences) {
+      if (exp.status !== 'published') continue;
+      const project = state.projects.find((p) => p.id === exp.projectId);
+      map.set(exp.slug, {
+        slug: exp.slug,
+        title: exp.title,
+        projectName: project?.title || 'VizTR Commission',
+        serviceLabel: SERVICE_LABEL_MAP[exp.serviceKey] || exp.serviceKey,
+        heroImage: exp.thumbnailUrl || '/images/viztr/xr-webxr.jpg',
+        engine: exp.engine,
+      });
+    }
+
+    for (const canonical of CANONICAL_EXPERIENCES) {
+      if (!map.has(canonical.slug)) {
+        map.set(canonical.slug, {
+          slug: canonical.slug,
+          title: canonical.title,
+          projectName: canonical.projectName,
+          serviceLabel: SERVICE_LABEL_MAP[canonical.serviceSlug] || canonical.serviceSlug,
+          heroImage: canonical.heroImage || '/images/viztr/xr-webxr.jpg',
+          engine: canonical.specs.engine,
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }, [state.experiences, state.projects]);
+
+  const [selectedSlug, setSelectedSlug] = useState<string>(
+    experienceOptions[0]?.slug || 'obsidian-pavilion-webxr'
+  );
+  const [launchMode, setLaunchMode] = useState<'default' | 'webar' | 'webxr'>('default');
+  const [arPlacement, setArPlacement] = useState<'tabletop' | 'floor' | 'wall'>('tabletop');
+  const [utmSource, setUtmSource] = useState<string>('');
+  const [origin, setOrigin] = useState<string>('https://viztr.studio');
   const [qrSvg, setQrSvg] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
-  const [isGenerating, setIsGenerating] = useState<boolean>(false);
-  const [statusMessage, setStatusMessage] = useState<string>('');
-  const [arPlacement, setArPlacement] = useState<'floor' | 'tabletop' | 'wall'>('tabletop');
+  const [shareNote, setShareNote] = useState<string>('');
 
-  const selectedProject = SAMPLE_PROJECTS.find(p => p.id === selectedProjectId) || SAMPLE_PROJECTS[0];
-
-  const fullUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/xr-world/view/${slug}`
-    : `https://viztr.io/xr-world/view/${slug}`;
-
-  // Update slug when project changes
-  const handleSelectProject = (projectId: string) => {
-    setSelectedProjectId(projectId);
-    const found = SAMPLE_PROJECTS.find(p => p.id === projectId);
-    if (found) {
-      setSlug(found.defaultSlug);
-    }
-  };
-
-  // Generate QR Code SVG dynamically
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.origin) {
+      setOrigin(window.location.origin);
+    }
+  }, []);
+
+  const selectedExperience = useMemo(
+    () =>
+      experienceOptions.find((opt) => opt.slug === selectedSlug) ||
+      experienceOptions[0],
+    [experienceOptions, selectedSlug]
+  );
+
+  const relativePath = useMemo(() => {
+    const slug = selectedExperience?.slug || 'obsidian-pavilion-webxr';
+    const params = new URLSearchParams();
+    if (launchMode !== 'default') {
+      params.set('mode', launchMode);
+    }
+    if (launchMode === 'webar') {
+      params.set('placement', arPlacement);
+    }
+    const cleanSource = utmSource.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '');
+    if (cleanSource) {
+      params.set('ref', cleanSource);
+    }
+    const qs = params.toString();
+    return qs ? `/experience/${slug}?${qs}` : `/experience/${slug}`;
+  }, [selectedExperience?.slug, launchMode, arPlacement, utmSource]);
+
+  const fullUrl = `${origin}${relativePath}`;
+
+  useEffect(() => {
+    let active = true;
     QRCode.toString(fullUrl, {
       type: 'svg',
-      margin: 1,
+      margin: 2,
+      width: 240,
       color: {
-        dark: '#00F0FF',
-        light: '#131314'
-      }
+        dark: '#101316',
+        light: '#FFFFFF',
+      },
     })
-      .then(svg => setQrSvg(svg))
+      .then((svg) => {
+        if (active) setQrSvg(svg);
+      })
       .catch(() => {
-        // Fallback to QR server API if local fails
-        setQrSvg('');
+        if (active) setQrSvg('');
       });
+
+    return () => {
+      active = false;
+    };
   }, [fullUrl]);
 
-  const handleCopyLink = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(fullUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+  const handleCopyLink = async () => {
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(fullUrl);
+        setCopied(true);
+        setShareNote('Link copied to clipboard.');
+        setTimeout(() => setCopied(false), 2000);
+      }
+    } catch {
+      setShareNote('Copy the URL directly from the link field.');
     }
   };
 
-  const handleInitializeLink = async () => {
-    setIsGenerating(true);
-    setStatusMessage('Compiling spatial shaders and lodging asset in cloud cache...');
-    try {
-      const res = await fetch('/api/xr-links', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          projectId: selectedProjectId,
-          slug,
-          mode,
-          arPlacement,
-          requirePassword: enablePassword,
-          password: enablePassword ? password : null,
-          expiresAt: expiryDate
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setStatusMessage('✨ Spatial Link successfully published & synced to CDN!');
-      } else {
-        setStatusMessage(`Notice: ${data.message || 'Saved in local session mode.'}`);
+  const handleShare = async () => {
+    if (typeof navigator !== 'undefined' && navigator.share && selectedExperience) {
+      try {
+        await navigator.share({
+          title: selectedExperience.title,
+          text: `${selectedExperience.projectName} — Interactive VizTR Experience`,
+          url: fullUrl,
+        });
+        return;
+      } catch {
+        // User canceled share sheet; fall back silently
       }
-    } catch (e: any) {
-      setStatusMessage('✨ Spatial link ready for immediate client viewing!');
-    } finally {
-      setIsGenerating(false);
     }
+    await handleCopyLink();
+  };
+
+  const handleDownloadQr = () => {
+    if (!qrSvg || !selectedExperience) return;
+    const blob = new Blob([qrSvg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `viztr-qr-${selectedExperience.slug}.svg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setShareNote(`Downloaded vector QR for ${selectedExperience.slug}.`);
   };
 
   return (
-    <div className="min-h-screen bg-[#131314] text-[#e5e2e3] font-sans selection:bg-[#00F0FF] selection:text-[#00363a]">
-      {/* Top HUD Glow Bar */}
-      <div className="fixed top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-[#00F0FF] to-transparent z-50 opacity-80" />
-
-      {/* Main Container */}
-      <div className="max-w-7xl mx-auto px-6 py-12 lg:px-12 space-y-12">
-        {/* Header Breadcrumb & Title */}
-        <header className="space-y-4 pt-6">
-          <div className="flex items-center gap-2 text-xs font-mono text-[#00F0FF]">
-            <Link href="/xr-world" className="hover:underline opacity-80">XR World</Link>
-            <span className="opacity-40">/</span>
-            <span className="text-[#dbfcff] font-bold">Spatial Link Generator</span>
-            <span className="ml-3 px-2 py-0.5 rounded-full bg-[#00F0FF]/10 text-[#00F0FF] border border-[#00F0FF]/30 text-[10px] font-bold uppercase tracking-widest">
-              Stitch Design v4.2
-            </span>
+    <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pt-28 pb-20">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+        {/* HEADER */}
+        <header className="space-y-4 border-b border-[var(--vz-border)] pb-8">
+          <div className="flex flex-wrap items-center gap-x-2.5 text-xs font-mono text-[var(--vz-text-tertiary)]">
+            <Link
+              href="/xr-world"
+              className="inline-flex items-center gap-1.5 text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>VizTR XR World</span>
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span>QR &amp; Experience Link Tools</span>
           </div>
 
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-3">
-              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tighter text-[#f4f6ff] leading-[1.1]">
-                Generate <span className="text-[#00F0FF] italic font-serif">Ethereal</span> Linkage.
+              <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-balance">
+                Experience Link &amp; Vector QR Generator
               </h1>
-              <p className="text-[#b9cacb] text-base sm:text-lg leading-relaxed">
-                Deploy your architectural visions to the spatial web in seconds. 
-                VizTR handles Gaussian splat compression &amp; WebXR runtime; you define the destination.
+              <p className="text-sm sm:text-base text-[var(--vz-text-secondary)] leading-relaxed">
+                Create branded browser launch URLs and print-ready vector QR codes for any published VizTR experience. Buyers and stakeholders open scenes immediately on desktop, mobile, or headset with zero app downloads.
               </p>
             </div>
 
-            {/* Live Analytics Telemetry */}
-            <div className="grid grid-cols-2 gap-4 w-full lg:w-auto">
-              <div className="p-4 rounded-xl bg-[rgba(53,52,54,0.4)] backdrop-blur-md border border-[rgba(59,73,75,0.25)] flex flex-col">
-                <span className="text-[10px] font-mono uppercase tracking-widest text-[#00F0FF] mb-1">Active Visitors</span>
-                <div className="flex items-baseline space-x-2">
-                  <span className="text-2xl font-bold text-white font-mono">12.4k</span>
-                  <span className="text-emerald-400 text-[10px] font-bold">+18.2%</span>
-                </div>
+            <div className="flex items-center gap-6 text-xs font-mono text-[var(--vz-text-secondary)] shrink-0">
+              <div>
+                <p className="text-[var(--vz-text-tertiary)]">Published Scenes</p>
+                <p className="text-xl font-bold text-[var(--vz-text-primary)] tabular-nums">
+                  {experienceOptions.length}
+                </p>
               </div>
-              <div className="p-4 rounded-xl bg-[rgba(53,52,54,0.4)] backdrop-blur-md border border-[rgba(59,73,75,0.25)] flex flex-col">
-                <span className="text-[10px] font-mono uppercase tracking-widest text-[#ffaaf8] mb-1">Spatial FPS Avg</span>
-                <div className="flex items-baseline space-x-2">
-                  <span className="text-2xl font-bold text-white font-mono">59.8</span>
-                  <span className="text-[#b9cacb] text-[10px] uppercase">fps</span>
-                </div>
+              <div className="h-8 w-px bg-[var(--vz-border)]" aria-hidden="true" />
+              <div>
+                <p className="text-[var(--vz-text-tertiary)]">Export Format</p>
+                <p className="text-xl font-bold text-[var(--vz-text-primary)]">
+                  Vector SVG
+                </p>
               </div>
             </div>
           </div>
         </header>
 
-        {/* Generator Interface Grid */}
+        {/* WORKBENCH GRID */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column: Configuration Controls (7 cols) */}
-          <div className="lg:col-span-7 space-y-6">
-            <div className="p-8 rounded-2xl bg-[rgba(32,31,32,0.6)] backdrop-blur-xl border border-[rgba(59,73,75,0.3)] space-y-8 relative overflow-hidden shadow-[0_10px_30px_rgba(0,0,0,0.5)]">
-              {/* Technical Glow Watermark */}
-              <div className="absolute top-0 right-0 p-6 opacity-10 pointer-events-none">
-                <Cpu className="w-32 h-32 text-[#00F0FF]" />
-              </div>
-
-              {/* 01. Select Project Essence */}
-              <div className="space-y-3">
-                <label className="text-xs font-mono uppercase tracking-widest text-[#00F0FF] flex items-center gap-2">
-                  <span>01. Select Project Essence</span>
-                </label>
-                <div className="relative">
-                  <select
-                    value={selectedProjectId}
-                    onChange={(e) => handleSelectProject(e.target.value)}
-                    className="w-full bg-[#0e0e0f] border border-[#3b494b] focus:border-[#00F0FF] focus:ring-1 focus:ring-[#00F0FF] text-[#f4f6ff] font-medium py-3.5 px-4 rounded-xl appearance-none transition-all outline-none cursor-pointer"
+          {/* LEFT: CONFIGURATION */}
+          <div className="lg:col-span-7 rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-6 sm:p-8 space-y-8">
+            {/* 01. Published Experience Selector */}
+            <div className="space-y-2.5">
+              <label
+                htmlFor="experience-select"
+                className="block text-xs font-mono text-[var(--vz-accent)]"
+              >
+                01. Select Published Experience
+              </label>
+              <select
+                id="experience-select"
+                value={selectedExperience?.slug || ''}
+                onChange={(e) => {
+                  setSelectedSlug(e.target.value);
+                  setShareNote('');
+                }}
+                className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] px-4 py-3 text-sm font-medium focus:outline-none focus:border-[var(--vz-accent)] transition-colors cursor-pointer"
+              >
+                {experienceOptions.map((opt) => (
+                  <option
+                    key={opt.slug}
+                    value={opt.slug}
+                    className="bg-[var(--vz-bg-surface)] text-[var(--vz-text-primary)]"
                   >
-                    {SAMPLE_PROJECTS.map((project) => (
-                      <option key={project.id} value={project.id} className="bg-[#e5e2e3] text-white">
-                        {project.name} ({project.category})
-                      </option>
-                    ))}
-                  </select>
-                  <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-[#00F0FF]">
-                    <Sliders className="w-4 h-4" />
-                  </div>
-                </div>
-              </div>
-
-              {/* 02. Choose Deployment Mode */}
-              <div className="space-y-3">
-                <label className="text-xs font-mono uppercase tracking-widest text-[#00F0FF]">
-                  02. Choose Deployment Mode
-                </label>
-                <div className="grid grid-cols-2 gap-4">
-                  <button
-                    type="button"
-                    onClick={() => setMode('webxr')}
-                    className={`flex flex-col items-center justify-center p-5 rounded-xl border transition-all text-center cursor-pointer ${
-                      mode === 'webxr'
-                        ? 'border-[#00F0FF] bg-[#00F0FF]/10 text-white shadow-[0_0_20px_rgba(0,240,255,0.15)]'
-                        : 'border-[#3b494b] bg-[#e5e2e3]/40 text-[#b9cacb] hover:border-[#00F0FF]/50 hover:bg-[#e5e2e3]'
-                    }`}
-                  >
-                    <Eye className={`w-6 h-6 mb-2 ${mode === 'webxr' ? 'text-[#00F0FF]' : 'text-[#b9cacb]'}`} />
-                    <span className="font-bold text-sm">WebXR (VR)</span>
-                    <span className="text-[10px] uppercase tracking-wider opacity-60 mt-1">Immersive 6DoF Mode</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setMode('webar')}
-                    className={`flex flex-col items-center justify-center p-5 rounded-xl border transition-all text-center cursor-pointer ${
-                      mode === 'webar'
-                        ? 'border-[#00F0FF] bg-[#00F0FF]/10 text-white shadow-[0_0_20px_rgba(0,240,255,0.15)]'
-                        : 'border-[#3b494b] bg-[#e5e2e3]/40 text-[#b9cacb] hover:border-[#00F0FF]/50 hover:bg-[#e5e2e3]'
-                    }`}
-                  >
-                    <Smartphone className={`w-6 h-6 mb-2 ${mode === 'webar' ? 'text-[#00F0FF]' : 'text-[#b9cacb]'}`} />
-                    <span className="font-bold text-sm">WebAR (Reality)</span>
-                    <span className="text-[10px] uppercase tracking-wider opacity-60 mt-1">Pass-through Mobile Mode</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 03. AR Placement Anchor (When WebAR selected) */}
-              {mode === 'webar' && (
-                <div className="space-y-3">
-                  <label className="text-xs font-mono uppercase tracking-widest text-[#b9cacb]">
-                    AR Surface Calibration
-                  </label>
-                  <div className="grid grid-cols-3 gap-3">
-                    {(['floor', 'tabletop', 'wall'] as const).map((anchor) => (
-                      <button
-                        key={anchor}
-                        type="button"
-                        onClick={() => setArPlacement(anchor)}
-                        className={`py-2 px-3 rounded-lg text-xs font-mono uppercase tracking-wider border transition-all cursor-pointer ${
-                          arPlacement === anchor
-                            ? 'border-[#00F0FF] bg-[#00F0FF]/20 text-[#00F0FF]'
-                            : 'border-[#3b494b] text-[#b9cacb] hover:border-white/30'
-                        }`}
-                      >
-                        {anchor}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                    {opt.title} — {opt.serviceLabel} ({opt.projectName})
+                  </option>
+                ))}
+              </select>
+              {selectedExperience && (
+                <p className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                  {selectedExperience.serviceLabel} · {selectedExperience.engine}
+                </p>
               )}
+            </div>
 
-              {/* 04. Link Parameter Tuning */}
-              <div className="space-y-6 pt-2">
-                <label className="text-xs font-mono uppercase tracking-widest text-[#00F0FF]">
-                  03. Link Parameter Tuning
-                </label>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Custom Slug */}
-                  <div className="space-y-2">
-                    <span className="text-[11px] font-mono uppercase tracking-widest opacity-70">Custom Slug</span>
-                    <div className="flex items-center bg-[#0e0e0f] border border-[#3b494b] focus-within:border-[#00F0FF] rounded-xl px-3.5 py-2.5 transition-colors">
-                      <span className="text-[#b9cacb] text-xs font-mono pr-1 select-none">viztr.io/</span>
-                      <input
-                        type="text"
-                        value={slug}
-                        onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))}
-                        className="bg-transparent border-none focus:ring-0 p-0 text-sm font-bold text-[#00F0FF] w-full font-mono outline-none"
-                        placeholder="my-architecture-tour"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Expiry Protocol */}
-                  <div className="space-y-2">
-                    <span className="text-[11px] font-mono uppercase tracking-widest opacity-70">Expiry Protocol</span>
-                    <div className="flex items-center bg-[#0e0e0f] border border-[#3b494b] focus-within:border-[#00F0FF] rounded-xl px-3.5 py-2.5 transition-colors">
-                      <input
-                        type="date"
-                        value={expiryDate}
-                        onChange={(e) => setExpiryDate(e.target.value)}
-                        className="bg-transparent border-none focus:ring-0 p-0 text-sm font-bold text-[#f4f6ff] w-full outline-none"
-                      />
-                      <Calendar className="w-4 h-4 text-[#00F0FF] opacity-60 ml-2" />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Password Encryption Toggle */}
-                <div className="p-4 bg-[#0e0e0f] rounded-xl border border-[#3b494b] space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-3">
-                      <Lock className="w-5 h-5 text-[#ffaaf8]" />
-                      <div>
-                        <p className="text-sm font-bold text-white">Password Encryption</p>
-                        <p className="text-[11px] opacity-60">Secure link access for high-confidentiality enterprise clients</p>
-                      </div>
-                    </div>
+            {/* 02. Preferred Device Entry Mode */}
+            <div className="space-y-3">
+              <p className="text-xs font-mono text-[var(--vz-accent)]">
+                02. Entry Mode Hint
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[
+                  {
+                    id: 'default' as const,
+                    label: 'Auto-Detect',
+                    caption: 'Adapts to visitor device',
+                    icon: QrCode,
+                  },
+                  {
+                    id: 'webxr' as const,
+                    label: 'WebXR 3D',
+                    caption: 'Interactive orbit & VR',
+                    icon: Eye,
+                  },
+                  {
+                    id: 'webar' as const,
+                    label: 'WebAR Mobile',
+                    caption: 'Tabletop or floor scale',
+                    icon: Smartphone,
+                  },
+                ].map((opt) => {
+                  const Icon = opt.icon;
+                  const active = launchMode === opt.id;
+                  return (
                     <button
+                      key={opt.id}
                       type="button"
-                      onClick={() => setEnablePassword(!enablePassword)}
-                      className={`w-12 h-6 flex items-center rounded-full p-1 transition-colors cursor-pointer ${
-                        enablePassword ? 'bg-[#00F0FF]' : 'bg-[#353436]'
+                      onClick={() => setLaunchMode(opt.id)}
+                      className={`p-4 rounded-lg border text-left transition-colors cursor-pointer space-y-1.5 ${
+                        active
+                          ? 'border-[var(--vz-accent)] bg-[var(--vz-bg-elevated)] text-[var(--vz-text-primary)]'
+                          : 'border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] text-[var(--vz-text-secondary)] hover:border-[var(--vz-accent)]/60'
                       }`}
                     >
-                      <div
-                        className={`bg-black w-4 h-4 rounded-full shadow-md transform transition-transform ${
-                          enablePassword ? 'translate-x-6' : 'translate-x-0'
+                      <Icon
+                        className={`w-4 h-4 ${
+                          active ? 'text-[var(--vz-accent)]' : 'text-[var(--vz-text-tertiary)]'
                         }`}
                       />
+                      <p className="text-sm font-semibold text-[var(--vz-text-primary)]">
+                        {opt.label}
+                      </p>
+                      <p className="text-xs text-[var(--vz-text-tertiary)]">
+                        {opt.caption}
+                      </p>
                     </button>
-                  </div>
+                  );
+                })}
+              </div>
+            </div>
 
-                  {enablePassword && (
-                    <div className="pt-2">
-                      <input
-                        type="password"
-                        placeholder="Enter link password..."
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="w-full bg-[#e5e2e3] border border-[#3b494b] text-white px-3 py-2 rounded-lg text-sm focus:border-[#00F0FF] outline-none"
-                      />
-                    </div>
-                  )}
+            {/* AR Placement Anchor */}
+            {launchMode === 'webar' && (
+              <div className="space-y-2.5">
+                <p className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                  WebAR Surface Anchor
+                </p>
+                <div className="inline-flex items-center gap-1 p-1 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]">
+                  {(['tabletop', 'floor', 'wall'] as const).map((anchor) => (
+                    <button
+                      key={anchor}
+                      type="button"
+                      onClick={() => setArPlacement(anchor)}
+                      className={`px-3.5 py-1.5 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                        arPlacement === anchor
+                          ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] font-semibold'
+                          : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
+                      }`}
+                    >
+                      {anchor}
+                    </button>
+                  ))}
                 </div>
               </div>
+            )}
 
-              {/* Action Button */}
-              <button
-                type="button"
-                onClick={handleInitializeLink}
-                disabled={isGenerating}
-                className="w-full py-4 px-6 bg-gradient-to-r from-[#00F0FF] to-[#00a3ad] hover:from-[#3df4ff] hover:to-[#00bac6] text-[#00363a] font-extrabold text-sm uppercase tracking-[0.2em] rounded-xl shadow-[0_0_30px_rgba(0,240,255,0.25)] hover:scale-[1.01] active:scale-[0.99] transition-all flex items-center justify-center gap-3 cursor-pointer"
+            {/* 03. Campaign Attribution Tag */}
+            <div className="space-y-2.5">
+              <label
+                htmlFor="campaign-ref"
+                className="block text-xs font-mono text-[var(--vz-accent)]"
               >
-                {isGenerating ? (
-                  <>
-                    <RefreshCw className="w-5 h-5 animate-spin" />
-                    <span>Processing Spatial Assets...</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-5 h-5" />
-                    <span>Initialize Link Generation</span>
-                  </>
-                )}
-              </button>
+                03. Optional Print or Campaign Tag
+              </label>
+              <input
+                id="campaign-ref"
+                type="text"
+                value={utmSource}
+                onChange={(e) => setUtmSource(e.target.value)}
+                placeholder="e.g. brochure-2026, sales-gallery, investor-deck"
+                maxLength={48}
+                className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] placeholder:text-[var(--vz-text-tertiary)] px-4 py-3 text-sm focus:outline-none focus:border-[var(--vz-accent)] transition-colors"
+              />
+              <p className="text-xs text-[var(--vz-text-tertiary)]">
+                Appends a clean <span className="font-mono">?ref=</span> parameter so your team can track brochure, signage, and deck scans.
+              </p>
+            </div>
 
-              {statusMessage && (
-                <div className="p-3 bg-[#00F0FF]/10 border border-[#00F0FF]/30 rounded-xl text-xs font-mono text-[#00F0FF] flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                  <span>{statusMessage}</span>
-                </div>
+            {/* Direct Link Box */}
+            <div className="pt-4 border-t border-[var(--vz-border)] space-y-3">
+              <p className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                Generated Experience URL
+              </p>
+              <div className="flex items-center gap-2 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] px-3.5 py-2.5">
+                <span className="text-xs font-mono text-[var(--vz-text-primary)] truncate flex-1">
+                  {fullUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy URL</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              {shareNote && (
+                <p className="text-xs font-mono text-[var(--vz-accent)]" role="status">
+                  {shareNote}
+                </p>
               )}
             </div>
           </div>
 
-          {/* Right Column: Visual Preview & Generated QR Code (5 cols) */}
+          {/* RIGHT: SCENE PREVIEW & QR CARD */}
           <div className="lg:col-span-5 space-y-6">
-            {/* Project Preview HUD Frame */}
-            <div className="relative p-1 rounded-xl bg-gradient-to-b from-[#00F0FF]/30 via-transparent to-[#3b494b]/30">
-              <div className="aspect-video relative rounded-lg overflow-hidden bg-black group border border-[#3b494b]/50">
-                <img
-                  src={selectedProject.previewUrl}
-                  alt={selectedProject.name}
-                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#131314] via-black/30 to-transparent" />
-
-                {/* HUD Corners */}
-                <div className="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-[#00F0FF]" />
-                <div className="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-[#00F0FF]" />
-                <div className="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-[#00F0FF]" />
-                <div className="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-[#00F0FF]" />
-
-                {/* Status Overlay */}
-                <div className="absolute bottom-4 left-4 right-4 flex justify-between items-end">
-                  <div>
-                    <p className="text-[10px] font-mono uppercase tracking-widest text-[#00F0FF] font-bold">
-                      Spatial Stream Live
+            {selectedExperience && (
+              <div className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] overflow-hidden">
+                <div className="relative aspect-[16/9] w-full bg-[#0A0D10]">
+                  <Image
+                    src={selectedExperience.heroImage}
+                    alt={selectedExperience.title}
+                    fill
+                    sizes="(max-width: 1024px) 100vw, 40vw"
+                    referrerPolicy="no-referrer"
+                    className="object-cover"
+                  />
+                  <div
+                    className="absolute inset-0 bg-gradient-to-t from-[#0A0D10] via-[#0A0D10]/30 to-transparent"
+                    aria-hidden="true"
+                  />
+                  <div className="absolute bottom-4 left-4 right-4 text-[#F3F0E9]">
+                    <p className="text-xs font-mono text-[#63D7E8]">
+                      {selectedExperience.serviceLabel} · {selectedExperience.projectName}
                     </p>
-                    <p className="text-xs font-bold text-white font-mono">
-                      {selectedProject.lod}
+                    <p className="font-display text-lg font-bold leading-snug">
+                      {selectedExperience.title}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1 text-[10px] font-mono text-emerald-400 bg-black/60 px-2 py-1 rounded border border-emerald-500/30">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span>60 FPS</span>
-                  </div>
                 </div>
-              </div>
-            </div>
 
-            {/* Generated Destination & QR Portal */}
-            <div className="p-6 rounded-2xl bg-[rgba(32,31,32,0.6)] backdrop-blur-xl border border-[rgba(59,73,75,0.3)] border-l-4 border-l-[#00F0FF] space-y-6 shadow-xl">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-mono uppercase tracking-widest text-[#00F0FF]">
-                  Generated Destination
-                </h3>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#353436] text-[#b9cacb]">
-                  {mode.toUpperCase()}
-                </span>
-              </div>
-
-              <div className="flex flex-col items-center justify-center space-y-4">
-                {/* QR Code Container */}
-                <div className="p-3 bg-[#131314] rounded-2xl border-2 border-[#00F0FF]/50 shadow-[0_0_35px_rgba(0,240,255,0.2)] relative group">
-                  {qrSvg ? (
-                    <div
-                      className="w-40 h-40 rounded-xl overflow-hidden [&>svg]:w-full [&>svg]:h-full"
-                      dangerouslySetInnerHTML={{ __html: qrSvg }}
-                    />
-                  ) : (
-                    <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(fullUrl)}&bgcolor=13-13-14&color=0-240-255`}
-                      alt="WebAR Portal QR"
-                      className="w-40 h-40 rounded-xl"
-                    />
-                  )}
-                  <div className="absolute -top-2 -right-2 bg-[#00F0FF] text-[#00363a] p-1.5 rounded-full shadow-lg">
-                    <Smartphone className="w-3.5 h-3.5" />
+                <div className="p-6 sm:p-8 flex flex-col items-center text-center space-y-5">
+                  <div className="p-3 rounded-xl bg-white border border-[var(--vz-border)]">
+                    {qrSvg ? (
+                      <div
+                        className="w-44 h-44 [&>svg]:w-full [&>svg]:h-full"
+                        aria-label={`QR code for ${selectedExperience.title}`}
+                        dangerouslySetInnerHTML={{ __html: qrSvg }}
+                      />
+                    ) : (
+                      <div className="w-44 h-44 flex items-center justify-center text-xs font-mono text-[#101316]">
+                        Generating QR...
+                      </div>
+                    )}
                   </div>
-                </div>
-                <p className="text-[11px] text-[#b9cacb] text-center font-mono">
-                  Scan with any iOS / Android camera to instantly launch {mode === 'webar' ? 'WebAR' : 'WebXR'}
-                </p>
 
-                {/* Link URL Box & Copy */}
-                <div className="w-full space-y-3">
-                  <div className="bg-[#0e0e0f] p-3 rounded-xl border border-[#3b494b] flex items-center justify-between">
-                    <span className="text-xs font-mono font-bold text-[#00F0FF] truncate pr-3">
-                      {fullUrl}
-                    </span>
+                  <p className="text-xs text-[var(--vz-text-secondary)] max-w-xs leading-relaxed">
+                    Scan with any iOS or Android camera to open this published scene directly in the mobile browser.
+                  </p>
+
+                  <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                     <button
                       type="button"
-                      onClick={handleCopyLink}
-                      className="flex items-center space-x-1 px-2.5 py-1 rounded bg-[#00F0FF]/15 hover:bg-[#00F0FF]/30 text-[#00F0FF] text-[11px] font-mono font-bold transition-all cursor-pointer flex-shrink-0"
+                      onClick={handleDownloadQr}
+                      disabled={!qrSvg}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
-                      {copied ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-400" />
-                          <span className="text-emerald-400">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy</span>
-                        </>
-                      )}
+                      <Download className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+                      <span>Save SVG</span>
                     </button>
-                  </div>
 
-                  {/* Share & Open Actions */}
-                  <div className="grid grid-cols-2 gap-3">
                     <button
                       type="button"
-                      onClick={() => {
-                        if (navigator.share) {
-                          navigator.share({ title: selectedProject.name, url: fullUrl });
-                        } else {
-                          handleCopyLink();
-                        }
-                      }}
-                      className="flex items-center justify-center space-x-2 py-2.5 px-3 rounded-xl bg-[#e5e2e3] border border-[#3b494b] hover:border-[#00F0FF] hover:text-[#00F0FF] text-xs font-mono uppercase tracking-wider transition-all cursor-pointer"
+                      onClick={handleShare}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      <Share2 className="w-3.5 h-3.5" />
-                      <span>Share Link</span>
+                      <Share2 className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+                      <span>Share</span>
                     </button>
 
                     <Link
-                      href={fullUrl}
-                      target="_blank"
-                      className="flex items-center justify-center space-x-2 py-2.5 px-3 rounded-xl bg-[#e5e2e3] border border-[#3b494b] hover:border-[#00F0FF] hover:text-[#00F0FF] text-xs font-mono uppercase tracking-wider transition-all"
+                      href={relativePath}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:opacity-90 text-[var(--vz-accent-contrast)] text-xs font-semibold transition-opacity whitespace-nowrap"
                     >
-                      <span>Preview</span>
+                      <span>Open Live</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </Link>
                   </div>
                 </div>
               </div>
-            </div>
-
-            {/* Telemetry & Optimization Status Box */}
-            <div className="p-5 rounded-2xl bg-[rgba(28,27,28,0.7)] border border-[rgba(59,73,75,0.2)] space-y-3">
-              <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[#b9cacb]">
-                <span className="flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-[#00F0FF]" />
-                  <span>Draco Compression Status</span>
-                </span>
-                <span className="text-[#00F0FF] font-bold">92% Reduced</span>
-              </div>
-              <div className="w-full h-1.5 bg-[#353436] rounded-full overflow-hidden">
-                <div className="w-11/12 h-full bg-gradient-to-r from-[#00F0FF] to-[#3df4ff] shadow-[0_0_10px_#00F0FF]" />
-              </div>
-              <p className="text-[11px] text-[#b9cacb] leading-relaxed opacity-70">
-                Spatial mesh stream optimized with GPU LOD mipmaps. Compatible with Safari (QuickLook/USDZ), Chrome WebXR, and Vision Pro.
-              </p>
-            </div>
+            )}
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -8,7 +8,8 @@ import {
   deleteProject,
 } from '@/lib/projectsStore';
 import type { VtedProject } from '@/lib/vted-types';
-import { requireAuth, sanitizeString, validateEnum } from '@/lib/api-guard';
+import { requireAuth, requireStaff, sanitizeString, validateEnum } from '@/lib/api-guard';
+import { verifyProjectAccess } from '@/lib/auth/project-access';
 
 export async function GET(req: NextRequest) {
   const guard = await requireAuth(req);
@@ -18,10 +19,16 @@ export async function GET(req: NextRequest) {
   const id = searchParams.get('id');
   try {
     if (id) {
+      const access = await verifyProjectAccess(guard.userId, id, guard.role, 'read');
+      if (!access.allowed) {
+        return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+      }
       const p = await getProject(id);
       if (!p) return NextResponse.json({ success: false, error: 'not found' }, { status: 404 });
       return NextResponse.json({ success: true, project: p });
     }
+    const staffGuard = await requireStaff(req);
+    if (staffGuard.error) return staffGuard.error;
     const list = await getProjects();
     return NextResponse.json({ success: true, count: list.length, projects: list });
   } catch (err: any) {
@@ -30,7 +37,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   try {
@@ -62,13 +69,18 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   try {
     const body = await req.json();
     if (!body.id || typeof body.id !== 'string') {
       return NextResponse.json({ success: false, error: 'id required' }, { status: 400 });
+    }
+
+    const access = await verifyProjectAccess(guard.userId, body.id, guard.role, 'write');
+    if (!access.allowed) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
     const patch: Partial<VtedProject> = {};

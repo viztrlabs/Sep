@@ -1,13 +1,18 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceClient } from '@/lib/services/client';
+import { getAdminServiceClient } from '@/lib/services/client';
+import { enforceRateLimitAsync } from '@/lib/api-guard';
 import { getCanonicalExperienceBySlug } from '@/lib/xr/service-viewers';
+import { getXRLinkCookieName, verifyXRLinkSessionToken } from '@/lib/client-auth';
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  const rateLimited = await enforceRateLimitAsync(req, 'experiences:public:get', 60, 60_000);
+  if (rateLimited) return rateLimited;
+
   try {
     const { slug } = await params;
     const cleanSlug = String(slug || '').trim().toLowerCase();
@@ -15,7 +20,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Invalid experience slug' }, { status: 400 });
     }
 
-    const svc = getServiceClient();
+    const svc = getAdminServiceClient('experiences:public-read');
     if (svc) {
       const { data: experience, error } = await svc
         .from('experiences')
@@ -25,6 +30,35 @@ export async function GET(
         .maybeSingle();
 
       if (!error && experience) {
+        const cfg = (experience.config && typeof experience.config === 'object' ? experience.config : {}) as Record<string, any>;
+        if (cfg.expiresAt && new Date(cfg.expiresAt).getTime() <= Date.now()) {
+          return NextResponse.json({ success: false, error: 'Experience link expired', expired: true }, { status: 410 });
+        }
+
+        const isPasswordProtected = Boolean(cfg.passwordProtected) || experience.is_public === false;
+        if (isPasswordProtected) {
+          const cookieToken = req.cookies.get(getXRLinkCookieName(cleanSlug))?.value;
+          const verified = verifyXRLinkSessionToken(cookieToken, cleanSlug);
+          if (!verified) {
+            return NextResponse.json({
+              success: true,
+              passwordRequired: true,
+              source: 'supabase',
+              experience: {
+                id: experience.id,
+                slug: experience.slug,
+                title: experience.title,
+                description: experience.description,
+                status: experience.status,
+                thumbnail_url: experience.thumbnail_url,
+              },
+            });
+          }
+        }
+
+        const { accessPasswordHash: _hash, ...safeCfg } = cfg;
+        const safeExperience = { ...experience, config: safeCfg };
+
         const { data: config } = await svc
           .from('experience_configs')
           .select('*')
@@ -33,8 +67,9 @@ export async function GET(
 
         return NextResponse.json({
           success: true,
+          passwordRequired: false,
           source: 'supabase',
-          experience,
+          experience: safeExperience,
           config: config || { config: experience.metadata?.config || {} },
         });
       }

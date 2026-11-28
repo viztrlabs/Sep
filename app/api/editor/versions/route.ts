@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/api-guard';
+import { requireStaff } from '@/lib/api-guard';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { z } from 'zod';
 
@@ -13,7 +13,7 @@ const RollbackSchema = z.object({
  * Get version history for a scene.
  */
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   const supabaseAdmin = getSupabaseAdmin();
@@ -73,7 +73,7 @@ export async function GET(req: NextRequest) {
  * Rollback a scene to a previous version.
  */
 export async function POST(req: NextRequest) {
-  const guard = await requireAuth(req);
+  const guard = await requireStaff(req);
   if (guard.error) return guard.error;
 
   const supabaseAdmin = getSupabaseAdmin();
