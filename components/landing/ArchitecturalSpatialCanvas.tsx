@@ -1,0 +1,2922 @@
+'use client';
+
+import React, { useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
+import Image from 'next/image';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
+import { RotateCcw, Sun, Moon, Layers, ChevronDown, ChevronUp, Move3d } from 'lucide-react';
+import { UNIFIED_SPATIAL_NODES, type VRSceneLayerMode } from '@/lib/spatial-assets';
+
+export type { VRSceneLayerMode };
+export type SpatialLightingMode = 'twilight' | 'golden' | 'clay';
+export type CameraPresetKey = 'hero' | 'cantilever' | 'aerial' | 'living' | 'suite';
+export type SpatialRenderMode = 'architectural' | 'ar-sim' | 'vr' | 'splat';
+export type VRNavMode = 'teleport' | 'free-fly';
+export type VREyeLevel = 'standing' | 'seated';
+export type ARScaleMode = 'tabletop' | 'full-scale';
+
+interface WebXRHitTestSourceLike {
+  cancel?: () => void;
+}
+
+interface WebXRHitTestResultLike {
+  getPose: (baseSpace: XRReferenceSpace) => { transform: { matrix: Float32Array } } | null;
+}
+
+interface WebXRFrameLike {
+  getHitTestResults?: (source: WebXRHitTestSourceLike) => WebXRHitTestResultLike[];
+}
+
+interface WebXRSessionInitLike {
+  requiredFeatures?: string[];
+  optionalFeatures?: string[];
+  domOverlay?: { root: HTMLElement };
+}
+
+export interface VRWaypoint {
+  id: string;
+  label: string;
+  pos: [number, number, number];
+  lookAt: [number, number, number];
+  floorY: number;
+  panoramaUrl: string;
+}
+
+export const VR_WAYPOINTS: VRWaypoint[] = [
+  ...UNIFIED_SPATIAL_NODES.map((node) => ({
+    id: node.id,
+    label: node.shortName,
+    pos: node.vrPos,
+    lookAt: node.vrLookAt,
+    floorY: node.vrFloorY,
+    panoramaUrl: node.panoramaUrl,
+  })),
+  {
+    id: 'forecourt',
+    label: 'Arrival Forecourt',
+    pos: [0.4, 1.6, 9.6],
+    lookAt: [0.4, 2.2, 0.2],
+    floorY: 0.0,
+    panoramaUrl: '/images/viztr/hero-pavilion.jpg',
+  },
+];
+
+export interface SpatialViewportHandle {
+  setLightingMode: (mode: SpatialLightingMode) => void;
+  goToPreset: (preset: CameraPresetKey) => void;
+  teleportToWaypoint: (waypointId: string) => void;
+  setVrNavMode: (mode: VRNavMode) => void;
+  setVrEyeLevel: (level: VREyeLevel) => void;
+  setVrLayerMode: (mode: VRSceneLayerMode) => void;
+  setArScaleMode: (mode: ARScaleMode) => void;
+  loadModelUrl: (url: string, label?: string) => Promise<{ ok: boolean; triangles: number; error?: string }>;
+  resetToProceduralModel: () => void;
+  loadPanoramaUrl: (url: string) => void;
+  launchWebXRSession: () => Promise<'started' | 'unsupported' | 'error'>;
+  endWebXRSession: () => Promise<void>;
+  launchWebXRARSession: (overlayRoot?: HTMLElement | null) => Promise<'started' | 'unsupported' | 'error'>;
+  endWebXRARSession: () => Promise<void>;
+  setSplatBudget: (budget: number) => void;
+  zoomBy: (factor: number) => void;
+  setFov: (fov: number) => void;
+  recenter: () => void;
+}
+
+export interface SpatialRuntimeTelemetry {
+  fps: number;
+  frameTimeMs: number;
+  webgl2: boolean;
+  webgpuSupported: boolean;
+  isSoftwareGl: boolean;
+  activeSplatCount: number;
+  assetsLoaded: boolean;
+  vrHeadsetSupported: boolean;
+  vrSessionActive: boolean;
+  vrLayerMode: VRSceneLayerMode;
+  cameraYawDeg: number;
+  importedModelLabel: string | null;
+  panoramaReady: boolean;
+  arSupported: boolean;
+  arSessionActive: boolean;
+  arSurfaceDetected: boolean;
+  arModelPlaced: boolean;
+}
+
+export interface ArchitecturalSpatialCanvasProps {
+  className?: string;
+  compact?: boolean;
+  initialMode?: SpatialLightingMode;
+  renderMode?: SpatialRenderMode;
+  arScaleMode?: ARScaleMode;
+  vrNavMode?: VRNavMode;
+  vrEyeLevel?: VREyeLevel;
+  vrLayerMode?: VRSceneLayerMode;
+  activeTourNodeId?: string;
+  panoramaUrl?: string;
+  gyroEnabled?: boolean;
+  showOrbitLines?: boolean;
+  fov?: number;
+  splatBudget?: number;
+  hideInternalDock?: boolean;
+  fallbackImage?: string;
+  title?: string;
+  onTelemetry?: (metrics: SpatialRuntimeTelemetry) => void;
+  onWaypointChange?: (waypointId: string) => void;
+  onLightingCycle?: (mode: SpatialLightingMode) => void;
+}
+
+export const CAMERA_PRESETS: Record<
+  CameraPresetKey,
+  { label: string; pos: [number, number, number]; target: [number, number, number] }
+> = {
+  hero: { label: 'Exterior Hero', pos: [12.5, 6.2, 14.5], target: [0, 2.2, 0] },
+  cantilever: { label: 'Cantilever', pos: [-10.8, 4.4, 11.2], target: [0.6, 2.5, -0.4] },
+  aerial: { label: 'Twilight Aerial', pos: [14.0, 14.8, 12.2], target: [0, 1.4, 0] },
+  living: { label: 'Double-Height Living', pos: [5.4, 2.8, 7.2], target: [-0.2, 2.3, -0.8] },
+  suite: { label: 'Master Suite', pos: [7.8, 6.4, 6.8], target: [1.6, 5.4, -0.4] },
+};
+
+const _targetPos = new THREE.Vector3();
+const _targetLook = new THREE.Vector3();
+const _zoomDir = new THREE.Vector3();
+const _moveForward = new THREE.Vector3();
+const _moveRight = new THREE.Vector3();
+const _moveDelta = new THREE.Vector3();
+const _worldUp = new THREE.Vector3(0, 1, 0);
+const _pointerNdc = new THREE.Vector2();
+const _camDir = new THREE.Vector3();
+const _arcStart = new THREE.Vector3();
+const _arcMid = new THREE.Vector3();
+const _arcPoint = new THREE.Vector3();
+const _hitPos = new THREE.Vector3();
+const _hitQuat = new THREE.Quaternion();
+const _hitScale = new THREE.Vector3();
+const _hitEuler = new THREE.Euler();
+const _xrTempMatrix = new THREE.Matrix4();
+const _xrRayOrigin = new THREE.Vector3();
+const _xrRayDir = new THREE.Vector3();
+const _xrTeleportTarget = new THREE.Vector3();
+const _yawDir = new THREE.Vector3();
+
+function detectWebGLInfo(): { isSoftwareGl: boolean; webgl2: boolean; webgpuSupported: boolean } {
+  const webgpuSupported = typeof navigator !== 'undefined' && 'gpu' in navigator;
+  try {
+    const probeCanvas = document.createElement('canvas');
+    const gl2 = probeCanvas.getContext('webgl2');
+    const gl = gl2 || probeCanvas.getContext('webgl');
+    if (!gl) return { isSoftwareGl: true, webgl2: false, webgpuSupported };
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return {
+      isSoftwareGl: /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu),
+      webgl2: Boolean(gl2),
+      webgpuSupported,
+    };
+  } catch {
+    return { isSoftwareGl: true, webgl2: false, webgpuSupported };
+  }
+}
+
+function createConcreteTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#7f8488';
+    ctx.fillRect(0, 0, 512, 512);
+    const plankHeight = 32;
+    for (let y = 0; y < 512; y += plankHeight) {
+      const shade = 118 + ((y * 7) % 18);
+      ctx.fillStyle = `rgb(${shade}, ${shade + 2}, ${shade + 4})`;
+      ctx.fillRect(0, y, 512, plankHeight - 1);
+      ctx.fillStyle = 'rgba(20, 24, 28, 0.22)';
+      ctx.fillRect(0, y + plankHeight - 1, 512, 1.5);
+    }
+    for (let i = 0; i < 1600; i++) {
+      const x = (i * 197) % 512;
+      const y = (i * 353) % 512;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+    ctx.fillStyle = 'rgba(24, 28, 32, 0.35)';
+    for (let y = 16; y < 512; y += 64) {
+      for (let x = 48; x < 512; x += 128) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1.5);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(128, 128, 24, 128, 128, 124);
+    grad.addColorStop(0, 'rgba(6, 9, 12, 0.72)');
+    grad.addColorStop(0.55, 'rgba(6, 9, 12, 0.32)');
+    grad.addColorStop(1, 'rgba(6, 9, 12, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createTwilightSkyDome(): { mesh: THREE.Mesh; material: THREE.ShaderMaterial } {
+  const geo = new THREE.SphereGeometry(96, 32, 20);
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uZenithColor: { value: new THREE.Color('#060a14') },
+      uMidColor: { value: new THREE.Color('#0f1d34') },
+      uHorizonColor: { value: new THREE.Color('#1d3a54') },
+      uGroundColor: { value: new THREE.Color('#0a101d') },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uZenithColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uGroundColor;
+      varying vec3 vWorldPos;
+      void main() {
+        vec3 dir = normalize(vWorldPos);
+        float h = dir.y;
+        vec3 col = mix(uGroundColor, uHorizonColor, smoothstep(-0.18, 0.04, h));
+        col = mix(col, uMidColor, smoothstep(0.03, 0.28, h));
+        col = mix(col, uZenithColor, smoothstep(0.24, 0.78, h));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.renderOrder = -10;
+  return { mesh, material };
+}
+
+function createHumanScaleReference(): { group: THREE.Group; materials: THREE.Material[] } {
+  // Architectural 1:1 human scale wireframe silhouette (1.75m total height, 1.60m eye line)
+  const group = new THREE.Group();
+  const wireMat = new THREE.LineBasicMaterial({
+    color: '#00e5ff',
+    transparent: true,
+    opacity: 0.72,
+  });
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: '#00e5ff',
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.55,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: '#22d3ee',
+    transparent: true,
+    opacity: 0.12,
+    depthWrite: false,
+  });
+
+  const addWirePart = (geo: THREE.BufferGeometry, y: number, x = 0) => {
+    const edges = new THREE.EdgesGeometry(geo, 16);
+    const lines = new THREE.LineSegments(edges, wireMat);
+    lines.position.set(x, y, 0);
+    group.add(lines);
+
+    const ghost = new THREE.Mesh(geo, coreMat);
+    ghost.position.set(x, y, 0);
+    group.add(ghost);
+  };
+
+  // Footplate scale ring (0.0m)
+  const baseRing = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.42, 32), ringMat);
+  baseRing.rotation.x = -Math.PI / 2;
+  baseRing.position.y = 0.01;
+  group.add(baseRing);
+
+  // Legs (0.0m -> 0.88m)
+  addWirePart(new THREE.CylinderGeometry(0.065, 0.055, 0.88, 8), 0.44, -0.11);
+  addWirePart(new THREE.CylinderGeometry(0.065, 0.055, 0.88, 8), 0.44, 0.11);
+
+  // Torso (0.88m -> 1.46m)
+  addWirePart(new THREE.CylinderGeometry(0.19, 0.14, 0.58, 10), 1.17, 0);
+
+  // Head (center 1.62m -> 1.75m crown, eye line 1.60m)
+  addWirePart(new THREE.IcosahedronGeometry(0.115, 1), 1.62, 0);
+
+  // 1.60m eye-level calibration halo & vertical height rod (1.75m)
+  const eyeHalo = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.285, 32), ringMat);
+  eyeHalo.rotation.x = -Math.PI / 2;
+  eyeHalo.position.y = 1.6;
+  group.add(eyeHalo);
+
+  const rodPts = [
+    new THREE.Vector3(0.45, 0, 0),
+    new THREE.Vector3(0.45, 1.75, 0),
+    new THREE.Vector3(0.36, 1.75, 0),
+    new THREE.Vector3(0.54, 1.75, 0),
+    new THREE.Vector3(0.45, 1.6, 0),
+    new THREE.Vector3(0.35, 1.6, 0),
+  ];
+  const rodGeo = new THREE.BufferGeometry().setFromPoints(rodPts);
+  const rodLines = new THREE.LineSegments(rodGeo, wireMat);
+  group.add(rodLines);
+
+  group.position.set(2.9, 0.45, 2.35);
+  return { group, materials: [wireMat, ringMat, coreMat] };
+}
+
+interface GaussianSplatRig {
+  points: THREE.Points;
+  maxAllocated: number;
+  material: THREE.ShaderMaterial;
+  setDrawBudget: (requestedCount: number, isSoftwareGl: boolean) => number;
+  sortByCamera: (camPos: THREE.Vector3) => void;
+}
+
+function createGaussianSplatRig(isSoftwareGl: boolean, pixelRatio: number): GaussianSplatRig {
+  const maxAllocated = isSoftwareGl ? 24000 : 500000;
+  const positions = new Float32Array(maxAllocated * 3);
+  const colors = new Float32Array(maxAllocated * 3);
+  const scales = new Float32Array(maxAllocated);
+  const alphas = new Float32Array(maxAllocated);
+
+  let seed = 4219;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  const volumes: Array<{
+    cx: number;
+    cy: number;
+    cz: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    rgb: [number, number, number];
+    weight: number;
+    scaleBase: number;
+    alphaBase: number;
+  }> = [
+    { cx: 0, cy: 0.35, cz: 0, sx: 13.8, sy: 0.68, sz: 9.8, rgb: [0.28, 0.33, 0.39], weight: 0.14, scaleBase: 1.15, alphaBase: 0.86 },
+    { cx: 1.8, cy: 0.72, cz: 3.1, sx: 8.3, sy: 0.14, sz: 2.35, rgb: [0.2, 0.78, 0.9], weight: 0.1, scaleBase: 0.95, alphaBase: 0.88 },
+    { cx: -1.1, cy: 2.6, cz: -2.95, sx: 8.5, sy: 3.65, sz: 0.65, rgb: [0.76, 0.74, 0.7], weight: 0.14, scaleBase: 1.0, alphaBase: 0.9 },
+    { cx: -0.2, cy: 2.6, cz: -0.4, sx: 7.6, sy: 3.2, sz: 4.2, rgb: [0.99, 0.72, 0.4], weight: 0.18, scaleBase: 1.05, alphaBase: 0.78 },
+    { cx: 0.9, cy: 4.45, cz: -0.15, sx: 12.4, sy: 0.48, sz: 6.3, rgb: [0.86, 0.84, 0.8], weight: 0.13, scaleBase: 0.95, alphaBase: 0.92 },
+    { cx: 2.1, cy: 5.95, cz: -0.5, sx: 7.9, sy: 2.68, sz: 4.45, rgb: [0.64, 0.76, 0.85], weight: 0.15, scaleBase: 1.0, alphaBase: 0.82 },
+    { cx: 0.2, cy: 2.55, cz: 1.76, sx: 7.6, sy: 3.45, sz: 0.18, rgb: [0.44, 0.88, 0.96], weight: 0.08, scaleBase: 0.85, alphaBase: 0.62 },
+    { cx: -7.2, cy: 2.6, cz: -0.4, sx: 2.4, sy: 4.5, sz: 5.4, rgb: [0.22, 0.46, 0.38], weight: 0.04, scaleBase: 1.35, alphaBase: 0.76 },
+    { cx: 7.9, cy: 2.5, cz: -1.1, sx: 2.2, sy: 4.2, sz: 4.8, rgb: [0.24, 0.48, 0.4], weight: 0.04, scaleBase: 1.35, alphaBase: 0.76 },
+  ];
+
+  const cumulative: number[] = [];
+  let sumW = 0;
+  for (const v of volumes) {
+    sumW += v.weight;
+    cumulative.push(sumW);
+  }
+
+  for (let i = 0; i < maxAllocated; i++) {
+    const rPick = rand() * sumW;
+    let vIdx = 0;
+    while (vIdx < cumulative.length - 1 && rPick > cumulative[vIdx]) {
+      vIdx++;
+    }
+    const vol = volumes[vIdx];
+
+    const shell = rand() > 0.28;
+    let dx = (rand() - 0.5) * vol.sx;
+    let dy = (rand() - 0.5) * vol.sy;
+    let dz = (rand() - 0.5) * vol.sz;
+    if (shell) {
+      const face = Math.floor(rand() * 3);
+      if (face === 0) dx = (rand() > 0.5 ? 0.5 : -0.5) * vol.sx + (rand() - 0.5) * 0.14;
+      if (face === 1) dy = (rand() > 0.5 ? 0.5 : -0.5) * vol.sy + (rand() - 0.5) * 0.14;
+      if (face === 2) dz = (rand() > 0.5 ? 0.5 : -0.5) * vol.sz + (rand() - 0.5) * 0.14;
+    }
+
+    positions[i * 3] = vol.cx + dx;
+    positions[i * 3 + 1] = vol.cy + dy;
+    positions[i * 3 + 2] = vol.cz + dz;
+
+    const jitter = (rand() - 0.5) * 0.14;
+    colors[i * 3] = Math.min(1, Math.max(0, vol.rgb[0] + jitter));
+    colors[i * 3 + 1] = Math.min(1, Math.max(0, vol.rgb[1] + jitter));
+    colors[i * 3 + 2] = Math.min(1, Math.max(0, vol.rgb[2] + jitter));
+
+    scales[i] = vol.scaleBase * (0.65 + rand() * 0.85);
+    alphas[i] = vol.alphaBase * (0.72 + rand() * 0.28);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aScale', new THREE.BufferAttribute(scales, 1));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
+
+  const indices = new Uint32Array(maxAllocated);
+  for (let i = 0; i < maxAllocated; i++) indices[i] = i;
+  const indexAttr = new THREE.BufferAttribute(indices, 1);
+  geo.setIndex(indexAttr);
+
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uPointScale: { value: (isSoftwareGl ? 72.0 : 48.0) * pixelRatio },
+      uOpacityBoost: { value: 0.92 },
+    },
+    vertexShader: `
+      attribute float aScale;
+      attribute float aAlpha;
+      varying vec3 vColor;
+      varying float vAlpha;
+      uniform float uPointScale;
+      void main() {
+        vColor = color;
+        vAlpha = aAlpha;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        float dist = max(1.2, -mvPosition.z);
+        gl_PointSize = clamp((uPointScale * aScale) / dist, 1.4, 24.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+      uniform float uOpacityBoost;
+      void main() {
+        vec2 c = gl_PointCoord * 2.0 - 1.0;
+        float r2 = dot(c, c);
+        if (r2 > 1.0) discard;
+        float gauss = exp(-3.8 * r2);
+        float alpha = gauss * vAlpha * uOpacityBoost;
+        if (alpha < 0.03) discard;
+        gl_FragColor = vec4(vColor, alpha);
+      }
+    `,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+
+  const points = new THREE.Points(geo, material);
+  points.visible = false;
+  points.frustumCulled = false;
+
+  let currentDrawCount = Math.min(180000, maxAllocated);
+  geo.setDrawRange(0, currentDrawCount);
+
+  const BUCKET_COUNT = 256;
+  const bucketCounts = new Int32Array(BUCKET_COUNT);
+  const bucketOffsets = new Int32Array(BUCKET_COUNT);
+  const lastSortDir = new THREE.Vector3(0, 0, 1);
+
+  const sortByCamera = (camPos: THREE.Vector3) => {
+    _camDir.copy(camPos).normalize();
+    if (_camDir.dot(lastSortDir) > 0.965) return;
+    lastSortDir.copy(_camDir);
+
+    const n = currentDrawCount;
+    const dx = _camDir.x;
+    const dy = _camDir.y;
+    const dz = _camDir.z;
+
+    bucketCounts.fill(0);
+    const minProj = -14.0;
+    const invRange = (BUCKET_COUNT - 1) / 28.0;
+
+    for (let i = 0; i < n; i++) {
+      const p = positions[i * 3] * dx + positions[i * 3 + 1] * dy + positions[i * 3 + 2] * dz;
+      const b = Math.min(BUCKET_COUNT - 1, Math.max(0, ((p - minProj) * invRange) | 0));
+      bucketCounts[b]++;
+    }
+
+    let running = 0;
+    for (let b = 0; b < BUCKET_COUNT; b++) {
+      bucketOffsets[b] = running;
+      running += bucketCounts[b];
+    }
+
+    for (let i = 0; i < n; i++) {
+      const p = positions[i * 3] * dx + positions[i * 3 + 1] * dy + positions[i * 3 + 2] * dz;
+      const b = Math.min(BUCKET_COUNT - 1, Math.max(0, ((p - minProj) * invRange) | 0));
+      indices[bucketOffsets[b]++] = i;
+    }
+
+    indexAttr.needsUpdate = true;
+  };
+
+  const setDrawBudget = (requestedCount: number, softGl: boolean): number => {
+    const clampedRequest = Math.min(500000, Math.max(50000, Math.round(requestedCount)));
+    const drawCount = softGl
+      ? Math.min(maxAllocated, Math.max(6000, Math.round((clampedRequest / 500000) * maxAllocated)))
+      : Math.min(maxAllocated, clampedRequest);
+    currentDrawCount = drawCount;
+    geo.setDrawRange(0, drawCount);
+    const densityRatio = (clampedRequest - 50000) / 450000;
+    const baseSize = softGl ? 74.0 : 58.0 - densityRatio * 20.0;
+    material.uniforms.uPointScale.value = baseSize * pixelRatio;
+    lastSortDir.set(0, 0, 0);
+    return softGl ? clampedRequest : drawCount;
+  };
+
+  return {
+    points,
+    maxAllocated,
+    material,
+    setDrawBudget,
+    sortByCamera,
+  };
+}
+
+const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, ArchitecturalSpatialCanvasProps>(
+  function ArchitecturalSpatialCanvas(
+    {
+      className = '',
+      compact = false,
+      initialMode = 'twilight',
+      renderMode = 'architectural',
+      arScaleMode = 'tabletop',
+      vrNavMode = 'teleport',
+      vrEyeLevel = 'standing',
+      vrLayerMode = 'geometry-3d',
+      activeTourNodeId = 'salon',
+      panoramaUrl = '/images/viztr/xr-virtual-tour.jpg',
+      gyroEnabled = false,
+      showOrbitLines = false,
+      fov = 42,
+      splatBudget = 200000,
+      hideInternalDock = false,
+      fallbackImage = '/images/viztr/hero-pavilion.jpg',
+      title = 'Nordic Cliffside Pavilion · Real-Time WebGL',
+      onTelemetry,
+      onWaypointChange,
+      onLightingCycle,
+    },
+    ref
+  ) {
+    const mountRef = useRef<HTMLDivElement | null>(null);
+    const [lightingMode, setLightingMode] = useState<SpatialLightingMode>(initialMode);
+    const [activePreset, setActivePreset] = useState<CameraPresetKey>('hero');
+    const [dockCollapsed, setDockCollapsed] = useState(false);
+    const [webglUnavailable, setWebglUnavailable] = useState(false);
+    const onTelemetryRef = useRef(onTelemetry);
+    onTelemetryRef.current = onTelemetry;
+    const onWaypointChangeRef = useRef(onWaypointChange);
+    onWaypointChangeRef.current = onWaypointChange;
+    const onLightingCycleRef = useRef(onLightingCycle);
+    onLightingCycleRef.current = onLightingCycle;
+
+    const controlsApiRef = useRef<{
+      setMode: (mode: SpatialLightingMode) => void;
+      setRenderMode: (mode: SpatialRenderMode, force?: boolean) => void;
+      setVrNavMode: (mode: VRNavMode) => void;
+      setVrEyeLevel: (level: VREyeLevel) => void;
+      setVrLayerMode: (mode: VRSceneLayerMode) => void;
+      setArScaleMode: (mode: ARScaleMode) => void;
+      setGyroEnabled: (enabled: boolean) => void;
+      loadModelUrl: (url: string, label?: string) => Promise<{ ok: boolean; triangles: number; error?: string }>;
+      resetToProceduralModel: () => void;
+      loadPanoramaUrl: (url: string) => void;
+      setOrbitVisible: (visible: boolean) => void;
+      goToPreset: (preset: CameraPresetKey) => void;
+      teleportToWaypoint: (waypointId: string) => void;
+      launchWebXRSession: () => Promise<'started' | 'unsupported' | 'error'>;
+      endWebXRSession: () => Promise<void>;
+      launchWebXRARSession: (overlayRoot?: HTMLElement | null) => Promise<'started' | 'unsupported' | 'error'>;
+      endWebXRARSession: () => Promise<void>;
+      setSplatBudget: (budget: number) => void;
+      zoomBy: (factor: number) => void;
+      setFov: (nextFov: number) => void;
+    } | null>(null);
+
+    useImperativeHandle(ref, () => ({
+      setLightingMode: (mode) => {
+        setLightingMode(mode);
+        controlsApiRef.current?.setMode(mode);
+      },
+      goToPreset: (preset) => {
+        setActivePreset(preset);
+        controlsApiRef.current?.goToPreset(preset);
+      },
+      teleportToWaypoint: (waypointId) => {
+        controlsApiRef.current?.teleportToWaypoint(waypointId);
+      },
+      setVrNavMode: (mode) => {
+        controlsApiRef.current?.setVrNavMode(mode);
+      },
+      setVrEyeLevel: (level) => {
+        controlsApiRef.current?.setVrEyeLevel(level);
+      },
+      setVrLayerMode: (mode) => {
+        controlsApiRef.current?.setVrLayerMode(mode);
+      },
+      setArScaleMode: (mode) => {
+        controlsApiRef.current?.setArScaleMode(mode);
+      },
+      loadModelUrl: async (url, label) => {
+        if (!controlsApiRef.current) return { ok: false, triangles: 0, error: 'WebGL runtime not mounted' };
+        return controlsApiRef.current.loadModelUrl(url, label);
+      },
+      resetToProceduralModel: () => {
+        controlsApiRef.current?.resetToProceduralModel();
+      },
+      loadPanoramaUrl: (url) => {
+        controlsApiRef.current?.loadPanoramaUrl(url);
+      },
+      launchWebXRSession: async () => {
+        if (!controlsApiRef.current) return 'unsupported';
+        return controlsApiRef.current.launchWebXRSession();
+      },
+      endWebXRSession: async () => {
+        await controlsApiRef.current?.endWebXRSession();
+      },
+      launchWebXRARSession: async (overlayRoot?: HTMLElement | null) => {
+        if (!controlsApiRef.current) return 'unsupported';
+        return controlsApiRef.current.launchWebXRARSession(overlayRoot);
+      },
+      endWebXRARSession: async () => {
+        await controlsApiRef.current?.endWebXRARSession();
+      },
+      setSplatBudget: (budget) => {
+        controlsApiRef.current?.setSplatBudget(budget);
+      },
+      zoomBy: (factor) => {
+        controlsApiRef.current?.zoomBy(factor);
+      },
+      setFov: (nextFov) => {
+        controlsApiRef.current?.setFov(nextFov);
+      },
+      recenter: () => {
+        setActivePreset('hero');
+        controlsApiRef.current?.goToPreset('hero');
+      },
+    }));
+
+    useEffect(() => {
+      const container = mountRef.current;
+      if (!container) return;
+
+      const { isSoftwareGl, webgl2, webgpuSupported } = detectWebGLInfo();
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: !isSoftwareGl,
+          powerPreference: 'high-performance',
+          alpha: true,
+        });
+      } catch {
+        setWebglUnavailable(true);
+        return;
+      }
+
+      const pixelRatio = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setClearColor('#090D16', 1);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.setPixelRatio(pixelRatio);
+      renderer.shadowMap.enabled = !isSoftwareGl;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      const width = Math.max(container.clientWidth, 320);
+      const height = Math.max(container.clientHeight, 240);
+      renderer.setSize(width, height);
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      renderer.domElement.style.display = 'block';
+      renderer.domElement.style.touchAction = 'none';
+      container.innerHTML = '';
+      container.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      const bgTwilight = new THREE.Color('#090D16');
+      const bgGolden = new THREE.Color('#161920');
+      const bgClay = new THREE.Color('#141922');
+      scene.background = bgTwilight.clone();
+      scene.fog = new THREE.FogExp2('#0c1424', 0.012);
+
+      // Subtle Twilight HDRI Sky Dome + Synchronized 360° Equirectangular VR Photo Sphere
+      const skyDome = createTwilightSkyDome();
+      scene.add(skyDome.mesh);
+
+      const vrPanoramaGeo = new THREE.SphereGeometry(48, 48, 32);
+      vrPanoramaGeo.scale(-1, 1, 1);
+      const vrPanoramaMat = new THREE.MeshBasicMaterial({
+        color: '#ffffff',
+        side: THREE.FrontSide,
+        depthWrite: false,
+      });
+      const vrPanoramaSphere = new THREE.Mesh(vrPanoramaGeo, vrPanoramaMat);
+      vrPanoramaSphere.visible = false;
+      vrPanoramaSphere.renderOrder = -6;
+      scene.add(vrPanoramaSphere);
+
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+      pmremGenerator.dispose();
+
+      // WebXR Camera Rig (keeps OrbitControls in world coords on desktop, enables 6DOF teleport & snap-turn in VR)
+      const cameraRig = new THREE.Group();
+      scene.add(cameraRig);
+
+      const camera = new THREE.PerspectiveCamera(fov, width / height, 0.12, 220);
+      camera.position.set(...CAMERA_PRESETS.hero.pos);
+      cameraRig.add(camera);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(...CAMERA_PRESETS.hero.target);
+      controls.enableDamping = !isSoftwareGl;
+      controls.dampingFactor = 0.065;
+      controls.enablePan = true;
+      controls.minDistance = 5.5;
+      controls.maxDistance = 30;
+      controls.maxPolarAngle = Math.PI * 0.485;
+      controls.minPolarAngle = 0.18;
+      controls.update();
+
+      // Three-Point Architectural Lighting Rig + Interior Ceiling Downlight Fill
+      const hemiLight = new THREE.HemisphereLight('#86BBD8', '#1C222D', 0.78);
+      scene.add(hemiLight);
+
+      const keyLight = new THREE.DirectionalLight('#FFE4C4', 1.9);
+      keyLight.position.set(16, 18, 12);
+      keyLight.castShadow = !isSoftwareGl;
+      keyLight.shadow.mapSize.width = 1024;
+      keyLight.shadow.mapSize.height = 1024;
+      keyLight.shadow.camera.near = 2;
+      keyLight.shadow.camera.far = 55;
+      keyLight.shadow.camera.left = -15;
+      keyLight.shadow.camera.right = 15;
+      keyLight.shadow.camera.top = 15;
+      keyLight.shadow.camera.bottom = -15;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.02;
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight('#00e5ff', 0.82);
+      rimLight.position.set(-14, 9, -12);
+      scene.add(rimLight);
+
+      const interiorWarmLight = new THREE.PointLight('#FFB973', 20, 20, 1.7);
+      interiorWarmLight.position.set(0.4, 3.6, 0.2);
+      scene.add(interiorWarmLight);
+
+      const salonFillLight = new THREE.PointLight('#FFD7A8', 11, 16, 1.8);
+      salonFillLight.position.set(-2.6, 3.6, -0.6);
+      scene.add(salonFillLight);
+
+      // Procedural Textures & PBR Materials
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      const concreteTex = createConcreteTexture(maxAniso);
+      const contactTex = createContactShadowTexture();
+
+      const concreteMat = new THREE.MeshStandardMaterial({
+        color: '#C6C2B9',
+        map: concreteTex,
+        roughness: 0.84,
+        metalness: 0.05,
+      });
+      const darkStoneMat = new THREE.MeshStandardMaterial({
+        color: '#2B313A',
+        roughness: 0.76,
+        metalness: 0.1,
+      });
+      const bronzeMat = new THREE.MeshStandardMaterial({
+        color: '#3B3632',
+        roughness: 0.25,
+        metalness: 0.88,
+      });
+      const timberMat = new THREE.MeshStandardMaterial({
+        color: '#8C6A4A',
+        roughness: 0.64,
+        metalness: 0.04,
+      });
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: '#9FD4DF',
+        roughness: 0.08,
+        metalness: 0.08,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+        ior: 1.5,
+        transmission: isSoftwareGl ? 0 : 0.72,
+        transparent: true,
+        opacity: isSoftwareGl ? 0.34 : 0.92,
+        depthWrite: false,
+      });
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: '#132833',
+        roughness: 0.09,
+        metalness: 0.75,
+      });
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: '#FFE8C2',
+        emissive: '#FFAF56',
+        emissiveIntensity: 2.1,
+        roughness: 0.3,
+        metalness: 0,
+      });
+      const downlightTrimMat = new THREE.MeshStandardMaterial({
+        color: '#1b222c',
+        roughness: 0.4,
+        metalness: 0.75,
+      });
+      const foliageMat = new THREE.MeshStandardMaterial({
+        color: '#2A3F38',
+        roughness: 0.88,
+        metalness: 0.02,
+      });
+
+      const claySolidMat = new THREE.MeshStandardMaterial({
+        color: '#D7D4CE',
+        roughness: 0.88,
+        metalness: 0.02,
+      });
+      const clayGlassMat = new THREE.MeshStandardMaterial({
+        color: '#8E99A2',
+        roughness: 0.35,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      const wireframeMat = new THREE.LineBasicMaterial({
+        color: '#00e5ff',
+        transparent: true,
+        opacity: 0.52,
+      });
+      const hybridGhostMat = new THREE.MeshBasicMaterial({
+        color: '#00e5ff',
+        transparent: true,
+        opacity: 0.12,
+        depthWrite: false,
+      });
+
+      // Infinite Dark Grid Floor (#0e1422 with #00e5ff cyan accents)
+      const siteGroup = new THREE.Group();
+      scene.add(siteGroup);
+
+      const groundGeo = new THREE.CircleGeometry(82, 56);
+      const groundMat = new THREE.MeshStandardMaterial({
+        color: '#0e1422',
+        roughness: 0.92,
+        metalness: 0.06,
+      });
+      const groundMesh = new THREE.Mesh(groundGeo, groundMat);
+      groundMesh.rotation.x = -Math.PI / 2;
+      groundMesh.position.y = 0;
+      groundMesh.receiveShadow = true;
+      siteGroup.add(groundMesh);
+
+      const gridHelper = new THREE.GridHelper(72, 72, '#00e5ff', '#162840');
+      gridHelper.position.y = 0.02;
+      const gridMats = Array.isArray(gridHelper.material) ? gridHelper.material : [gridHelper.material];
+      gridMats.forEach((m) => {
+        m.transparent = true;
+        m.opacity = 0.46;
+      });
+      siteGroup.add(gridHelper);
+
+      const contactGeo = new THREE.PlaneGeometry(18, 14);
+      const contactMat = new THREE.MeshBasicMaterial({
+        map: contactTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.78,
+      });
+      const contactPlane = new THREE.Mesh(contactGeo, contactMat);
+      contactPlane.rotation.x = -Math.PI / 2;
+      contactPlane.position.y = 0.04;
+      siteGroup.add(contactPlane);
+
+      // Orbit Trajectory Ring & Waypoint Markers
+      const orbitOverlay = new THREE.Group();
+      orbitOverlay.visible = showOrbitLines;
+      scene.add(orbitOverlay);
+
+      const ringGeo = new THREE.RingGeometry(10.8, 10.94, 72);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#00e5ff',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.65,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = -Math.PI / 2;
+      ringMesh.position.y = 0.08;
+      orbitOverlay.add(ringMesh);
+
+      const outerRingGeo = new THREE.RingGeometry(14.5, 14.58, 72);
+      const outerRingMat = new THREE.MeshBasicMaterial({
+        color: '#63D7E8',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.25,
+      });
+      const outerRingMesh = new THREE.Mesh(outerRingGeo, outerRingMat);
+      outerRingMesh.rotation.x = -Math.PI / 2;
+      outerRingMesh.position.y = 0.07;
+      orbitOverlay.add(outerRingMesh);
+
+      // AR Tabletop Reticle & Scale Anchor (shown ONLY when SIMULATE AR / WebAR is active)
+      const arOverlay = new THREE.Group();
+      arOverlay.visible = renderMode === 'ar-sim';
+      scene.add(arOverlay);
+
+      const arRingGeo = new THREE.RingGeometry(8.5, 8.85, 64);
+      const arRingMat = new THREE.MeshBasicMaterial({
+        color: '#00e5ff',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+      });
+      const arRing = new THREE.Mesh(arRingGeo, arRingMat);
+      arRing.rotation.x = -Math.PI / 2;
+      arRing.position.y = 0.09;
+      arOverlay.add(arRing);
+
+      const arCornerGeo = new THREE.BoxGeometry(1.1, 0.06, 0.14);
+      const arCornerMat = new THREE.MeshBasicMaterial({ color: '#63D7E8' });
+      [
+        [-7.5, -5.5],
+        [7.5, -5.5],
+        [-7.5, 5.5],
+        [7.5, 5.5],
+      ].forEach(([cx, cz]) => {
+        const cornerA = new THREE.Mesh(arCornerGeo, arCornerMat);
+        cornerA.position.set(cx, 0.1, cz);
+        arOverlay.add(cornerA);
+        const cornerB = new THREE.Mesh(arCornerGeo, arCornerMat);
+        cornerB.rotation.y = Math.PI / 2;
+        cornerB.position.set(cx, 0.1, cz);
+        arOverlay.add(cornerB);
+      });
+
+      // Real-world WebXR immersive-ar hit-test placement reticle (18cm radius cyan surface ring)
+      const arHitReticle = new THREE.Group();
+      arHitReticle.matrixAutoUpdate = false;
+      arHitReticle.visible = false;
+      const arHitRing = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.18, 40), arRingMat);
+      arHitRing.rotation.x = -Math.PI / 2;
+      arHitReticle.add(arHitRing);
+      const arHitDot = new THREE.Mesh(new THREE.CircleGeometry(0.025, 20), arCornerMat);
+      arHitDot.rotation.x = -Math.PI / 2;
+      arHitDot.position.y = 0.002;
+      arHitReticle.add(arHitDot);
+      scene.add(arHitReticle);
+
+      // VR 1:1 Teleport Waypoints + Human 1:1 Scale Wireframe + Live Parabolic Teleport Arc
+      const vrWaypointOverlay = new THREE.Group();
+      vrWaypointOverlay.visible = renderMode === 'vr';
+      scene.add(vrWaypointOverlay);
+
+      const humanScaleRef = createHumanScaleReference();
+      vrWaypointOverlay.add(humanScaleRef.group);
+
+      const vrHitTargets: THREE.Mesh[] = [];
+      const vrOuterRingGeo = new THREE.RingGeometry(0.58, 0.72, 40);
+      const vrInnerDiscGeo = new THREE.CircleGeometry(0.3, 32);
+      const vrBeaconGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.45, 12);
+      const vrRingMat = new THREE.MeshBasicMaterial({
+        color: '#00e5ff',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const vrDiscMat = new THREE.MeshBasicMaterial({
+        color: '#63D7E8',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.25,
+      });
+      const vrBeaconMat = new THREE.MeshBasicMaterial({
+        color: '#00e5ff',
+        transparent: true,
+        opacity: 0.52,
+      });
+      const vrHitMat = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const vrHitGeo = new THREE.CircleGeometry(1.0, 24);
+
+      VR_WAYPOINTS.forEach((wp) => {
+        const wpGroup = new THREE.Group();
+        wpGroup.position.set(wp.pos[0], wp.floorY + 0.09, wp.pos[2]);
+
+        const ring = new THREE.Mesh(vrOuterRingGeo, vrRingMat);
+        ring.rotation.x = -Math.PI / 2;
+        wpGroup.add(ring);
+
+        const disc = new THREE.Mesh(vrInnerDiscGeo, vrDiscMat);
+        disc.rotation.x = -Math.PI / 2;
+        disc.position.y = 0.01;
+        wpGroup.add(disc);
+
+        const beacon = new THREE.Mesh(vrBeaconGeo, vrBeaconMat);
+        beacon.position.y = 0.23;
+        wpGroup.add(beacon);
+
+        const hitMesh = new THREE.Mesh(vrHitGeo, vrHitMat);
+        hitMesh.rotation.x = -Math.PI / 2;
+        hitMesh.position.y = 0.04;
+        hitMesh.userData.waypointId = wp.id;
+        wpGroup.add(hitMesh);
+        vrHitTargets.push(hitMesh);
+
+        vrWaypointOverlay.add(wpGroup);
+      });
+
+      // Dynamic Parabolic Teleport Arc + Live Floor Cursor Reticle
+      const ARC_SEGMENTS = 24;
+      const arcPositions = new Float32Array((ARC_SEGMENTS + 1) * 3);
+      const arcGeo = new THREE.BufferGeometry();
+      arcGeo.setAttribute('position', new THREE.BufferAttribute(arcPositions, 3));
+      const arcMat = new THREE.LineBasicMaterial({
+        color: '#00e5ff',
+        transparent: true,
+        opacity: 0.88,
+      });
+      const teleportArcLine = new THREE.Line(arcGeo, arcMat);
+      teleportArcLine.visible = false;
+      teleportArcLine.frustumCulled = false;
+      scene.add(teleportArcLine);
+
+      const cursorReticleGroup = new THREE.Group();
+      cursorReticleGroup.visible = false;
+      const cursorRing = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.44, 32), vrRingMat);
+      cursorRing.rotation.x = -Math.PI / 2;
+      cursorReticleGroup.add(cursorRing);
+      const cursorDot = new THREE.Mesh(new THREE.CircleGeometry(0.11, 20), vrRingMat);
+      cursorDot.rotation.x = -Math.PI / 2;
+      cursorDot.position.y = 0.01;
+      cursorReticleGroup.add(cursorDot);
+      scene.add(cursorReticleGroup);
+
+      // Composite Multi-Part Architectural Pavilion (Procedural Built-In + Multi-Format Imported GLB/GLTF Group)
+      const pavilion = new THREE.Group();
+      scene.add(pavilion);
+
+      const proceduralPavilionGroup = new THREE.Group();
+      pavilion.add(proceduralPavilionGroup);
+
+      const importedModelGroup = new THREE.Group();
+      importedModelGroup.visible = false;
+      pavilion.add(importedModelGroup);
+
+      const originalMaterials = new Map<THREE.Mesh, THREE.Material>();
+      const wireframeOverlays: THREE.LineSegments[] = [];
+      const importedOriginalMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+      const importedWireframeOverlays: THREE.LineSegments[] = [];
+      const baseTeleportableFloors: THREE.Object3D[] = [groundMesh];
+      const teleportableFloors: THREE.Object3D[] = [groundMesh];
+
+      const addPart = (
+        geometry: THREE.BufferGeometry,
+        material: THREE.Material,
+        pos: [number, number, number],
+        options?: { cast?: boolean; receive?: boolean; isGlass?: boolean; addWire?: boolean; walkableFloor?: boolean }
+      ) => {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(pos[0], pos[1], pos[2]);
+        mesh.castShadow = options?.cast ?? true;
+        mesh.receiveShadow = options?.receive ?? true;
+        if (options?.isGlass) {
+          mesh.renderOrder = 4;
+        }
+        proceduralPavilionGroup.add(mesh);
+        originalMaterials.set(mesh, material);
+        if (options?.walkableFloor) {
+          baseTeleportableFloors.push(mesh);
+          teleportableFloors.push(mesh);
+        }
+
+        if (options?.addWire !== false) {
+          const edges = new THREE.EdgesGeometry(geometry, 24);
+          const line = new THREE.LineSegments(edges, wireframeMat);
+          line.position.copy(mesh.position);
+          line.visible = false;
+          proceduralPavilionGroup.add(line);
+          wireframeOverlays.push(line);
+        }
+        return mesh;
+      };
+
+      // 1. Stepped basalt podium & terrace slabs (walkable in VR teleport!)
+      addPart(new THREE.BoxGeometry(13.6, 0.45, 9.6), darkStoneMat, [0, 0.225, 0], { walkableFloor: true });
+      addPart(new THREE.BoxGeometry(10.8, 0.35, 7.6), concreteMat, [-0.5, 0.625, -0.3], { walkableFloor: true });
+
+      // 2. Infinity reflecting basin
+      addPart(new THREE.BoxGeometry(8.6, 0.24, 2.7), darkStoneMat, [1.8, 0.56, 3.1]);
+      addPart(new THREE.BoxGeometry(8.2, 0.06, 2.3), waterMat, [1.8, 0.7, 3.1], { cast: false, addWire: false });
+
+      // 3. Monolithic rear shear wall & stair core
+      addPart(new THREE.BoxGeometry(8.4, 3.6, 0.55), concreteMat, [-1.1, 2.6, -2.95]);
+      addPart(new THREE.BoxGeometry(0.55, 3.6, 4.9), concreteMat, [-5.0, 2.6, -0.75]);
+
+      // 4. Timber baffle ceiling + interior lounge plinth + linear cove + 6 Ceiling Recessed Downlights
+      addPart(new THREE.BoxGeometry(7.8, 0.16, 4.4), timberMat, [-0.6, 4.18, -0.45], { cast: false });
+      addPart(new THREE.BoxGeometry(2.6, 0.42, 1.35), concreteMat, [0.4, 1.01, -0.8]);
+      addPart(new THREE.BoxGeometry(7.2, 0.08, 0.18), glowMat, [-0.6, 4.08, -2.45], { cast: false, addWire: false });
+
+      const downlightCoords: Array<[number, number]> = [
+        [-3.0, -1.3],
+        [-0.6, -1.3],
+        [1.8, -1.3],
+        [-3.0, 0.6],
+        [-0.6, 0.6],
+        [1.8, 0.6],
+      ];
+      downlightCoords.forEach(([dx, dz]) => {
+        addPart(new THREE.CylinderGeometry(0.16, 0.18, 0.05, 16), downlightTrimMat, [dx, 4.09, dz], {
+          cast: false,
+          addWire: false,
+        });
+        const emitter = new THREE.Mesh(new THREE.CircleGeometry(0.115, 16), glowMat);
+        emitter.rotation.x = Math.PI / 2;
+        emitter.position.set(dx, 4.06, dz);
+        proceduralPavilionGroup.add(emitter);
+      });
+
+      // 5. Monumental cantilevered upper gallery
+      addPart(new THREE.BoxGeometry(12.2, 0.42, 6.2), concreteMat, [0.9, 4.45, -0.15]);
+      addPart(new THREE.BoxGeometry(7.8, 2.55, 4.4), concreteMat, [2.1, 5.9, -0.5]);
+      addPart(new THREE.BoxGeometry(9.2, 0.32, 5.4), darkStoneMat, [1.8, 7.32, -0.3]);
+
+      // 6. Dark anodized bronze structural fascia & mullions
+      addPart(new THREE.BoxGeometry(12.28, 0.12, 6.28), bronzeMat, [0.9, 4.66, -0.15]);
+      for (let i = -3.4; i <= 3.6; i += 1.75) {
+        addPart(new THREE.BoxGeometry(0.09, 3.45, 0.12), bronzeMat, [i, 2.52, 1.78], { addWire: false });
+      }
+      for (let i = -1.2; i <= 5.4; i += 2.2) {
+        addPart(new THREE.BoxGeometry(0.09, 2.48, 0.12), bronzeMat, [i, 5.9, 1.72], { addWire: false });
+      }
+
+      // 7. Floor-to-ceiling low-iron glazing
+      addPart(new THREE.BoxGeometry(7.5, 3.4, 0.08), glassMat, [0.1, 2.52, 1.76], {
+        cast: false,
+        receive: false,
+        isGlass: true,
+      });
+      addPart(new THREE.BoxGeometry(0.08, 3.4, 4.6), glassMat, [3.85, 2.52, -0.52], {
+        cast: false,
+        receive: false,
+        isGlass: true,
+      });
+      addPart(new THREE.BoxGeometry(7.1, 2.42, 0.08), glassMat, [2.1, 5.9, 1.71], {
+        cast: false,
+        receive: false,
+        isGlass: true,
+      });
+
+      // 8. Architectural landscape cypress clusters
+      const treePositions: Array<[number, number, number]> = [
+        [-7.4, 0, -2.2],
+        [-6.8, 0, 1.8],
+        [7.6, 0, -2.6],
+        [8.2, 0, 0.4],
+      ];
+      treePositions.forEach(([x, y, z], idx) => {
+        const h = 3.2 + (idx % 2) * 0.9;
+        addPart(new THREE.CylinderGeometry(0.08, 0.12, 0.9, 8), darkStoneMat, [x, y + 0.45, z], { addWire: false });
+        addPart(new THREE.ConeGeometry(0.68, h, 7), foliageMat, [x, y + 0.9 + h * 0.5, z], { addWire: false });
+      });
+
+      // WebXR 6DOF Motion Controllers (Quest Touch / Generic Profile), Laser Rays & Hand Tracking
+      const xrRayGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 0, -8),
+      ]);
+      const xrRayMat = new THREE.LineBasicMaterial({ color: '#00e5ff' });
+      const xrTipMat = new THREE.MeshBasicMaterial({ color: '#63D7E8' });
+      const xrTipGeo = new THREE.SphereGeometry(0.014, 12, 12);
+
+      const controllerModelFactory = new XRControllerModelFactory();
+      const handModelFactory = new XRHandModelFactory();
+
+      const xrControllers = [renderer.xr.getController(0), renderer.xr.getController(1)];
+      const xrControllerGrips = [renderer.xr.getControllerGrip(0), renderer.xr.getControllerGrip(1)];
+      const xrHands = [renderer.xr.getHand(0), renderer.xr.getHand(1)];
+
+      xrControllers.forEach((ctrl) => {
+        const ray = new THREE.Line(xrRayGeo, xrRayMat);
+        ray.name = 'xr-pointer-ray';
+        ctrl.add(ray);
+        const tip = new THREE.Mesh(xrTipGeo, xrTipMat);
+        tip.position.set(0, 0, -0.02);
+        ctrl.add(tip);
+        cameraRig.add(ctrl);
+      });
+
+      xrControllerGrips.forEach((grip) => {
+        try {
+          grip.add(controllerModelFactory.createControllerModel(grip));
+        } catch {
+          // Graceful fallback if controller profile assets are offline
+        }
+        cameraRig.add(grip);
+      });
+
+      xrHands.forEach((hand) => {
+        try {
+          hand.add(handModelFactory.createHandModel(hand, 'mesh'));
+        } catch {
+          // Graceful fallback if hand-tracking mesh profile unavailable
+        }
+        cameraRig.add(hand);
+      });
+
+      // Multi-Format Ingestion Loaders (GLTF + Draco + KTX2 + 360° TextureLoader)
+      let gltfLoader: GLTFLoader | null = null;
+      let dracoLoader: DRACOLoader | null = null;
+      let ktx2Loader: KTX2Loader | null = null;
+      const textureLoader = new THREE.TextureLoader();
+      textureLoader.setCrossOrigin('anonymous');
+      let vrPanoramaTex: THREE.Texture | null = null;
+      let loadedPanoramaUrl = '';
+      let panoramaReady = false;
+      let importedModelLabel: string | null = null;
+
+      // Lazy-created VizSplat 3D Gaussian Splatting Rig
+      let splatRig: GaussianSplatRig | null = null;
+      let currentRenderMode: SpatialRenderMode = renderMode;
+      let currentArScaleMode: ARScaleMode = arScaleMode;
+      let currentLightingMode: SpatialLightingMode = initialMode;
+      let currentVrNavMode: VRNavMode = vrNavMode;
+      let currentVrEyeLevel: VREyeLevel = vrEyeLevel;
+      let currentVrLayerMode: VRSceneLayerMode = vrLayerMode;
+      let currentGyroEnabled = gyroEnabled;
+      let currentFloorY = 0.0;
+      let activeSplatCount = splatBudget;
+      let vrHeadsetSupported = false;
+      let vrSessionActive = false;
+      let arSupported = false;
+      let arSessionActive = false;
+      let arSurfaceDetected = false;
+      let arModelPlaced = false;
+      let activeXrSession: XRSession | null = null;
+      let arHitTestSource: WebXRHitTestSourceLike | null = null;
+
+      const getEyeHeightOffset = () => (currentVrEyeLevel === 'standing' ? 1.6 : 1.15);
+
+      const ensureSplatRig = () => {
+        if (!splatRig) {
+          splatRig = createGaussianSplatRig(isSoftwareGl, pixelRatio);
+          scene.add(splatRig.points);
+          activeSplatCount = splatRig.setDrawBudget(activeSplatCount, isSoftwareGl);
+        }
+        return splatRig;
+      };
+
+      let frameId = 0;
+      let renderBusy = false;
+      let renderDirty = false;
+      let transitionActive = false;
+      let lastTime = performance.now();
+      let fpsSamples = 0;
+      let fpsWindowStart = performance.now();
+      let lastFrameMs = isSoftwareGl ? 33.3 : 16.6;
+      let lastTouchTapTime = 0;
+      let lastTouchTapPos = { x: 0, y: 0 };
+
+      const pressedKeys = new Set<string>();
+      const raycaster = new THREE.Raycaster();
+      let pointerDownPos = { x: 0, y: 0 };
+
+      const computeCameraYawDeg = () => {
+        camera.getWorldDirection(_yawDir);
+        const rad = Math.atan2(_yawDir.x, -_yawDir.z);
+        return Math.round((((rad * 180) / Math.PI) % 360 + 360) % 360);
+      };
+
+      const emitTelemetry = (fpsVal: number) => {
+        onTelemetryRef.current?.({
+          fps: fpsVal,
+          frameTimeMs: Number(lastFrameMs.toFixed(1)),
+          webgl2,
+          webgpuSupported,
+          isSoftwareGl,
+          activeSplatCount,
+          assetsLoaded: true,
+          vrHeadsetSupported,
+          vrSessionActive,
+          vrLayerMode: currentVrLayerMode,
+          cameraYawDeg: computeCameraYawDeg(),
+          importedModelLabel,
+          panoramaReady,
+          arSupported,
+          arSessionActive,
+          arSurfaceDetected,
+          arModelPlaced,
+        });
+      };
+
+      // Load and cleanly swap 360° equirectangular panorama texture onto VR Photo Sphere
+      const loadPanoramaUrl = (url: string) => {
+        if (!url || url === loadedPanoramaUrl) return;
+        loadedPanoramaUrl = url;
+        textureLoader.load(
+          url,
+          (tex) => {
+            if (!hardwareProbeMounted) {
+              tex.dispose();
+              return;
+            }
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.minFilter = THREE.LinearFilter;
+            tex.magFilter = THREE.LinearFilter;
+            const prev = vrPanoramaTex;
+            vrPanoramaTex = tex;
+            vrPanoramaMat.map = tex;
+            vrPanoramaMat.needsUpdate = true;
+            if (prev) prev.dispose();
+            panoramaReady = true;
+            emitTelemetry(isSoftwareGl ? 30 : 60);
+            requestRender();
+          },
+          undefined,
+          () => {
+            panoramaReady = false;
+          }
+        );
+      };
+
+      // Dispose any previously imported .glb/.gltf model cleanly to prevent WebGL leaks
+      const disposeImportedModel = () => {
+        importedModelGroup.traverse((obj) => {
+          if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+            obj.geometry.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => {
+              if (!m || m === claySolidMat || m === clayGlassMat || m === wireframeMat || m === hybridGhostMat) {
+                return;
+              }
+              const std = m as THREE.MeshStandardMaterial;
+              std.map?.dispose();
+              std.normalMap?.dispose();
+              std.roughnessMap?.dispose();
+              std.metalnessMap?.dispose();
+              std.emissiveMap?.dispose();
+              std.aoMap?.dispose();
+              m.dispose();
+            });
+          }
+        });
+        importedModelGroup.clear();
+        importedOriginalMaterials.clear();
+        importedWireframeOverlays.length = 0;
+        teleportableFloors.length = 0;
+        baseTeleportableFloors.forEach((f) => teleportableFloors.push(f));
+      };
+
+      const loadModelUrl = async (
+        url: string,
+        label?: string
+      ): Promise<{ ok: boolean; triangles: number; error?: string }> => {
+        try {
+          if (!gltfLoader) {
+            gltfLoader = new GLTFLoader();
+            dracoLoader = new DRACOLoader();
+            dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+            gltfLoader.setDRACOLoader(dracoLoader);
+
+            ktx2Loader = new KTX2Loader();
+            ktx2Loader.setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/');
+            ktx2Loader.detectSupport(renderer);
+            gltfLoader.setKTX2Loader(ktx2Loader);
+          }
+
+          const gltf = await gltfLoader.loadAsync(url);
+          if (!hardwareProbeMounted) return { ok: false, triangles: 0, error: 'Unmounted' };
+
+          disposeImportedModel();
+
+          const root = gltf.scene;
+          root.updateMatrixWorld(true);
+
+          // Enforce strict 1:1 metric scale (1 unit = 1 meter); only normalize obvious mm/cm exports (>250m)
+          const box = new THREE.Box3().setFromObject(root);
+          const size = box.getSize(new THREE.Vector3());
+          const maxDim = Math.max(size.x, size.y, size.z);
+          if (maxDim > 250) {
+            const unitFactor = maxDim > 2500 ? 0.001 : 0.01;
+            root.scale.multiplyScalar(unitFactor);
+            root.updateMatrixWorld(true);
+            box.setFromObject(root);
+          }
+
+          // Center horizontally on X/Z and seat lowest geometry cleanly on metric floor (y = 0)
+          const center = box.getCenter(new THREE.Vector3());
+          root.position.x -= center.x;
+          root.position.z -= center.z;
+          root.position.y -= box.min.y;
+          root.updateMatrixWorld(true);
+
+          let triangles = 0;
+          root.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              child.castShadow = !isSoftwareGl;
+              child.receiveShadow = true;
+              importedOriginalMaterials.set(child, child.material);
+
+              const geom = child.geometry as THREE.BufferGeometry;
+              if (geom.index) {
+                triangles += Math.round(geom.index.count / 3);
+              } else if (geom.attributes.position) {
+                triangles += Math.round(geom.attributes.position.count / 3);
+              }
+
+              // Register walkable horizontal floor slabs for VR teleportation
+              const meshBox = new THREE.Box3().setFromObject(child);
+              const meshSize = meshBox.getSize(new THREE.Vector3());
+              if (meshSize.x >= 2.0 && meshSize.z >= 2.0 && meshSize.y <= 1.2) {
+                teleportableFloors.push(child);
+              }
+
+              // Wireframe edge overlay for Clay & Hybrid VR modes
+              const edges = new THREE.EdgesGeometry(geom, 24);
+              const wire = new THREE.LineSegments(edges, wireframeMat);
+              wire.visible = currentLightingMode === 'clay' || (currentRenderMode === 'vr' && currentVrLayerMode === 'hybrid-overlay');
+              child.add(wire);
+              importedWireframeOverlays.push(wire);
+            }
+          });
+
+          importedModelGroup.add(root);
+          importedModelGroup.visible = true;
+          proceduralPavilionGroup.visible = false;
+          importedModelLabel = label || 'Imported 1:1 Metric 3D Asset';
+          applyLightingMode(currentLightingMode);
+          if (currentRenderMode === 'vr') {
+            applyVrLayerMode(currentVrLayerMode);
+          }
+          emitTelemetry(isSoftwareGl ? 30 : 60);
+          requestRender();
+          return { ok: true, triangles };
+        } catch (err) {
+          return {
+            ok: false,
+            triangles: 0,
+            error: err instanceof Error ? err.message : 'Failed to parse 3D model',
+          };
+        }
+      };
+
+      const resetToProceduralModel = () => {
+        disposeImportedModel();
+        importedModelGroup.visible = false;
+        proceduralPavilionGroup.visible = true;
+        importedModelLabel = null;
+        applyLightingMode(currentLightingMode);
+        if (currentRenderMode === 'vr') {
+          applyVrLayerMode(currentVrLayerMode);
+        }
+        emitTelemetry(isSoftwareGl ? 30 : 60);
+        requestRender();
+      };
+
+      // Asynchronous WebXR VR & AR Hardware Detection (never throws or blocks canvas)
+      let hardwareProbeMounted = true;
+      const navXr = (navigator as Navigator & {
+        xr?: {
+          isSessionSupported?: (mode: string) => Promise<boolean>;
+          requestSession?: (mode: string, init?: WebXRSessionInitLike) => Promise<XRSession>;
+        };
+      }).xr;
+      if (navXr?.isSessionSupported) {
+        navXr
+          .isSessionSupported('immersive-vr')
+          .then((supported) => {
+            if (!hardwareProbeMounted) return;
+            vrHeadsetSupported = Boolean(supported);
+            emitTelemetry(isSoftwareGl ? 30 : 60);
+          })
+          .catch(() => {
+            if (!hardwareProbeMounted) return;
+            vrHeadsetSupported = false;
+          });
+
+        navXr
+          .isSessionSupported('immersive-ar')
+          .then((supported) => {
+            if (!hardwareProbeMounted) return;
+            arSupported = Boolean(supported);
+            emitTelemetry(isSoftwareGl ? 30 : 60);
+          })
+          .catch(() => {
+            if (!hardwareProbeMounted) return;
+            arSupported = false;
+          });
+      }
+
+      const applyLightingMode = (mode: SpatialLightingMode) => {
+        currentLightingMode = mode;
+        const isClay = mode === 'clay';
+        const isHybridOverlay = currentRenderMode === 'vr' && currentVrLayerMode === 'hybrid-overlay';
+        wireframeOverlays.forEach((line) => {
+          line.visible = isClay || isHybridOverlay;
+        });
+        importedWireframeOverlays.forEach((line) => {
+          line.visible = isClay || isHybridOverlay;
+        });
+        originalMaterials.forEach((origMat, mesh) => {
+          mesh.material = isHybridOverlay
+            ? hybridGhostMat
+            : isClay
+            ? origMat === glassMat
+              ? clayGlassMat
+              : claySolidMat
+            : origMat;
+        });
+        importedOriginalMaterials.forEach((origMat, mesh) => {
+          mesh.material = isHybridOverlay ? hybridGhostMat : isClay ? claySolidMat : origMat;
+        });
+
+        if (mode === 'twilight') {
+          scene.background = bgTwilight.clone();
+          (scene.fog as THREE.FogExp2).color.set('#0c1424');
+          skyDome.material.uniforms.uZenithColor.value.set('#060a14');
+          skyDome.material.uniforms.uMidColor.value.set('#0f1d34');
+          skyDome.material.uniforms.uHorizonColor.value.set('#1d3a54');
+          hemiLight.color.set('#7BB6D9');
+          hemiLight.groundColor.set('#1B2026');
+          hemiLight.intensity = 0.78;
+          keyLight.color.set('#DCEBFF');
+          keyLight.intensity = 1.48;
+          keyLight.position.set(14, 17, 13);
+          rimLight.color.set('#00e5ff');
+          rimLight.intensity = 0.85;
+          interiorWarmLight.intensity = 20;
+          salonFillLight.intensity = 11;
+          renderer.toneMappingExposure = 1.15;
+        } else if (mode === 'golden') {
+          scene.background = bgGolden.clone();
+          (scene.fog as THREE.FogExp2).color.copy(bgGolden);
+          skyDome.material.uniforms.uZenithColor.value.set('#131926');
+          skyDome.material.uniforms.uMidColor.value.set('#2c2a35');
+          skyDome.material.uniforms.uHorizonColor.value.set('#5a4337');
+          hemiLight.color.set('#FFE3B8');
+          hemiLight.groundColor.set('#2C2520');
+          hemiLight.intensity = 0.82;
+          keyLight.color.set('#FFBA73');
+          keyLight.intensity = 2.45;
+          keyLight.position.set(19, 10, 14);
+          rimLight.color.set('#8AC6DE');
+          rimLight.intensity = 0.52;
+          interiorWarmLight.intensity = 9;
+          salonFillLight.intensity = 6;
+          renderer.toneMappingExposure = 1.16;
+        } else {
+          scene.background = bgClay.clone();
+          (scene.fog as THREE.FogExp2).color.copy(bgClay);
+          skyDome.material.uniforms.uZenithColor.value.set('#10151e');
+          skyDome.material.uniforms.uMidColor.value.set('#1b222e');
+          skyDome.material.uniforms.uHorizonColor.value.set('#26303d');
+          hemiLight.color.set('#E6ECF2');
+          hemiLight.groundColor.set('#24292E');
+          hemiLight.intensity = 0.95;
+          keyLight.color.set('#FFFFFF');
+          keyLight.intensity = 1.65;
+          keyLight.position.set(15, 20, 15);
+          rimLight.color.set('#00e5ff');
+          rimLight.intensity = 0.58;
+          interiorWarmLight.intensity = 0;
+          salonFillLight.intensity = 0;
+          renderer.toneMappingExposure = 1.05;
+        }
+        requestRender();
+      };
+
+      const teleportToPoint = (x: number, floorY: number, z: number, lookAt?: [number, number, number]) => {
+        currentFloorY = floorY;
+        const eyeY = floorY + getEyeHeightOffset();
+        const clampedX = THREE.MathUtils.clamp(x, -16, 16);
+        const clampedZ = THREE.MathUtils.clamp(z, -14, 16);
+
+        _targetPos.set(clampedX, eyeY, clampedZ);
+        if (lookAt) {
+          _moveForward
+            .set(lookAt[0] - clampedX, lookAt[1] - eyeY, lookAt[2] - clampedZ)
+            .normalize()
+            .multiplyScalar(2.4);
+        } else {
+          camera.getWorldDirection(_moveForward);
+          _moveForward.y = 0;
+          if (_moveForward.lengthSq() < 0.001) {
+            _moveForward.set(0, 0, -1);
+          } else {
+            _moveForward.normalize();
+          }
+          _moveForward.multiplyScalar(2.4);
+        }
+        _targetLook.copy(_targetPos).add(_moveForward);
+
+        if (isSoftwareGl) {
+          camera.position.copy(_targetPos);
+          controls.target.copy(_targetLook);
+          transitionActive = false;
+        } else {
+          transitionActive = true;
+        }
+        lastTime = performance.now();
+        requestRender();
+      };
+
+      const teleportToWaypoint = (waypointId: string, notifyParent = true) => {
+        const wp = VR_WAYPOINTS.find((w) => w.id === waypointId) || VR_WAYPOINTS[0];
+        if (wp.panoramaUrl) {
+          loadPanoramaUrl(wp.panoramaUrl);
+        }
+        if (vrSessionActive) {
+          currentFloorY = wp.floorY;
+          cameraRig.position.set(wp.pos[0], wp.floorY, wp.pos[2]);
+          if (notifyParent) onWaypointChangeRef.current?.(wp.id);
+          emitTelemetry(90);
+          return;
+        }
+        teleportToPoint(wp.pos[0], wp.floorY, wp.pos[2], wp.lookAt);
+        if (notifyParent) onWaypointChangeRef.current?.(wp.id);
+      };
+
+      const applyVrLayerMode = (layerMode: VRSceneLayerMode) => {
+        currentVrLayerMode = layerMode;
+        if (currentRenderMode !== 'vr') {
+          vrPanoramaSphere.visible = false;
+          groundMesh.visible = true;
+          contactPlane.visible = true;
+          return;
+        }
+
+        if (layerMode === 'geometry-3d') {
+          vrPanoramaSphere.visible = false;
+          skyDome.mesh.visible = true;
+          siteGroup.visible = true;
+          groundMesh.visible = true;
+          contactPlane.visible = true;
+          gridHelper.visible = true;
+          pavilion.visible = true;
+        } else if (layerMode === 'panorama-360') {
+          if (!loadedPanoramaUrl) {
+            loadPanoramaUrl(panoramaUrl);
+          }
+          vrPanoramaSphere.visible = true;
+          skyDome.mesh.visible = false;
+          siteGroup.visible = false;
+          pavilion.visible = false;
+        } else {
+          // hybrid-overlay: 360° equirectangular photo sphere + aligned 1:1 3D architectural wireframe & grid
+          if (!loadedPanoramaUrl) {
+            loadPanoramaUrl(panoramaUrl);
+          }
+          vrPanoramaSphere.visible = true;
+          skyDome.mesh.visible = false;
+          siteGroup.visible = true;
+          groundMesh.visible = false;
+          contactPlane.visible = false;
+          gridHelper.visible = true;
+          pavilion.visible = true;
+        }
+
+        applyLightingMode(currentLightingMode);
+        emitTelemetry(isSoftwareGl ? 30 : 60);
+        requestRender();
+      };
+
+      const applyArScaleMode = (scaleMode: ARScaleMode, animateCamera = true) => {
+        currentArScaleMode = scaleMode;
+
+        // Live WebXR immersive-ar session: update pavilion matrix scale directly in real-world meters
+        if (arSessionActive) {
+          if (scaleMode === 'tabletop') {
+            pavilion.scale.set(0.02, 0.02, 0.02);
+          } else {
+            pavilion.scale.set(1.0, 1.0, 1.0);
+          }
+          return;
+        }
+
+        if (currentRenderMode !== 'ar-sim') {
+          pavilion.scale.set(1.0, 1.0, 1.0);
+          arOverlay.scale.set(1.0, 1.0, 1.0);
+          contactPlane.scale.set(1.0, 1.0, 1.0);
+          gridHelper.scale.set(1.0, 1.0, 1.0);
+          camera.near = 0.12;
+          camera.updateProjectionMatrix();
+          return;
+        }
+
+        if (scaleMode === 'tabletop') {
+          // 1:50 Tabletop Scale (0.02 matrix -> ~0.27m pavilion inside 0.60m tabletop reticle)
+          pavilion.scale.set(0.02, 0.02, 0.02);
+          arOverlay.scale.set(0.034, 0.034, 0.034);
+          contactPlane.scale.set(0.024, 0.024, 0.024);
+          gridHelper.scale.set(0.06, 1.0, 0.06);
+          camera.near = 0.01;
+          camera.updateProjectionMatrix();
+          controls.minDistance = 0.16;
+          controls.maxDistance = 1.6;
+          controls.maxPolarAngle = Math.PI * 0.485;
+          controls.minPolarAngle = 0.15;
+
+          if (animateCamera) {
+            _targetPos.set(0.36, 0.24, 0.42);
+            _targetLook.set(0, 0.055, 0);
+            if (isSoftwareGl) {
+              camera.position.copy(_targetPos);
+              controls.target.copy(_targetLook);
+              transitionActive = false;
+            } else {
+              transitionActive = true;
+            }
+          }
+        } else {
+          // 1:1 Full Architecture Scale (1.0 matrix + 1.6m human eye-level camera)
+          pavilion.scale.set(1.0, 1.0, 1.0);
+          arOverlay.scale.set(1.0, 1.0, 1.0);
+          contactPlane.scale.set(1.0, 1.0, 1.0);
+          gridHelper.scale.set(1.0, 1.0, 1.0);
+          camera.near = 0.12;
+          camera.updateProjectionMatrix();
+          controls.minDistance = 0.35;
+          controls.maxDistance = 30;
+          controls.maxPolarAngle = Math.PI * 0.62;
+          controls.minPolarAngle = 0.14;
+
+          if (animateCamera) {
+            _targetPos.set(0.4, 1.6, 9.6);
+            _targetLook.set(0.4, 2.0, 0.5);
+            if (isSoftwareGl) {
+              camera.position.copy(_targetPos);
+              controls.target.copy(_targetLook);
+              transitionActive = false;
+            } else {
+              transitionActive = true;
+            }
+          }
+        }
+
+        lastTime = performance.now();
+        requestRender();
+      };
+
+      const applyRenderMode = (nextMode: SpatialRenderMode, force = false) => {
+        const prevMode = currentRenderMode;
+        currentRenderMode = nextMode;
+        const isSplat = nextMode === 'splat';
+        const isAr = nextMode === 'ar-sim';
+        const isVr = nextMode === 'vr';
+
+        pavilion.visible = !isSplat;
+        arOverlay.visible = isAr && !arSessionActive;
+        vrWaypointOverlay.visible = isVr;
+        orbitOverlay.visible = showOrbitLines && !isVr && !isAr;
+        if (!isVr) {
+          teleportArcLine.visible = false;
+          cursorReticleGroup.visible = false;
+        }
+
+        if (isSplat) {
+          const rig = ensureSplatRig();
+          rig.points.visible = true;
+          rig.sortByCamera(camera.position);
+        } else if (splatRig) {
+          splatRig.points.visible = false;
+        }
+
+        if (isAr) {
+          applyArScaleMode(currentArScaleMode, prevMode !== 'ar-sim' || force);
+        } else {
+          // Restore 1:1 pavilion scale and full-scene projection whenever leaving AR mode
+          pavilion.scale.set(1.0, 1.0, 1.0);
+          arOverlay.scale.set(1.0, 1.0, 1.0);
+          contactPlane.scale.set(1.0, 1.0, 1.0);
+          gridHelper.scale.set(1.0, 1.0, 1.0);
+          camera.near = 0.12;
+          camera.updateProjectionMatrix();
+
+          if (isVr) {
+            controls.minDistance = 0.25;
+            controls.maxDistance = currentVrNavMode === 'free-fly' ? 24 : 8;
+            controls.maxPolarAngle = Math.PI * 0.78;
+            controls.minPolarAngle = 0.12;
+            applyVrLayerMode(currentVrLayerMode);
+            if (prevMode !== 'vr' || force) {
+              const targetNode = VR_WAYPOINTS.some((w) => w.id === activeTourNodeId)
+                ? activeTourNodeId
+                : 'salon';
+              teleportToWaypoint(targetNode);
+            }
+          } else {
+            vrPanoramaSphere.visible = false;
+            skyDome.mesh.visible = true;
+            siteGroup.visible = true;
+            groundMesh.visible = true;
+            contactPlane.visible = true;
+            applyLightingMode(currentLightingMode);
+            controls.minDistance = 5.5;
+            controls.maxDistance = 30;
+            controls.maxPolarAngle = Math.PI * 0.485;
+            controls.minPolarAngle = 0.18;
+            if (prevMode === 'vr' || prevMode === 'ar-sim') {
+              _targetPos.set(...CAMERA_PRESETS.hero.pos);
+              _targetLook.set(...CAMERA_PRESETS.hero.target);
+              if (isSoftwareGl) {
+                camera.position.copy(_targetPos);
+                controls.target.copy(_targetLook);
+              } else {
+                transitionActive = true;
+              }
+            }
+          }
+        }
+
+        emitTelemetry(isSoftwareGl ? 30 : 60);
+        requestRender();
+      };
+
+      function afterDraw(cb: () => void) {
+        const gl = renderer.getContext() as WebGL2RenderingContext;
+        if (gl && typeof gl.fenceSync === 'function') {
+          const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+          gl.flush();
+          const poll = () => {
+            const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+            if (state === gl.UNSIGNALED) {
+              frameId = window.setTimeout(poll, 5);
+            } else {
+              if (sync) gl.deleteSync(sync);
+              frameId = window.setTimeout(cb, 80);
+            }
+          };
+          frameId = window.setTimeout(poll, 5);
+        } else {
+          frameId = window.setTimeout(cb, 80);
+        }
+      }
+
+      function requestRender() {
+        if (vrSessionActive || arSessionActive) return;
+        if (renderBusy) {
+          renderDirty = true;
+          return;
+        }
+        renderBusy = true;
+        frameId = requestAnimationFrame((now) => {
+          if (vrSessionActive || arSessionActive) {
+            renderBusy = false;
+            return;
+          }
+          renderDirty = false;
+          const drawStart = performance.now();
+          const dt = Math.min((now - lastTime) / 1000, 0.1);
+          lastTime = now;
+
+          // Desktop 6DOF VR Simulator Movement (Teleport Walking vs Free Fly Camera)
+          if (currentRenderMode === 'vr' && pressedKeys.size > 0) {
+            transitionActive = false;
+            const forwardAxis =
+              (pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp') ? 1 : 0) -
+              (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown') ? 1 : 0);
+            const strafeAxis =
+              (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight') ? 1 : 0) -
+              (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft') ? 1 : 0);
+            const verticalAxis =
+              currentVrNavMode === 'free-fly'
+                ? (pressedKeys.has('KeyE') || pressedKeys.has('Space') ? 1 : 0) -
+                  (pressedKeys.has('KeyQ') || pressedKeys.has('ShiftLeft') ? 1 : 0)
+                : 0;
+
+            if (forwardAxis !== 0 || strafeAxis !== 0 || verticalAxis !== 0) {
+              camera.getWorldDirection(_moveForward);
+              if (currentVrNavMode !== 'free-fly') {
+                _moveForward.y = 0;
+              }
+              if (_moveForward.lengthSq() > 0.0001) {
+                _moveForward.normalize();
+              } else {
+                _moveForward.set(0, 0, -1);
+              }
+              _moveRight.crossVectors(_moveForward, _worldUp).normalize();
+
+              const speed = (currentVrNavMode === 'free-fly' ? 6.8 : 4.8) * dt;
+              _moveDelta
+                .set(0, 0, 0)
+                .addScaledVector(_moveForward, forwardAxis * speed)
+                .addScaledVector(_moveRight, strafeAxis * speed);
+              if (verticalAxis !== 0) {
+                _moveDelta.y += verticalAxis * speed * 0.85;
+              }
+
+              camera.position.add(_moveDelta);
+              controls.target.add(_moveDelta);
+
+              camera.position.x = THREE.MathUtils.clamp(camera.position.x, -18, 18);
+              camera.position.z = THREE.MathUtils.clamp(camera.position.z, -16, 18);
+              if (currentVrNavMode === 'free-fly') {
+                camera.position.y = THREE.MathUtils.clamp(camera.position.y, 0.8, 16);
+              } else {
+                const lockedY = currentFloorY + getEyeHeightOffset();
+                const dy = lockedY - camera.position.y;
+                camera.position.y = lockedY;
+                controls.target.y += dy;
+              }
+              renderDirty = true;
+            }
+          }
+
+          if (transitionActive) {
+            const lambda = 7.5;
+            camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetPos.x, lambda, dt);
+            camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetPos.y, lambda, dt);
+            camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetPos.z, lambda, dt);
+            controls.target.x = THREE.MathUtils.damp(controls.target.x, _targetLook.x, lambda, dt);
+            controls.target.y = THREE.MathUtils.damp(controls.target.y, _targetLook.y, lambda, dt);
+            controls.target.z = THREE.MathUtils.damp(controls.target.z, _targetLook.z, lambda, dt);
+
+            if (
+              camera.position.distanceToSquared(_targetPos) < 0.002 &&
+              controls.target.distanceToSquared(_targetLook) < 0.002
+            ) {
+              camera.position.copy(_targetPos);
+              controls.target.copy(_targetLook);
+              transitionActive = false;
+            } else {
+              renderDirty = true;
+            }
+          }
+
+          const dampingChanged = controls.update();
+          if (dampingChanged && !isSoftwareGl) {
+            renderDirty = true;
+          }
+
+          if (vrPanoramaSphere.visible) {
+            vrPanoramaSphere.position.copy(camera.position);
+          }
+
+          if (currentRenderMode === 'splat' && splatRig) {
+            splatRig.sortByCamera(camera.position);
+          }
+
+          renderer.render(scene, camera);
+          lastFrameMs = Math.max(0.8, performance.now() - drawStart);
+
+          fpsSamples++;
+          const elapsedWindow = now - fpsWindowStart;
+          if (elapsedWindow >= 650 && fpsSamples > 2) {
+            const measured = Math.min(60, Math.max(24, Math.round((fpsSamples * 1000) / elapsedWindow)));
+            emitTelemetry(measured);
+            fpsSamples = 0;
+            fpsWindowStart = now;
+          }
+
+          const done = () => {
+            renderBusy = false;
+            if (renderDirty) requestRender();
+          };
+          if (isSoftwareGl) afterDraw(done);
+          else done();
+        });
+      }
+
+      // Keyboard WASD / Arrows / Q / E handler for VR Desktop 6DOF Simulation
+      const isMoveKey = (code: string) =>
+        code === 'KeyW' ||
+        code === 'KeyA' ||
+        code === 'KeyS' ||
+        code === 'KeyD' ||
+        code === 'KeyQ' ||
+        code === 'KeyE' ||
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight';
+
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (currentRenderMode !== 'vr' || !isMoveKey(e.code)) return;
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        e.preventDefault();
+        if (!pressedKeys.has(e.code)) {
+          pressedKeys.add(e.code);
+          lastTime = performance.now();
+          requestRender();
+        }
+      };
+
+      const handleKeyUp = (e: KeyboardEvent) => {
+        if (pressedKeys.has(e.code)) {
+          pressedKeys.delete(e.code);
+        }
+      };
+
+      const handleWindowBlur = () => {
+        pressedKeys.clear();
+      };
+
+      window.addEventListener('keydown', handleKeyDown);
+      window.addEventListener('keyup', handleKeyUp);
+      window.addEventListener('blur', handleWindowBlur);
+
+      // Parabolic Teleport Arc Preview on Pointer Hover + Click-Anywhere Floor Teleport
+      const updateTeleportArc = (hitPoint: THREE.Vector3) => {
+        camera.getWorldDirection(_moveForward);
+        _arcStart.copy(camera.position).addScaledVector(_moveForward, 0.65);
+        _arcStart.y -= 0.55;
+
+        const dist = _arcStart.distanceTo(hitPoint);
+        _arcMid.addVectors(_arcStart, hitPoint).multiplyScalar(0.5);
+        _arcMid.y = Math.max(_arcStart.y, hitPoint.y) + Math.min(2.6, dist * 0.24);
+
+        const attr = arcGeo.getAttribute('position') as THREE.BufferAttribute;
+        for (let i = 0; i <= ARC_SEGMENTS; i++) {
+          const t = i / ARC_SEGMENTS;
+          const inv = 1 - t;
+          _arcPoint.set(
+            inv * inv * _arcStart.x + 2 * inv * t * _arcMid.x + t * t * hitPoint.x,
+            inv * inv * _arcStart.y + 2 * inv * t * _arcMid.y + t * t * hitPoint.y,
+            inv * inv * _arcStart.z + 2 * inv * t * _arcMid.z + t * t * hitPoint.z
+          );
+          attr.setXYZ(i, _arcPoint.x, _arcPoint.y, _arcPoint.z);
+        }
+        attr.needsUpdate = true;
+        teleportArcLine.visible = true;
+        cursorReticleGroup.position.set(hitPoint.x, hitPoint.y + 0.06, hitPoint.z);
+        cursorReticleGroup.visible = true;
+      };
+
+      const handlePointerMove = (e: PointerEvent) => {
+        if (currentRenderMode !== 'vr' || currentVrNavMode !== 'teleport' || e.buttons !== 0) {
+          if (teleportArcLine.visible || cursorReticleGroup.visible) {
+            teleportArcLine.visible = false;
+            cursorReticleGroup.visible = false;
+            requestRender();
+          }
+          return;
+        }
+        const rect = renderer.domElement.getBoundingClientRect();
+        _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(_pointerNdc, camera);
+        const hits = raycaster.intersectObjects(teleportableFloors, false);
+        if (hits.length > 0 && hits[0].distance < 24) {
+          updateTeleportArc(hits[0].point);
+          requestRender();
+        } else if (teleportArcLine.visible) {
+          teleportArcLine.visible = false;
+          cursorReticleGroup.visible = false;
+          requestRender();
+        }
+      };
+
+      const handlePointerLeave = () => {
+        if (teleportArcLine.visible || cursorReticleGroup.visible) {
+          teleportArcLine.visible = false;
+          cursorReticleGroup.visible = false;
+          requestRender();
+        }
+      };
+
+      const handlePointerDown = (e: PointerEvent) => {
+        pointerDownPos = { x: e.clientX, y: e.clientY };
+      };
+
+      const handlePointerUp = (e: PointerEvent) => {
+        if (currentRenderMode !== 'vr') return;
+        const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        if (dist > 8) return;
+
+        const rect = renderer.domElement.getBoundingClientRect();
+        _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(_pointerNdc, camera);
+
+        // Priority 1: Named spatial tour node / landmark teleport rings (single click or tap)
+        const wpHits = raycaster.intersectObjects(vrHitTargets, false);
+        if (wpHits.length > 0) {
+          const wpId = wpHits[0].object.userData.waypointId as string | undefined;
+          if (wpId) {
+            teleportToWaypoint(wpId);
+            return;
+          }
+        }
+
+        // Priority 2: Ground teleportation — single click on desktop mouse, double-tap on touchscreens
+        if (currentVrNavMode === 'teleport') {
+          if (e.pointerType === 'touch') {
+            const now = performance.now();
+            const tapDelta = now - lastTouchTapTime;
+            const tapDist = Math.hypot(e.clientX - lastTouchTapPos.x, e.clientY - lastTouchTapPos.y);
+            lastTouchTapTime = now;
+            lastTouchTapPos = { x: e.clientX, y: e.clientY };
+            if (tapDelta > 340 || tapDist > 36) return;
+          }
+
+          const floorHits = raycaster.intersectObjects(teleportableFloors, false);
+          if (floorHits.length > 0 && floorHits[0].distance < 26) {
+            const pt = floorHits[0].point;
+            teleportToPoint(pt.x, pt.y, pt.z);
+          }
+        }
+      };
+
+      // Gyroscope / DeviceOrientation 360° look handler for Mobile & Tablet VR / 360° inspection
+      let gyroBaseAlpha: number | null = null;
+      let gyroBaseBeta: number | null = null;
+      const handleDeviceOrientation = (ev: DeviceOrientationEvent) => {
+        if (!currentGyroEnabled || vrSessionActive || arSessionActive) return;
+        if (ev.alpha === null || ev.beta === null) return;
+        if (gyroBaseAlpha === null) gyroBaseAlpha = ev.alpha;
+        if (gyroBaseBeta === null) gyroBaseBeta = ev.beta;
+
+        const yaw = THREE.MathUtils.degToRad(ev.alpha - gyroBaseAlpha);
+        const pitch = THREE.MathUtils.clamp(THREE.MathUtils.degToRad(ev.beta - gyroBaseBeta), -1.05, 1.05);
+        const lookDist = Math.max(0.8, camera.position.distanceTo(controls.target));
+        const cosP = Math.cos(pitch);
+        controls.target.set(
+          camera.position.x - Math.sin(yaw) * cosP * lookDist,
+          camera.position.y + Math.sin(pitch) * lookDist,
+          camera.position.z - Math.cos(yaw) * cosP * lookDist
+        );
+        transitionActive = false;
+        requestRender();
+      };
+      window.addEventListener('deviceorientation', handleDeviceOrientation);
+
+      renderer.domElement.addEventListener('pointermove', handlePointerMove);
+      renderer.domElement.addEventListener('pointerleave', handlePointerLeave);
+      renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.addEventListener('pointerup', handlePointerUp);
+
+      const handleControlStart = () => {
+        transitionActive = false;
+      };
+      const handleControlChange = () => {
+        requestRender();
+      };
+      controls.addEventListener('start', handleControlStart);
+      controls.addEventListener('change', handleControlChange);
+
+      const onContextLost = (e: Event) => {
+        e.preventDefault();
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+      };
+      const onContextRestored = () => {
+        requestRender();
+      };
+      renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
+      const resizeObserver = new ResizeObserver(() => {
+        if (!mountRef.current || vrSessionActive || arSessionActive) return;
+        const w = Math.max(mountRef.current.clientWidth, 240);
+        const h = Math.max(mountRef.current.clientHeight, 200);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        requestRender();
+      });
+      resizeObserver.observe(container);
+
+      const launchWebXRSession = async (): Promise<'started' | 'unsupported' | 'error'> => {
+        if (!navXr?.requestSession) return 'unsupported';
+        try {
+          const supported = navXr.isSessionSupported ? await navXr.isSessionSupported('immersive-vr') : false;
+          if (!supported) return 'unsupported';
+
+          const session = await navXr.requestSession('immersive-vr', {
+            requiredFeatures: ['local-floor'],
+            optionalFeatures: ['bounded-floor', 'hand-tracking'],
+          });
+          activeXrSession = session;
+          renderer.xr.enabled = true;
+          renderer.xr.setReferenceSpaceType('local-floor');
+          await renderer.xr.setSession(session);
+          vrSessionActive = true;
+
+          // Position WebXR cameraRig at current 1:1 floor point; local-floor headset provides 1:1 eye height
+          const savedDesktopCamPos = camera.position.clone();
+          const savedDesktopTarget = controls.target.clone();
+          cameraRig.position.set(savedDesktopCamPos.x, currentFloorY, savedDesktopCamPos.z);
+          cameraRig.rotation.set(0, 0, 0);
+          camera.position.set(0, 0, 0);
+
+          let xrTeleportAiming = false;
+          let xrHasTeleportHit = false;
+          let snapTurnLatched = false;
+
+          const castControllerRay = (ctrl: THREE.Object3D) => {
+            _xrTempMatrix.identity().extractRotation(ctrl.matrixWorld);
+            _xrRayOrigin.setFromMatrixPosition(ctrl.matrixWorld);
+            _xrRayDir.set(0, 0, -1).applyMatrix4(_xrTempMatrix).normalize();
+            raycaster.set(_xrRayOrigin, _xrRayDir);
+          };
+
+          // Trigger pull or Vision Pro / Quest Hand-Tracking Pinch -> interact with tour POI pins or teleport
+          const handleControllerSelect = (event: { target: THREE.Object3D }) => {
+            castControllerRay(event.target);
+            const wpHits = raycaster.intersectObjects(vrHitTargets, false);
+            if (wpHits.length > 0) {
+              const wpId = wpHits[0].object.userData.waypointId as string | undefined;
+              if (wpId) {
+                teleportToWaypoint(wpId);
+                return;
+              }
+            }
+            const floorHits = raycaster.intersectObjects(teleportableFloors, false);
+            if (floorHits.length > 0 && floorHits[0].distance < 24) {
+              const pt = floorHits[0].point;
+              currentFloorY = pt.y;
+              cameraRig.position.set(pt.x, pt.y, pt.z);
+            }
+          };
+
+          // Grip button -> cycle architectural material / lighting variants inside headset
+          const handleControllerSqueeze = () => {
+            const nextLight: SpatialLightingMode =
+              currentLightingMode === 'twilight'
+                ? 'golden'
+                : currentLightingMode === 'golden'
+                ? 'clay'
+                : 'twilight';
+            applyLightingMode(nextLight);
+            onLightingCycleRef.current?.(nextLight);
+          };
+
+          xrControllers.forEach((ctrl) => {
+            ctrl.addEventListener('selectstart', handleControllerSelect as unknown as () => void);
+            ctrl.addEventListener('squeezestart', handleControllerSqueeze);
+          });
+
+          emitTelemetry(90);
+
+          renderer.setAnimationLoop(() => {
+            const xrSession = renderer.xr.getSession();
+            if (xrSession) {
+              let stickForward = 0;
+              let stickHorizontal = 0;
+              let activeCtrlIndex = 0;
+
+              let sourceIdx = 0;
+              for (const src of xrSession.inputSources) {
+                const gp = src.gamepad;
+                if (gp && gp.axes && gp.axes.length >= 4) {
+                  const axX = gp.axes[2] || 0;
+                  const axY = gp.axes[3] || 0;
+                  if (Math.abs(axY) > Math.abs(stickForward)) {
+                    stickForward = axY;
+                    activeCtrlIndex = Math.min(1, sourceIdx);
+                  }
+                  if (Math.abs(axX) > Math.abs(stickHorizontal)) {
+                    stickHorizontal = axX;
+                  }
+                }
+                sourceIdx++;
+              }
+
+              // Horizontal thumbstick flick -> 45° Snap Turn with hysteresis latch
+              if (!snapTurnLatched && Math.abs(stickHorizontal) > 0.65) {
+                cameraRig.rotation.y -= Math.sign(stickHorizontal) * (Math.PI / 4);
+                snapTurnLatched = true;
+              } else if (snapTurnLatched && Math.abs(stickHorizontal) < 0.25) {
+                snapTurnLatched = false;
+              }
+
+              // Deflect thumbstick forward -> cast parabolic bezier teleport arc; release -> teleport
+              if (stickForward < -0.55) {
+                xrTeleportAiming = true;
+                const aimCtrl = xrControllers[activeCtrlIndex] || xrControllers[0];
+                castControllerRay(aimCtrl);
+                const hits = raycaster.intersectObjects(teleportableFloors, false);
+                if (hits.length > 0 && hits[0].distance < 22) {
+                  _xrTeleportTarget.copy(hits[0].point);
+                  xrHasTeleportHit = true;
+
+                  // Draw parabolic bezier arc from controller tip to floor landing reticle
+                  _arcStart.copy(_xrRayOrigin);
+                  _arcMid.addVectors(_arcStart, _xrTeleportTarget).multiplyScalar(0.5);
+                  _arcMid.y = Math.max(_arcStart.y, _xrTeleportTarget.y) + 1.4;
+                  const attr = arcGeo.getAttribute('position') as THREE.BufferAttribute;
+                  for (let i = 0; i <= ARC_SEGMENTS; i++) {
+                    const t = i / ARC_SEGMENTS;
+                    const inv = 1 - t;
+                    _arcPoint.set(
+                      inv * inv * _arcStart.x + 2 * inv * t * _arcMid.x + t * t * _xrTeleportTarget.x,
+                      inv * inv * _arcStart.y + 2 * inv * t * _arcMid.y + t * t * _xrTeleportTarget.y,
+                      inv * inv * _arcStart.z + 2 * inv * t * _arcMid.z + t * t * _xrTeleportTarget.z
+                    );
+                    attr.setXYZ(i, _arcPoint.x, _arcPoint.y, _arcPoint.z);
+                  }
+                  attr.needsUpdate = true;
+                  teleportArcLine.visible = true;
+                  cursorReticleGroup.position.set(
+                    _xrTeleportTarget.x,
+                    _xrTeleportTarget.y + 0.05,
+                    _xrTeleportTarget.z
+                  );
+                  cursorReticleGroup.visible = true;
+                } else {
+                  xrHasTeleportHit = false;
+                  teleportArcLine.visible = false;
+                  cursorReticleGroup.visible = false;
+                }
+              } else if (xrTeleportAiming && stickForward > -0.25) {
+                if (xrHasTeleportHit) {
+                  currentFloorY = _xrTeleportTarget.y;
+                  cameraRig.position.set(_xrTeleportTarget.x, _xrTeleportTarget.y, _xrTeleportTarget.z);
+                }
+                xrTeleportAiming = false;
+                xrHasTeleportHit = false;
+                teleportArcLine.visible = false;
+                cursorReticleGroup.visible = false;
+              }
+            }
+
+            if (vrPanoramaSphere.visible) {
+              vrPanoramaSphere.position.copy(cameraRig.position);
+            }
+            renderer.render(scene, camera);
+          });
+
+          session.addEventListener('end', () => {
+            xrControllers.forEach((ctrl) => {
+              ctrl.removeEventListener('selectstart', handleControllerSelect as unknown as () => void);
+              ctrl.removeEventListener('squeezestart', handleControllerSqueeze);
+            });
+            teleportArcLine.visible = false;
+            cursorReticleGroup.visible = false;
+            renderer.setAnimationLoop(null);
+            renderer.xr.enabled = false;
+            activeXrSession = null;
+            vrSessionActive = false;
+
+            // Restore desktop OrbitControls coordinates cleanly
+            cameraRig.position.set(0, 0, 0);
+            cameraRig.rotation.set(0, 0, 0);
+            camera.position.copy(savedDesktopCamPos);
+            controls.target.copy(savedDesktopTarget);
+            controls.update();
+
+            emitTelemetry(isSoftwareGl ? 30 : 60);
+            requestRender();
+          });
+
+          return 'started';
+        } catch {
+          return 'unsupported';
+        }
+      };
+
+      const launchWebXRARSession = async (
+        overlayRoot?: HTMLElement | null
+      ): Promise<'started' | 'unsupported' | 'error'> => {
+        if (!navXr?.requestSession) return 'unsupported';
+        try {
+          const supported = navXr.isSessionSupported ? await navXr.isSessionSupported('immersive-ar') : false;
+          if (!supported) return 'unsupported';
+
+          const sessionInit: WebXRSessionInitLike = {
+            requiredFeatures: ['hit-test', 'local-floor'],
+            optionalFeatures: ['dom-overlay'],
+            ...(overlayRoot ? { domOverlay: { root: overlayRoot } } : {}),
+          };
+
+          const session = await navXr.requestSession('immersive-ar', sessionInit);
+          activeXrSession = session;
+          renderer.xr.enabled = true;
+          renderer.xr.setReferenceSpaceType('local-floor');
+          await renderer.xr.setSession(session);
+
+          // Transparent camera passthrough environment
+          arSessionActive = true;
+          arSurfaceDetected = false;
+          arModelPlaced = false;
+          scene.background = null;
+          scene.fog = null;
+          renderer.setClearAlpha(0);
+          skyDome.mesh.visible = false;
+          siteGroup.visible = false;
+          orbitOverlay.visible = false;
+          vrWaypointOverlay.visible = false;
+          arOverlay.visible = false;
+          pavilion.visible = false;
+          arHitReticle.visible = false;
+
+          const activeScale = currentArScaleMode === 'tabletop' ? 0.02 : 1.0;
+          pavilion.scale.set(activeScale, activeScale, activeScale);
+
+          // Initialize WebXR hit-test source anchored to viewer space
+          try {
+            const viewerSpace = await session.requestReferenceSpace('viewer');
+            const hitTestSession = session as unknown as {
+              requestHitTestSource?: (opts: { space: XRReferenceSpace }) => Promise<WebXRHitTestSourceLike>;
+            };
+            if (hitTestSession.requestHitTestSource) {
+              arHitTestSource = await hitTestSession.requestHitTestSource({ space: viewerSpace });
+            }
+          } catch {
+            arHitTestSource = null;
+          }
+
+          // Tap / select on detected physical surface anchors the 3D pavilion at reticle pose
+          const handleSelect = () => {
+            if (!arHitReticle.visible) return;
+            arHitReticle.matrix.decompose(_hitPos, _hitQuat, _hitScale);
+            _hitEuler.setFromQuaternion(_hitQuat, 'YXZ');
+            pavilion.position.copy(_hitPos);
+            pavilion.rotation.set(0, _hitEuler.y, 0);
+            const s = currentArScaleMode === 'tabletop' ? 0.02 : 1.0;
+            pavilion.scale.set(s, s, s);
+            pavilion.visible = true;
+            arModelPlaced = true;
+            emitTelemetry(60);
+          };
+          session.addEventListener('select', handleSelect);
+
+          emitTelemetry(60);
+
+          renderer.setAnimationLoop((_timestamp, xrFrame) => {
+            const frame = xrFrame as unknown as WebXRFrameLike | undefined;
+            if (frame && arHitTestSource && frame.getHitTestResults) {
+              const refSpace = renderer.xr.getReferenceSpace();
+              if (refSpace) {
+                const hits = frame.getHitTestResults(arHitTestSource);
+                if (hits.length > 0) {
+                  const pose = hits[0].getPose(refSpace);
+                  if (pose) {
+                    arHitReticle.visible = true;
+                    arHitReticle.matrix.fromArray(pose.transform.matrix);
+                    if (!arSurfaceDetected) {
+                      arSurfaceDetected = true;
+                      emitTelemetry(60);
+                    }
+                  }
+                } else {
+                  arHitReticle.visible = false;
+                  if (arSurfaceDetected) {
+                    arSurfaceDetected = false;
+                    emitTelemetry(60);
+                  }
+                }
+              }
+            }
+            renderer.render(scene, camera);
+          });
+
+          session.addEventListener('end', () => {
+            session.removeEventListener('select', handleSelect);
+            if (arHitTestSource?.cancel) {
+              try {
+                arHitTestSource.cancel();
+              } catch {
+                // Ignore hit-test cancel error
+              }
+            }
+            arHitTestSource = null;
+            arHitReticle.visible = false;
+            renderer.setAnimationLoop(null);
+            renderer.xr.enabled = false;
+            activeXrSession = null;
+            arSessionActive = false;
+            arSurfaceDetected = false;
+            arModelPlaced = false;
+
+            // Restore opaque architectural canvas environment
+            renderer.setClearColor('#090D16', 1);
+            renderer.setClearAlpha(1);
+            scene.fog = new THREE.FogExp2('#0c1424', 0.012);
+            skyDome.mesh.visible = true;
+            siteGroup.visible = true;
+            pavilion.position.set(0, 0, 0);
+            pavilion.rotation.set(0, 0, 0);
+            pavilion.visible = currentRenderMode !== 'splat';
+
+            applyLightingMode(currentLightingMode);
+            applyRenderMode(currentRenderMode, true);
+            emitTelemetry(isSoftwareGl ? 30 : 60);
+            requestRender();
+          });
+
+          return 'started';
+        } catch {
+          return 'unsupported';
+        }
+      };
+
+      const endWebXRSession = async () => {
+        if (activeXrSession) {
+          try {
+            await activeXrSession.end();
+          } catch {
+            // Ignore cleanup errors
+          }
+        }
+      };
+
+      controlsApiRef.current = {
+        setMode: applyLightingMode,
+        setRenderMode: applyRenderMode,
+        setArScaleMode: (nextScale: ARScaleMode) => {
+          applyArScaleMode(nextScale, true);
+        },
+        setVrLayerMode: applyVrLayerMode,
+        setGyroEnabled: (enabled: boolean) => {
+          currentGyroEnabled = enabled;
+          gyroBaseAlpha = null;
+          gyroBaseBeta = null;
+        },
+        loadModelUrl,
+        resetToProceduralModel,
+        loadPanoramaUrl,
+        setVrNavMode: (nextNav: VRNavMode) => {
+          currentVrNavMode = nextNav;
+          if (nextNav === 'free-fly') {
+            teleportArcLine.visible = false;
+            cursorReticleGroup.visible = false;
+            controls.maxDistance = 24;
+          } else {
+            controls.maxDistance = 8;
+            const lockedY = currentFloorY + getEyeHeightOffset();
+            _targetPos.set(camera.position.x, lockedY, camera.position.z);
+            _targetLook.set(controls.target.x, lockedY, controls.target.z);
+            transitionActive = !isSoftwareGl;
+            if (isSoftwareGl) {
+              camera.position.copy(_targetPos);
+              controls.target.copy(_targetLook);
+            }
+          }
+          requestRender();
+        },
+        setVrEyeLevel: (nextLevel: VREyeLevel) => {
+          currentVrEyeLevel = nextLevel;
+          if (currentRenderMode === 'vr') {
+            const nextEyeY = currentFloorY + getEyeHeightOffset();
+            const dy = nextEyeY - camera.position.y;
+            _targetPos.set(camera.position.x, nextEyeY, camera.position.z);
+            _targetLook.set(controls.target.x, controls.target.y + dy, controls.target.z);
+            if (isSoftwareGl) {
+              camera.position.copy(_targetPos);
+              controls.target.copy(_targetLook);
+            } else {
+              transitionActive = true;
+            }
+            lastTime = performance.now();
+            requestRender();
+          }
+        },
+        setOrbitVisible: (vis: boolean) => {
+          orbitOverlay.visible = vis && currentRenderMode !== 'vr' && currentRenderMode !== 'ar-sim';
+          requestRender();
+        },
+        goToPreset: (presetKey: CameraPresetKey) => {
+          const preset = CAMERA_PRESETS[presetKey];
+          const s = currentRenderMode === 'ar-sim' && currentArScaleMode === 'tabletop' ? 0.025 : 1.0;
+          _targetPos.set(preset.pos[0] * s, preset.pos[1] * s, preset.pos[2] * s);
+          _targetLook.set(preset.target[0] * s, preset.target[1] * s, preset.target[2] * s);
+          if (isSoftwareGl) {
+            camera.position.copy(_targetPos);
+            controls.target.copy(_targetLook);
+            transitionActive = false;
+          } else {
+            transitionActive = true;
+          }
+          lastTime = performance.now();
+          requestRender();
+        },
+        teleportToWaypoint: (waypointId: string) => {
+          teleportToWaypoint(waypointId, false);
+        },
+        launchWebXRSession,
+        endWebXRSession,
+        launchWebXRARSession,
+        endWebXRARSession: endWebXRSession,
+        setSplatBudget: (budget: number) => {
+          activeSplatCount = budget;
+          if (splatRig) {
+            activeSplatCount = splatRig.setDrawBudget(budget, isSoftwareGl);
+            if (currentRenderMode === 'splat') {
+              splatRig.sortByCamera(camera.position);
+              requestRender();
+            }
+          }
+          emitTelemetry(isSoftwareGl ? 30 : 60);
+        },
+        zoomBy: (factor: number) => {
+          transitionActive = false;
+          _zoomDir.copy(camera.position).sub(controls.target);
+          const nextDist = THREE.MathUtils.clamp(_zoomDir.length() * factor, controls.minDistance, controls.maxDistance);
+          _zoomDir.setLength(nextDist);
+          camera.position.copy(controls.target).add(_zoomDir);
+          controls.update();
+          requestRender();
+        },
+        setFov: (nextFov: number) => {
+          camera.fov = THREE.MathUtils.clamp(nextFov, 26, 76);
+          camera.updateProjectionMatrix();
+          requestRender();
+        },
+      };
+
+      if (!isSoftwareGl) {
+        renderer.compile(scene, camera);
+      }
+      if (panoramaUrl) {
+        loadPanoramaUrl(panoramaUrl);
+      }
+      applyLightingMode(initialMode);
+      applyRenderMode(renderMode, true);
+      emitTelemetry(isSoftwareGl ? 30 : 60);
+
+      return () => {
+        hardwareProbeMounted = false;
+        controlsApiRef.current = null;
+        pressedKeys.clear();
+        if (activeXrSession) {
+          activeXrSession.end().catch(() => {});
+        }
+        renderer.setAnimationLoop(null);
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+        resizeObserver.disconnect();
+        window.removeEventListener('keydown', handleKeyDown);
+        window.removeEventListener('keyup', handleKeyUp);
+        window.removeEventListener('blur', handleWindowBlur);
+        window.removeEventListener('deviceorientation', handleDeviceOrientation);
+        renderer.domElement.removeEventListener('pointermove', handlePointerMove);
+        renderer.domElement.removeEventListener('pointerleave', handlePointerLeave);
+        renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+        renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+        controls.removeEventListener('start', handleControlStart);
+        controls.removeEventListener('change', handleControlChange);
+        controls.dispose();
+        renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+        renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+
+        disposeImportedModel();
+        dracoLoader?.dispose();
+        ktx2Loader?.dispose();
+        vrPanoramaTex?.dispose();
+
+        scene.traverse((obj) => {
+          if (
+            obj instanceof THREE.Mesh ||
+            obj instanceof THREE.LineSegments ||
+            obj instanceof THREE.Line ||
+            obj instanceof THREE.Points
+          ) {
+            obj.geometry.dispose();
+          }
+        });
+        [
+          concreteMat,
+          darkStoneMat,
+          bronzeMat,
+          timberMat,
+          glassMat,
+          waterMat,
+          glowMat,
+          downlightTrimMat,
+          foliageMat,
+          claySolidMat,
+          clayGlassMat,
+          wireframeMat,
+          hybridGhostMat,
+          vrPanoramaMat,
+          groundMat,
+          contactMat,
+          ringMat,
+          outerRingMat,
+          arRingMat,
+          arCornerMat,
+          vrRingMat,
+          vrDiscMat,
+          vrBeaconMat,
+          vrHitMat,
+          arcMat,
+          xrRayMat,
+          xrTipMat,
+          skyDome.material,
+          ...humanScaleRef.materials,
+        ].forEach((m) => m.dispose());
+        if (splatRig) {
+          splatRig.material.dispose();
+        }
+        concreteTex.dispose();
+        contactTex.dispose();
+        envTex.dispose();
+        renderer.dispose();
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => {
+      controlsApiRef.current?.setRenderMode(renderMode);
+    }, [renderMode]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setArScaleMode(arScaleMode);
+    }, [arScaleMode]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setVrNavMode(vrNavMode);
+    }, [vrNavMode]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setVrEyeLevel(vrEyeLevel);
+    }, [vrEyeLevel]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setVrLayerMode(vrLayerMode);
+    }, [vrLayerMode]);
+
+    useEffect(() => {
+      if (panoramaUrl) {
+        controlsApiRef.current?.loadPanoramaUrl(panoramaUrl);
+      }
+    }, [panoramaUrl]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setGyroEnabled(gyroEnabled);
+    }, [gyroEnabled]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setOrbitVisible(showOrbitLines);
+    }, [showOrbitLines]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setFov(fov);
+    }, [fov]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setSplatBudget(splatBudget);
+    }, [splatBudget]);
+
+    const handleModeChange = (mode: SpatialLightingMode) => {
+      setLightingMode(mode);
+      controlsApiRef.current?.setMode(mode);
+    };
+
+    const handlePresetChange = (preset: CameraPresetKey) => {
+      setActivePreset(preset);
+      controlsApiRef.current?.goToPreset(preset);
+    };
+
+    if (webglUnavailable) {
+      return (
+        <div className={`relative w-full h-full overflow-hidden bg-[#090D16] ${className}`}>
+          <Image
+            src={fallbackImage}
+            alt={title}
+            fill
+            sizes="100vw"
+            referrerPolicy="no-referrer"
+            className="object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#090D16]/85 via-transparent to-transparent" />
+          <div className="absolute bottom-4 left-4 right-4 text-xs text-[#D6DADF] flex items-center justify-between">
+            <span>Interactive 3D preview requires WebGL2</span>
+            <span className="font-mono text-[#63D7E8]">Static Fallback</span>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className={`relative w-full h-full overflow-hidden bg-[#090D16] select-none ${className}`}>
+        <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+        {!hideInternalDock && (
+          <>
+            <div className="pointer-events-none absolute top-3.5 left-3.5 z-10 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#090D16]/92 border border-[#303941] text-[11px] font-mono text-[#D6DADF]">
+              <Move3d className="w-3.5 h-3.5 text-[#63D7E8] shrink-0" />
+              <span className="truncate max-w-[230px] sm:max-w-none">{title}</span>
+              {!compact && (
+                <>
+                  <span className="text-white/30" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="text-[#929BA4] hidden sm:inline">Drag to Orbit · Scroll to Zoom</span>
+                </>
+              )}
+            </div>
+
+            <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center max-w-[94%]">
+              <button
+                type="button"
+                onClick={() => setDockCollapsed((v) => !v)}
+                className="mb-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#090D16]/92 border border-[#303941] text-[11px] font-medium text-[#929BA4] hover:text-[#F3F0E9] transition-colors cursor-pointer whitespace-nowrap"
+                aria-expanded={!dockCollapsed}
+              >
+                {dockCollapsed ? (
+                  <>
+                    <ChevronUp className="w-3 h-3" />
+                    <span>Show Controls</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-3 h-3" />
+                    <span>Hide Controls</span>
+                  </>
+                )}
+              </button>
+
+              {!dockCollapsed && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2.5 py-2 rounded-xl bg-[#090D16]/94 border border-[#303941]">
+                  <div className="inline-flex items-center gap-1">
+                    {[
+                      { id: 'twilight' as const, label: 'Twilight', icon: Moon },
+                      { id: 'golden' as const, label: 'Golden', icon: Sun },
+                      { id: 'clay' as const, label: 'Clay', icon: Layers },
+                    ].map((m) => {
+                      const Icon = m.icon;
+                      const active = lightingMode === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => handleModeChange(m.id)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            active ? 'bg-[#63D7E8] text-[#101316]' : 'text-[#D6DADF] hover:bg-[#1B2025]'
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          <span>{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {!compact && (
+                    <>
+                      <span className="h-4 w-px bg-[#303941] hidden sm:block" aria-hidden="true" />
+                      <div className="hidden sm:inline-flex items-center gap-1">
+                        {(['hero', 'cantilever', 'aerial'] as CameraPresetKey[]).map((key) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => handlePresetChange(key)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                              activePreset === key
+                                ? 'bg-[#232A31] text-[#63D7E8] border border-[#63D7E8]/40'
+                                : 'text-[#929BA4] hover:text-[#F3F0E9]'
+                            }`}
+                          >
+                            {CAMERA_PRESETS[key].label}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handlePresetChange('hero')}
+                    aria-label="Reset 3D camera"
+                    title="Reset camera"
+                    className="p-1.5 rounded-lg text-[#929BA4] hover:text-[#F3F0E9] hover:bg-[#1B2025] transition-colors cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+);
+
+export default ArchitecturalSpatialCanvas;

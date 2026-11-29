@@ -83,6 +83,28 @@ export default function RequestQuotePage() {
         setBudget(budgetParam);
       }
 
+      const timelineParam = params.get('timeline');
+      if (timelineParam && TIMELINES.includes(timelineParam)) {
+        setTimeline(timelineParam);
+      }
+
+      const projectTypeParam = params.get('projectType');
+      const estimateParam = params.get('estimate');
+      if (projectTypeParam || estimateParam) {
+        const prefillParts = [
+          projectTypeParam ? `Project Typology: ${projectTypeParam}` : null,
+          estimateParam ? `Estimated Scope Range: ${estimateParam}` : null,
+        ].filter(Boolean);
+        if (prefillParts.length > 0) {
+          setNotes((existing) => (existing.trim() ? existing : `${prefillParts.join('\n')}\n\nProject details: `));
+        }
+        if (projectTypeParam && !params.get('package')) {
+          setSelectedPackageName(
+            estimateParam ? `Custom Scope · ${projectTypeParam} (${estimateParam})` : `Custom Scope · ${projectTypeParam}`
+          );
+        }
+      }
+
       const pkgParam = params.get('package');
       if (pkgParam) {
         const pkgMatch = cmsPackages.find(

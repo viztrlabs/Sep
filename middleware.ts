@@ -39,7 +39,7 @@ function applySecurityHeaders(response: NextResponse): NextResponse {
   response.headers.set('Content-Security-Policy', buildCspHeader());
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  response.headers.set('Permissions-Policy', 'camera=(self), xr-spatial-tracking=(self), microphone=(), geolocation=()');
   if (process.env.NODE_ENV === 'production') {
     response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
   }
@@ -306,7 +306,7 @@ export const config = {
   matcher: [
     {
       source:
-        '/((?!_next/static|_next/image|_aistudio-iframe\\.js|favicon\\.ico|images/|assets/|robots\\.txt|sitemap\\.xml).*)',
+        '/((?!_next/static|_next/image|_aistudio-iframe\\.js|favicon\\.ico|images/|assets/|models/|robots\\.txt|sitemap\\.xml).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

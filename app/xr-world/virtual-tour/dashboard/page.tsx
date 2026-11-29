@@ -1,651 +1,807 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import dynamic from 'next/dynamic';
 import {
-  Plus,
-  Grid3X3,
-  List as ListIcon,
-  Search,
+  ArrowLeft,
+  Check,
+  Copy,
   Edit3,
   Eye,
-  Trash2,
-  Share2,
-  Calendar,
-  Layers,
-  Cloud,
-  Wrench,
-  HardDrive,
-  Lock,
-  Clock,
-  Tag,
-  Crown,
-  Star,
-  Copy,
   Globe,
+  Grid3X3,
+  Layers,
+  List as ListIcon,
+  Plus,
+  QrCode,
+  Search,
+  Server,
+  Share2,
+  Trash2,
+  X,
 } from 'lucide-react';
 import type { TourSummary } from '@/lib/tourCollaboration';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 
-const AIFloorplanWizard = dynamic(() => import('@/components/editor/AIFloorplanWizard'), {
-  ssr: false,
-});
+const AIFloorplanWizard = dynamic(
+  () => import('@/components/editor/AIFloorplanWizard'),
+  { ssr: false }
+);
 
-type Tab = 'projects' | 'media' | 'tools' | 'promotion' | 'enterprise';
-
-const PROMOTION_CARDS = [
-  { title: 'Survey', body: 'Do survey & get cashback/discount.', badge: 'ONLY FOR PAID USERS' },
-  { title: 'Trustpilot', body: 'Join us for 20% Off Yearly.', badge: 'Submit screenshot' },
-  { title: 'ProductHunt', body: 'Support us by rating & get 30% off.', badge: 'Submit URL' },
+const INITIAL_LOCAL_TOURS: TourSummary[] = [
+  {
+    id: 'tour-obsidian-pavilion',
+    slug: 'obsidian-pavilion-tour',
+    title: 'The Obsidian Pavilion — 16K 360° Suite',
+    subtitle: 'Kyoto · Kengo & Partners Architecture',
+    thumbnail_url: '/images/viztr/xr-virtual-tour.jpg',
+    scene_count: 8,
+    is_live: true,
+    access_level: 'public',
+    created_at: '2026-03-14T10:00:00Z',
+    updated_at: '2026-03-22T14:30:00Z',
+  },
+  {
+    id: 'tour-solarium-penthouse',
+    slug: 'solarium-sky-penthouse-tour',
+    title: 'Solarium Sky Penthouse — Tribeca',
+    subtitle: 'Manhattan · Grand Salon & Cantilever Terrace',
+    thumbnail_url: '/images/viztr/hero-pavilion.jpg',
+    scene_count: 6,
+    is_live: true,
+    access_level: 'public',
+    created_at: '2026-03-08T09:15:00Z',
+    updated_at: '2026-03-20T18:00:00Z',
+  },
+  {
+    id: 'tour-nordic-monolith',
+    slug: 'nordic-monolith-spa-tour',
+    title: 'Nordic Monolith — Master Suite & Spa',
+    subtitle: 'Oslo · Volcanic Stone & Timber Staging',
+    thumbnail_url: '/images/viztr/studio-interior.jpg',
+    scene_count: 5,
+    is_live: false,
+    access_level: 'unlisted',
+    created_at: '2026-03-01T12:00:00Z',
+    updated_at: '2026-03-18T11:45:00Z',
+  },
 ];
 
 export default function TourDashboardPage() {
-  const [tab, setTab] = useState<Tab>('projects');
-  const [tours, setTours] = useState<TourSummary[]>([]);
+  const { state } = useFrontendData();
+  const [tours, setTours] = useState<TourSummary[]>(INITIAL_LOCAL_TOURS);
+  const [serverBacked, setServerBacked] = useState(false);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'draft' | 'published'>('all');
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newTourTitle, setNewTourTitle] = useState('');
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [showFloorplanWizard, setShowFloorplanWizard] = useState(false);
 
-  const fetchTours = async () => {
+  const fallbackFromWorkspace = useMemo<TourSummary[]>(() => {
+    const map = new Map<string, TourSummary>();
+    for (const seed of INITIAL_LOCAL_TOURS) {
+      map.set(seed.id, seed);
+    }
+    for (const exp of state.experiences) {
+      if (exp.serviceKey !== 'virtual-tour') continue;
+      if (!map.has(exp.id)) {
+        map.set(exp.id, {
+          id: exp.id,
+          slug: exp.slug,
+          title: exp.title,
+          subtitle: exp.engine,
+          thumbnail_url: exp.thumbnailUrl || '/images/viztr/xr-virtual-tour.jpg',
+          scene_count: Math.max(1, exp.config.hotspots.length),
+          is_live: exp.status === 'published',
+          access_level: exp.status === 'published' ? 'public' : 'unlisted',
+          created_at: exp.updatedAt,
+          updated_at: exp.updatedAt,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [state.experiences]);
+
+  const fetchTours = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/tours');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'failed');
-      setTours(data.tours || []);
-    } catch (e: any) {
-      setError(e?.message || 'failed to load');
+      const res = await fetch('/api/tours', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as { tours?: TourSummary[] };
+        if (Array.isArray(data.tours)) {
+          setTours(data.tours);
+          setServerBacked(true);
+          setError(null);
+          return;
+        }
+      }
+      // Graceful standalone preview fallback when unauthenticated
+      setServerBacked(false);
+      setTours(fallbackFromWorkspace);
+    } catch {
+      setServerBacked(false);
+      setTours(fallbackFromWorkspace);
     } finally {
       setLoading(false);
     }
-  };
+  }, [fallbackFromWorkspace]);
 
   useEffect(() => {
-    if (tab === 'projects') fetchTours();
-  }, [tab]);
+    fetchTours();
+  }, [fetchTours]);
 
-  const createTour = async () => {
-    const title = prompt('Tour name?');
-    if (!title) return;
-    try {
-      const res = await fetch('/api/tours', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || `create failed (${res.status})`);
-      setNotice(`Tour "${title}" created. Open it in the editor to add scenes.`);
-      fetchTours();
-    } catch (e: any) {
-      setError(e?.message || 'create failed');
+  const handleCreateTour = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = newTourTitle.trim();
+    if (!cleanTitle) return;
+    setError(null);
+
+    if (serverBacked) {
+      try {
+        const res = await fetch('/api/tours', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: cleanTitle }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          tour?: TourSummary;
+          error?: string;
+        } | null;
+        if (!res.ok) throw new Error(data?.error || 'Could not create tour');
+        setNotice(`Created "${cleanTitle}". Open it in the Tour Studio to add 360° nodes.`);
+        setNewTourTitle('');
+        setShowCreateForm(false);
+        await fetchTours();
+        return;
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Failed to create tour');
+        return;
+      }
     }
+
+    const now = new Date().toISOString();
+    const localSlug =
+      cleanTitle
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || `tour-${Date.now().toString(36)}`;
+    const localTour: TourSummary = {
+      id: `tour-local-${Date.now().toString(36)}`,
+      slug: localSlug,
+      title: cleanTitle,
+      subtitle: 'VizTR Marzipano 360° Tour',
+      thumbnail_url: '/images/viztr/xr-virtual-tour.jpg',
+      scene_count: 1,
+      is_live: false,
+      access_level: 'unlisted',
+      created_at: now,
+      updated_at: now,
+    };
+    setTours((prev) => [localTour, ...prev]);
+    setNewTourTitle('');
+    setShowCreateForm(false);
+    setNotice(`Created "${cleanTitle}" in workspace preview.`);
   };
 
-  const removeTour = async (t: TourSummary) => {
-    if (!confirm(`Delete tour "${t.title}"? This cannot be undone.`)) return;
-    try {
-      const res = await fetch(`/api/tours?id=${encodeURIComponent(t.id)}`, { method: 'DELETE' });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || `delete failed (${res.status})`);
-      setNotice(`Tour "${t.title}" deleted.`);
-      fetchTours();
-    } catch (e: any) {
-      setError(e?.message || 'delete failed');
+  const handleConfirmDelete = async (tour: TourSummary) => {
+    setError(null);
+    if (serverBacked) {
+      try {
+        const res = await fetch(`/api/tours?id=${encodeURIComponent(tour.id)}`, {
+          method: 'DELETE',
+        });
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) throw new Error(data?.error || 'Could not delete tour');
+        setPendingDeleteId(null);
+        setNotice(`Deleted "${tour.title}".`);
+        await fetchTours();
+        return;
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Delete failed');
+        setPendingDeleteId(null);
+        return;
+      }
     }
+
+    setTours((prev) => prev.filter((item) => item.id !== tour.id));
+    setPendingDeleteId(null);
+    setNotice(`Removed "${tour.title}".`);
   };
 
-  const togglePublish = async (t: TourSummary) => {
-    try {
-      const res = await fetch(`/api/tours?id=${encodeURIComponent(t.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          t.is_live
-            ? { is_live: false }
-            : { is_live: true, access_level: 'public' },
-        ),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || `update failed (${res.status})`);
-      setNotice(t.is_live ? `"${t.title}" unpublished.` : `"${t.title}" is live at /virtual-tour/${t.slug || t.id}`);
-      fetchTours();
-    } catch (e: any) {
-      setError(e?.message || 'update failed');
+  const handleTogglePublish = async (tour: TourSummary) => {
+    setError(null);
+    const nextLive = !tour.is_live;
+
+    if (serverBacked) {
+      try {
+        const res = await fetch(`/api/tours?id=${encodeURIComponent(tour.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            nextLive ? { is_live: true, access_level: 'public' } : { is_live: false }
+          ),
+        });
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) throw new Error(data?.error || 'Update failed');
+        setNotice(
+          nextLive
+            ? `"${tour.title}" published to /virtual-tour/${tour.slug || tour.id}.`
+            : `"${tour.title}" returned to draft.`
+        );
+        await fetchTours();
+        return;
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Update failed');
+        return;
+      }
     }
+
+    setTours((prev) =>
+      prev.map((item) =>
+        item.id === tour.id
+          ? {
+              ...item,
+              is_live: nextLive,
+              access_level: nextLive ? 'public' : 'unlisted',
+              updated_at: new Date().toISOString(),
+            }
+          : item
+      )
+    );
+    setNotice(
+      nextLive
+        ? `"${tour.title}" published for preview.`
+        : `"${tour.title}" returned to draft.`
+    );
   };
 
-  const duplicateTour = async (t: TourSummary) => {
-    try {
-      const res = await fetch(`/api/tours?id=${encodeURIComponent(t.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'duplicate' }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || `duplicate failed (${res.status})`);
-      setNotice(`Duplicated "${t.title}".`);
-      fetchTours();
-    } catch (e: any) {
-      setError(e?.message || 'duplicate failed');
+  const handleDuplicate = async (tour: TourSummary) => {
+    setError(null);
+    if (serverBacked) {
+      try {
+        const res = await fetch(`/api/tours?id=${encodeURIComponent(tour.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'duplicate' }),
+        });
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) throw new Error(data?.error || 'Duplicate failed');
+        setNotice(`Duplicated "${tour.title}".`);
+        await fetchTours();
+        return;
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Duplicate failed');
+        return;
+      }
     }
+
+    const now = new Date().toISOString();
+    const copy: TourSummary = {
+      ...tour,
+      id: `tour-copy-${Date.now().toString(36)}`,
+      slug: `${tour.slug}-copy`,
+      title: `${tour.title} (Copy)`,
+      is_live: false,
+      created_at: now,
+      updated_at: now,
+    };
+    setTours((prev) => [copy, ...prev]);
+    setNotice(`Duplicated "${tour.title}".`);
   };
 
-  const shareTour = async (t: TourSummary) => {
-    const url = `${window.location.origin}/virtual-tour/${t.slug || t.id}`;
+  const handleShare = async (tour: TourSummary) => {
+    const url = `${window.location.origin}/virtual-tour/${tour.slug || tour.id}`;
     try {
       await navigator.clipboard.writeText(url);
-      setNotice(`Public link copied: ${url}`);
+      setNotice(`Copied public tour link: ${url}`);
     } catch {
-      setNotice(`Public link: ${url}`);
+      setNotice(`Tour link: ${url}`);
     }
   };
 
-  const filtered = tours.filter((t) => {
-    const published = t.is_live;
-    if (filter === 'published' && !published) return false;
-    if (filter === 'draft' && published) return false;
-    if (search && !t.title.toLowerCase().includes(search.toLowerCase())) return false;
-    return true;
-  });
+  const filteredTours = useMemo(() => {
+    return tours.filter((tour) => {
+      if (filter === 'published' && !tour.is_live) return false;
+      if (filter === 'draft' && tour.is_live) return false;
+      if (search.trim()) {
+        const q = search.trim().toLowerCase();
+        const hay = `${tour.title} ${tour.subtitle || ''} ${tour.slug}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [tours, filter, search]);
+
+  const publishedCount = tours.filter((t) => t.is_live).length;
+  const totalScenes = tours.reduce((sum, t) => sum + (t.scene_count || 0), 0);
 
   return (
-    <div className="h-screen bg-[#131314] text-white flex flex-col">
-      {/* Content (no top nav, no footer — fills the viewport) */}
-      <div className="flex-1 min-h-0 overflow-auto">
-        {tab === 'projects' && (
-          <div className="p-4 sm:p-6 max-w-7xl mx-auto">
-            {error && (
-              <div className="mb-3 px-3 py-2 bg-rose-950/40 border border-rose-900 text-rose-300 text-xs font-mono rounded flex items-center justify-between gap-2">
-                <span>{error}</span>
-                <button type="button" onClick={() => setError(null)} className="text-rose-400 hover:text-white">×</button>
-              </div>
-            )}
-            {notice && (
-              <div className="mb-3 px-3 py-2 bg-emerald-950/40 border border-emerald-900 text-emerald-300 text-xs font-mono rounded flex items-center justify-between gap-2">
-                <span>{notice}</span>
-                <button type="button" onClick={() => setNotice(null)} className="text-emerald-400 hover:text-white">×</button>
-              </div>
-            )}
+    <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pt-28 pb-20">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        {/* HEADER */}
+        <header className="space-y-4 border-b border-[var(--vz-border)] pb-8">
+          <div className="flex flex-wrap items-center gap-x-2.5 text-xs font-mono text-[var(--vz-text-tertiary)]">
+            <Link
+              href="/xr-world/virtual-tour"
+              className="inline-flex items-center gap-1.5 text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Virtual Tour</span>
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span>360° Tour Manager</span>
+          </div>
 
-            {/* Section title + tabs */}
-            <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
-              <div>
-                <h1 className="text-base font-mono font-bold text-white">Tour Projects</h1>
-                <p className="text-[10px] font-mono text-[#71717A]">Manage your 360° virtual tours</p>
-              </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {(['projects', 'media', 'tools', 'promotion', 'enterprise'] as Tab[]).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setTab(t)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-mono capitalize ${
-                      tab === t
-                        ? 'bg-[#201f20] text-white border border-[#353436]'
-                        : 'text-[#A1A1AA] hover:text-white'
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="space-y-2 max-w-2xl">
+              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">
+                Virtual Tour Library &amp; Publishing Console
+              </h1>
+              <p className="text-sm sm:text-base text-[var(--vz-text-secondary)]">
+                Create, organize, and publish 16K Marzipano spherical tours with floorplan overlays and shareable client links.
+              </p>
             </div>
 
-            {/* Toolbar */}
-            <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={createTour}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold font-mono"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  New Tour
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setView('grid')}
-                  className={`p-1.5 rounded ${view === 'grid' ? 'bg-[#dbfcff] text-black' : 'text-[#A1A1AA] hover:text-white'}`}
-                  title="Grid view"
-                >
-                  <Grid3X3 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setView('list')}
-                  className={`p-1.5 rounded ${view === 'list' ? 'bg-[#dbfcff] text-black' : 'text-[#A1A1AA] hover:text-white'}`}
-                  title="List view"
-                >
-                  <ListIcon className="w-4 h-4" />
-                </button>
-                <select
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value as any)}
-                  className="ml-2 bg-[#201f20] border border-[#353436] rounded px-2 py-1 text-[10px] font-mono text-white"
-                >
-                  <option value="all">All</option>
-                  <option value="draft">Draft</option>
-                  <option value="published">Published</option>
-                </select>
-                <span className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-mono ml-2">
-                  <Clock className="w-3 h-3" />
-                  7d 9m Trial left
-                </span>
-              </div>
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-[#71717A]" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search tours…"
-                  className="pl-7 pr-2 py-1.5 rounded bg-[#201f20] border border-[#353436] text-xs font-mono text-white w-48"
-                />
-              </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowCreateForm((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:opacity-90 text-[var(--vz-accent-contrast)] font-display font-bold text-xs transition-opacity cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New 360° Tour</span>
+              </button>
+
+              <Link
+                href="/xr-world/virtual-tour/editor"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+                <span>Open Tour Editor</span>
+              </Link>
+
+              <Link
+                href="/xr-world/virtual-tour/hosting"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
+              >
+                <Server className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+                <span>Hosting</span>
+              </Link>
+            </div>
+          </div>
+
+          {/* SUMMARY METRICS */}
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pt-2 text-xs font-mono text-[var(--vz-text-secondary)]">
+            <div>
+              <span className="text-[var(--vz-text-tertiary)]">Total Tours · </span>
+              <span className="font-bold text-[var(--vz-text-primary)] tabular-nums">
+                {tours.length}
+              </span>
+            </div>
+            <div>
+              <span className="text-[var(--vz-text-tertiary)]">Published · </span>
+              <span className="font-bold text-[var(--vz-accent)] tabular-nums">
+                {publishedCount}
+              </span>
+            </div>
+            <div>
+              <span className="text-[var(--vz-text-tertiary)]">Panorama Nodes · </span>
+              <span className="font-bold text-[var(--vz-text-primary)] tabular-nums">
+                {totalScenes}
+              </span>
+            </div>
+          </div>
+        </header>
+
+        {/* INLINE CREATE TOUR FORM (NO window.prompt) */}
+        {showCreateForm && (
+          <form
+            onSubmit={handleCreateTour}
+            className="rounded-xl border border-[var(--vz-accent)]/60 bg-[var(--vz-bg-surface)] p-5 flex flex-col sm:flex-row items-stretch sm:items-end gap-4"
+          >
+            <div className="flex-1 space-y-1.5">
+              <label
+                htmlFor="new-tour-title"
+                className="block text-xs font-mono text-[var(--vz-accent)]"
+              >
+                New 360° Tour Title
+              </label>
+              <input
+                id="new-tour-title"
+                type="text"
+                required
+                maxLength={120}
+                value={newTourTitle}
+                onChange={(e) => setNewTourTitle(e.target.value)}
+                placeholder="e.g. Marina Bay Penthouse — Twilight 360° Suite"
+                className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--vz-text-primary)] placeholder:text-[var(--vz-text-tertiary)] focus:outline-none focus:border-[var(--vz-accent)]"
+              />
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] font-display font-bold text-xs cursor-pointer whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Create Tour</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateForm(false);
+                  setNewTourTitle('');
+                }}
+                className="inline-flex items-center gap-1 px-3 py-2.5 rounded-lg border border-[var(--vz-border)] text-xs text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] cursor-pointer whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel</span>
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* FEEDBACK BANNERS */}
+        {notice && (
+          <div
+            role="status"
+            className="px-4 py-3 rounded-lg border border-[var(--vz-accent)]/40 bg-[var(--vz-bg-surface)] flex items-center justify-between gap-3 text-xs font-mono text-[var(--vz-accent)]"
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="Dismiss notice"
+              className="text-[var(--vz-text-tertiary)] hover:text-[var(--vz-text-primary)] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="px-4 py-3 rounded-lg border border-rose-500/40 bg-rose-500/10 flex items-center justify-between gap-3 text-xs font-mono text-rose-400"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+              className="cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* FILTER & SEARCH TOOLBAR */}
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 sm:flex-none sm:w-72">
+              <Search className="w-4 h-4 text-[var(--vz-text-tertiary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter tours by title or slug..."
+                className="w-full rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] pl-9 pr-3.5 py-2 text-xs text-[var(--vz-text-primary)] placeholder:text-[var(--vz-text-tertiary)] focus:outline-none focus:border-[var(--vz-accent)]"
+              />
             </div>
 
-            {loading ? (
-              <div className="text-center text-xs font-mono text-[#71717A] py-12">Loading tours…</div>
-            ) : filtered.length === 0 ? (
-              <div className="text-center text-xs font-mono text-[#71717A] py-12 border border-dashed border-[#353436] rounded-lg">
-                {tours.length === 0 ? 'No tours yet. Click "New Tour" to start.' : 'No tours match the filter.'}
-              </div>
-            ) : view === 'grid' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                {filtered.map((t) => (
-                  <TourCard
-                    key={t.id}
-                    tour={t}
-                    onTogglePublish={() => togglePublish(t)}
-                    onDuplicate={() => duplicateTour(t)}
-                    onShare={() => shareTour(t)}
-                    onDelete={() => removeTour(t)}
-                  />
-                ))}
-              </div>
-            ) : (
-              <table className="w-full text-xs font-mono">
-                <thead>
-                  <tr className="text-[#71717A] border-b border-[#353436]">
-                    <th className="text-left p-2">Tour</th>
-                    <th className="text-left p-2">Scenes</th>
-                    <th className="text-left p-2">Views</th>
-                    <th className="text-left p-2">Status</th>
-                    <th className="text-left p-2">Modified</th>
-                    <th className="text-right p-2">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((t) => (
-                    <tr key={t.id} className="border-b border-[#201f20] hover:bg-[#201f20]">
-                      <td className="p-2 flex items-center gap-2">
-                        {t.thumbnailUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={t.thumbnailUrl} alt={t.title} className="w-8 h-8 rounded object-cover" />
-                        ) : (
-                          <div className="w-8 h-8 rounded bg-[#353436]" />
-                        )}
-                        <div>
-                          <div className="text-white">{t.title}</div>
-                          <div className="text-[9px] text-[#71717A]">{t.slug || t.id.slice(-8)}</div>
-                        </div>
-                      </td>
-                      <td className="p-2 text-[#A1A1AA]">
-                        <span className="px-1.5 py-0.5 rounded bg-[#353436]">{t.sceneCount ?? 0} scene{(t.sceneCount ?? 0) === 1 ? '' : 's'}</span>
-                      </td>
-                      <td className="p-2 text-[#A1A1AA]">{t.views ?? 0}</td>
-                      <td className="p-2">
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] ${
-                            t.is_live
-                              ? 'bg-[#dbfcff]/15 text-[#dbfcff]'
-                              : 'bg-amber-500/15 text-amber-400'
-                          }`}
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)]">
+              {(['all', 'published', 'draft'] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setFilter(status)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                    filter === status
+                      ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] font-semibold'
+                      : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
+                  }`}
+                >
+                  {status}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowFloorplanWizard((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] cursor-pointer whitespace-nowrap"
+            >
+              <Layers className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+              <span>Floorplan Wizard</span>
+            </button>
+
+            <Link
+              href="/xr-world/link-generator"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] whitespace-nowrap"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
+              <span>QR Links</span>
+            </Link>
+
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)]">
+              <button
+                type="button"
+                onClick={() => setView('grid')}
+                aria-label="Grid view"
+                className={`p-1.5 rounded cursor-pointer ${
+                  view === 'grid'
+                    ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)]'
+                    : 'text-[var(--vz-text-secondary)]'
+                }`}
+              >
+                <Grid3X3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('list')}
+                aria-label="List view"
+                className={`p-1.5 rounded cursor-pointer ${
+                  view === 'list'
+                    ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)]'
+                    : 'text-[var(--vz-text-secondary)]'
+                }`}
+              >
+                <ListIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* FLOORPLAN WIZARD DRAWER */}
+        {showFloorplanWizard && (
+          <div className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-4">
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-[var(--vz-border)]">
+              <h2 className="font-display text-sm font-bold">
+                2D Floorplan Alignment Wizard
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowFloorplanWizard(false)}
+                className="text-xs text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <AIFloorplanWizard
+              onCancel={() => setShowFloorplanWizard(false)}
+              onGenerate={() => {
+                setShowFloorplanWizard(false);
+                setNotice('Floorplan geometry generated. Open the Tour Editor to bind panorama nodes.');
+              }}
+            />
+          </div>
+        )}
+
+        {/* TOUR LISTING */}
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="h-72 rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] animate-pulse"
+              />
+            ))}
+          </div>
+        ) : filteredTours.length === 0 ? (
+          <div className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-12 text-center space-y-4">
+            <p className="font-display text-lg font-bold">No matching virtual tours</p>
+            <p className="text-sm text-[var(--vz-text-secondary)]">
+              Create a new 360° tour or adjust your search and status filter.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setFilter('all');
+                setShowCreateForm(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] text-xs font-display font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create First Tour</span>
+            </button>
+          </div>
+        ) : view === 'grid' ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredTours.map((tour) => (
+              <article
+                key={tour.id}
+                className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] overflow-hidden flex flex-col justify-between"
+              >
+                <div>
+                  <div className="relative aspect-[16/10] w-full bg-[#0A0D10]">
+                    <Image
+                      src={tour.thumbnail_url || '/images/viztr/xr-virtual-tour.jpg'}
+                      alt={tour.title}
+                      fill
+                      sizes="(max-width: 768px) 100vw, 33vw"
+                      referrerPolicy="no-referrer"
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="p-5 space-y-2">
+                    <p className="text-xs font-mono text-[var(--vz-text-tertiary)] tabular-nums">
+                      <span
+                        className={
+                          tour.is_live ? 'text-emerald-500 font-semibold' : 'text-amber-500 font-semibold'
+                        }
+                      >
+                        {tour.is_live ? 'Published' : 'Draft'}
+                      </span>
+                      <span aria-hidden="true"> · </span>
+                      <span>{tour.scene_count} Nodes</span>
+                    </p>
+                    <h2 className="font-display text-lg font-bold text-[var(--vz-text-primary)] leading-snug">
+                      {tour.title}
+                    </h2>
+                    {tour.subtitle && (
+                      <p className="text-xs text-[var(--vz-text-secondary)]">
+                        {tour.subtitle}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="px-5 pb-5 pt-3 border-t border-[var(--vz-border)] space-y-3">
+                  {pendingDeleteId === tour.id ? (
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-rose-400 font-medium">Confirm delete?</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmDelete(tour)}
+                          className="px-2.5 py-1 rounded bg-rose-600 text-white font-semibold cursor-pointer"
                         >
-                          {t.is_live ? 'Live' : 'Draft'}
-                        </span>
-                      </td>
-                      <td className="p-2 text-[#A1A1AA]">
-                        {t.updated_at ? new Date(t.updated_at).toLocaleString() : '—'}
-                      </td>
-                      <td className="p-2 text-right whitespace-nowrap">
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteId(null)}
+                          className="px-2.5 py-1 rounded border border-[var(--vz-border)] text-[var(--vz-text-secondary)] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
                         <Link
-                          href={`/xr-world/virtual-tour/editor?tour=${encodeURIComponent(t.id)}`}
-                          className="inline-flex p-1 hover:text-[#dbfcff]"
-                          title="Edit"
+                          href={`/xr-world/virtual-tour/editor?tourId=${encodeURIComponent(tour.id)}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)]"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-3 h-3 text-[var(--vz-accent)]" />
+                          <span>Edit</span>
                         </Link>
-                        {t.is_live && (
-                          <Link
-                            href={`/virtual-tour/${t.slug || t.id}`}
-                            className="inline-flex p-1 hover:text-[#dbfcff]"
-                            title="View public tour"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </Link>
-                        )}
+                        <Link
+                          href={`/virtual-tour/${encodeURIComponent(tour.slug || tour.id)}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)]"
+                        >
+                          <Eye className="w-3 h-3 text-[var(--vz-accent)]" />
+                          <span>View</span>
+                        </Link>
+                      </div>
+
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => togglePublish(t)}
-                          className="inline-flex p-1 hover:text-[#dbfcff]"
-                          title={t.is_live ? 'Unpublish' : 'Publish'}
+                          onClick={() => handleTogglePublish(tour)}
+                          title={tour.is_live ? 'Unpublish tour' : 'Publish tour'}
+                          className="p-1.5 rounded-md border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-[var(--vz-text-secondary)] hover:text-[var(--vz-accent)] cursor-pointer"
                         >
-                          <Globe className={`w-3.5 h-3.5 ${t.is_live ? 'text-[#dbfcff]' : ''}`} />
+                          <Globe className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => duplicateTour(t)}
-                          className="inline-flex p-1 hover:text-[#dbfcff]"
-                          title="Duplicate"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => shareTour(t)}
-                          className="inline-flex p-1 hover:text-[#dbfcff]"
-                          title="Copy public link"
+                          onClick={() => handleShare(tour)}
+                          title="Copy public tour URL"
+                          className="p-1.5 rounded-md border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-[var(--vz-text-secondary)] hover:text-[var(--vz-accent)] cursor-pointer"
                         >
                           <Share2 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => removeTour(t)}
-                          className="inline-flex p-1 hover:text-rose-400"
-                          title="Delete"
+                          onClick={() => handleDuplicate(tour)}
+                          title="Duplicate tour"
+                          className="p-1.5 rounded-md border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-[var(--vz-text-secondary)] hover:text-[var(--vz-accent)] cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteId(tour.id)}
+                          title="Delete tour"
+                          className="p-1.5 rounded-md border border-[var(--vz-border)] hover:border-rose-500 text-[var(--vz-text-secondary)] hover:text-rose-400 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </article>
+            ))}
           </div>
-        )}
-
-        {tab === 'media' && <MediaSection />}
-        {tab === 'tools' && <ToolsSection onOpenWizard={() => setShowFloorplanWizard(true)} />}
-        {tab === 'promotion' && <PromotionSection />}
-        {tab === 'enterprise' && <EnterpriseSection />}
-      </div>
-
-      {showFloorplanWizard && (
-        <AIFloorplanWizard
-          onGenerate={() => setShowFloorplanWizard(false)}
-          onCancel={() => setShowFloorplanWizard(false)}
-        />
-      )}
-    </div>
-  );
-}
-
-function TourCard({
-  tour,
-  onTogglePublish,
-  onDuplicate,
-  onShare,
-  onDelete,
-}: {
-  tour: TourSummary;
-  onTogglePublish: () => void;
-  onDuplicate: () => void;
-  onShare: () => void;
-  onDelete: () => void;
-}) {
-  const publicHref = `/virtual-tour/${tour.slug || tour.id}`;
-  return (
-    <div className="group rounded-lg border border-[#353436] bg-[#201f20] overflow-hidden hover:border-[#dbfcff]/40 transition-colors">
-      <div className="relative aspect-video bg-[#201f20]">
-        {tour.thumbnailUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={tour.thumbnailUrl} alt={tour.title} className="w-full h-full object-cover" />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-[#353436]">
-            <Layers className="w-12 h-12" />
+          <div className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[var(--vz-border)] text-xs font-mono text-[var(--vz-text-tertiary)]">
+                  <th className="text-left px-5 py-3 font-medium">Tour</th>
+                  <th className="text-left px-5 py-3 font-medium">Status</th>
+                  <th className="text-right px-5 py-3 font-medium">Nodes</th>
+                  <th className="text-right px-5 py-3 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--vz-border)]">
+                {filteredTours.map((tour) => (
+                  <tr key={tour.id}>
+                    <td className="px-5 py-3.5">
+                      <p className="font-semibold text-[var(--vz-text-primary)]">{tour.title}</p>
+                      <p className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                        /virtual-tour/{tour.slug}
+                      </p>
+                    </td>
+                    <td className="px-5 py-3.5 text-xs font-mono">
+                      <span
+                        className={
+                          tour.is_live
+                            ? 'text-emerald-500 font-semibold'
+                            : 'text-amber-500 font-semibold'
+                        }
+                      >
+                        {tour.is_live ? 'Published' : 'Draft'}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[var(--vz-text-secondary)]">
+                      {tour.scene_count}
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <Link
+                          href={`/xr-world/virtual-tour/editor?tourId=${encodeURIComponent(tour.id)}`}
+                          className="text-xs font-medium text-[var(--vz-accent)] hover:underline"
+                        >
+                          Edit
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePublish(tour)}
+                          className="text-xs text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] cursor-pointer"
+                        >
+                          {tour.is_live ? 'Unpublish' : 'Publish'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleShare(tour)}
+                          className="text-xs text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] cursor-pointer"
+                        >
+                          Copy URL
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
-        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/50 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-          <div className="flex items-center gap-1.5">
-            <Link
-              href={`/xr-world/virtual-tour/editor?tour=${encodeURIComponent(tour.id)}`}
-              className="p-2 rounded bg-[#dbfcff] text-black"
-              title="Edit"
-            >
-              <Edit3 className="w-4 h-4" />
-            </Link>
-            {tour.is_live ? (
-              <Link
-                href={publicHref}
-                className="p-2 rounded bg-white/10 backdrop-blur text-white border border-white/20"
-                title="View public tour"
-              >
-                <Eye className="w-4 h-4" />
-              </Link>
-            ) : (
-              <span
-                className="p-2 rounded bg-white/10 backdrop-blur text-white/30 border border-white/10 cursor-not-allowed"
-                title="Publish first to view"
-              >
-                <Eye className="w-4 h-4" />
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={onShare}
-              className="p-2 rounded bg-white/10 backdrop-blur text-white border border-white/20"
-              title={tour.is_live ? 'Copy public link' : 'Copy link (publish first to make it public)'}
-            >
-              <Share2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onDuplicate}
-              className="p-2 rounded bg-white/10 backdrop-blur text-white border border-white/20"
-              title="Duplicate"
-            >
-              <Copy className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onDelete}
-              className="p-2 rounded bg-rose-500/80 text-white"
-              title="Delete"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-        <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-mono text-white flex items-center gap-1">
-          <Tag className="w-2.5 h-2.5" />
-          {tour.is_live ? 'Live' : 'Draft'}
-        </div>
-        <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-mono text-white">
-          {tour.sceneCount ?? 0} scene{(tour.sceneCount ?? 0) === 1 ? '' : 's'}
-        </div>
       </div>
-      <div className="p-2.5 space-y-1">
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-mono text-white truncate" title={tour.title}>
-            {tour.title}
-          </span>
-          <button
-            type="button"
-            onClick={onTogglePublish}
-            className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${
-              tour.is_live
-                ? 'bg-[#dbfcff]/15 text-[#dbfcff] hover:bg-[#dbfcff]/25'
-                : 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
-            }`}
-            title={tour.is_live ? 'Click to unpublish' : 'Click to publish'}
-          >
-            {tour.is_live ? 'Live' : 'Publish'}
-          </button>
-        </div>
-        <div className="text-[10px] font-mono text-[#71717A] flex items-center gap-2 flex-wrap">
-          <span className="flex items-center gap-1">
-            <Calendar className="w-3 h-3" />
-            {tour.updated_at ? new Date(tour.updated_at).toLocaleDateString() : '—'}
-          </span>
-          <span className="flex items-center gap-1" title="Total public views">
-            <Eye className="w-3 h-3" />
-            {tour.views ?? 0}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// =============== Tools ===============
-function ToolsSection({ onOpenWizard }: { onOpenWizard: () => void }) {
-  return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-4">
-      <h2 className="text-base font-mono font-bold text-[#dbfcff]">Tools</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <ToolCard
-          icon={<Wrench className="w-5 h-5" />}
-          title="AI Floorplan Maker"
-          body="3-step wizard: select 2D floorplan → configure style → generate."
-          locked={false}
-          onClick={onOpenWizard}
-        />
-        <ToolCard
-          icon={<HardDrive className="w-5 h-5" />}
-          title="Static Hosting"
-          body="Connect AWS S3 credentials and host 360° tours 100× cheaper than SaaS."
-          href="/xr-world/virtual-tour/hosting"
-        />
-        <ToolCard
-          icon={<Layers className="w-5 h-5" />}
-          title="Object 360 Creator"
-          body="Convert a folder of frames into a 360° product spin."
-        />
-        <ToolCard
-          icon={<Wrench className="w-5 h-5" />}
-          title="Bulk Optimizer"
-          body="Compress & re-encode all panoramas in one pass."
-        />
-      </div>
-    </div>
-  );
-}
-
-function ToolCard({
-  icon,
-  title,
-  body,
-  href,
-  locked,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  body: string;
-  href?: string;
-  locked?: boolean;
-  onClick?: () => void;
-}) {
-  const inner = (
-    <div className="rounded-xl border border-[#353436] bg-[#201f20] p-4 hover:border-[#dbfcff]/40 transition-colors cursor-pointer">
-      <div className="flex items-center gap-2 mb-1 text-[#dbfcff]">
-        {icon}
-        <span className="text-sm font-mono font-bold">{title}</span>
-        {locked && <Lock className="w-3 h-3 text-amber-400 ml-auto" />}
-      </div>
-      <p className="text-[10px] font-mono text-[#A1A1AA] leading-relaxed">{body}</p>
-    </div>
-  );
-  if (href) {
-    return <Link href={href}>{inner}</Link>;
-  }
-  if (onClick) {
-    return <div onClick={onClick}>{inner}</div>;
-  }
-  return inner;
-}
-
-// =============== Media placeholder ===============
-function MediaSection() {
-  return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto text-center text-xs font-mono text-[#71717A] py-12">
-      <Cloud className="w-8 h-8 mx-auto mb-2 text-[#353436]" />
-      Media library — go to{' '}
-      <Link href="/xr-world/virtual-tour/editor" className="text-[#dbfcff] hover:underline">
-        Tour Editor
-      </Link>{' '}
-      to upload panoramas.
-    </div>
-  );
-}
-
-// =============== Promotion ===============
-function PromotionSection() {
-  return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-4">
-      <h2 className="text-base font-mono font-bold text-[#dbfcff]">Promotion</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {PROMOTION_CARDS.map((c) => (
-          <div key={c.title} className="rounded-xl border border-[#353436] bg-[#201f20] p-4 space-y-2">
-            <div className="text-[10px] font-mono uppercase text-amber-400 tracking-wider">{c.badge}</div>
-            <div className="text-sm font-mono font-bold text-white">{c.title}</div>
-            <p className="text-[10px] font-mono text-[#A1A1AA]">{c.body}</p>
-            <button className="w-full px-3 py-1.5 rounded bg-blue-500 hover:bg-blue-600 text-white text-[10px] font-mono font-bold">
-              Submit Result
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// =============== Enterprise ===============
-function EnterpriseSection() {
-  return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-4">
-      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 flex items-center gap-2">
-        <Crown className="w-4 h-4 text-amber-400" />
-        <span className="text-[10px] font-mono text-amber-300">
-          This is Enterprise feature, please upgrade the plan to use.
-        </span>
-        <button className="ml-auto px-2.5 py-1 rounded bg-amber-400 text-black text-[10px] font-mono font-bold flex items-center gap-1">
-          <Star className="w-3 h-3" />
-          Upgrade Now
-        </button>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Card title="White Label" locked>
-          Branding name, title, description, studio URL, tour URL, primary color, logo, SEO image, favicon.
-        </Card>
-        <Card title="Users" locked>
-          Team members, roles, and access policies.
-        </Card>
-        <Card title="Default Setup" locked>
-          Default tour theme, language, and feature flags.
-        </Card>
-        <Card title="Domain Verification" locked>
-          DNS verification for custom studio + tour URLs.
-        </Card>
-      </div>
-    </div>
-  );
-}
-
-function Card({ title, body, locked, children }: { title: string; body?: string; locked?: boolean; children?: React.ReactNode }) {
-  return (
-    <div className="rounded-xl border border-[#353436] bg-[#201f20] p-3 space-y-2">
-      <div className="flex items-center gap-2 text-[#A1A1AA]">
-        <span className="text-sm font-mono font-bold">{title}</span>
-        {locked && <Lock className="w-3 h-3 ml-auto" />}
-      </div>
-      <p className="text-[10px] font-mono text-[#71717A]">{body ?? children}</p>
-    </div>
+    </main>
   );
 }

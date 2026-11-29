@@ -3,34 +3,108 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { useRouter } from 'next/navigation';
-import { motion } from 'motion/react';
 import {
   ArrowRight,
   ArrowUpRight,
   Compass,
-  Box,
   Eye,
   QrCode,
   Layers,
   ShieldCheck,
-  CheckCircle2,
   Star,
-  Search,
 } from 'lucide-react';
 import SpatialMediaCard from '@/components/ui/SpatialMediaCard';
 import CMSBuilderBlocks from '@/components/site/CMSBuilderBlocks';
+import FullScreenMediaHero from '@/components/landing/FullScreenMediaHero';
+import ServiceTickerStrip, { type UnifiedServiceMode } from '@/components/landing/ServiceTickerStrip';
+import LiveXRWorldDashboard from '@/components/landing/LiveXRWorldDashboard';
+import FeaturedSpatialShowcaseCard from '@/components/landing/FeaturedSpatialShowcaseCard';
+import ClayVsFinalSlider from '@/components/landing/ClayVsFinalSlider';
+import PricingComparisonMatrix from '@/components/landing/PricingComparisonMatrix';
+import MilestoneTrackerPreview from '@/components/landing/MilestoneTrackerPreview';
+import SpatialQRPopover, { type SpatialQRTarget } from '@/components/landing/SpatialQRPopover';
 import { STUDIO_SERVICES, XR_WORLD_SERVICES, PROCESS_STAGES } from '@/data/viztr-catalog';
-import { portfolioProjects } from '@/data/portfolio';
+import { portfolioProjects, type PortfolioProject } from '@/data/portfolio';
 import { useAppStore } from '@/lib/store';
-import { useCMSStore, sanitizeSafeUrl } from '@/lib/cms-store';
+import { useCMSStore } from '@/lib/cms-store';
+
+const PRODUCTION_STANDARDS = [
+  { name: 'PlayCanvas', role: 'WebGL2 & WebXR Engine' },
+  { name: 'Corona Renderer', role: 'Physically Spectral 8K' },
+  { name: '3ds Max', role: 'Architectural CAD Pipeline' },
+  { name: 'WebXR Device API', role: 'Zero-Install Spatial Web' },
+  { name: 'SuperSplat', role: '3D Gaussian Splatting' },
+  { name: 'Apple Quick Look (USDZ)', role: 'Native iOS Tabletop AR' },
+];
+
+interface DeliverableLinkMeta {
+  label: string;
+  format: string;
+  href: string;
+  thumbnail: string;
+  qrPath?: string;
+}
+
+function resolveTestimonialDeliverable(
+  clientName: string,
+  projectName?: string
+): DeliverableLinkMeta {
+  const key = `${clientName} ${projectName || ''}`.toLowerCase();
+  if (key.includes('amira') || key.includes('azure') || key.includes('webar')) {
+    return {
+      label: 'Azure Horizon — WebAR Walkthrough',
+      format: 'WebAR · iOS Quick Look & QR',
+      href: '/experience/monolith-facade-webar',
+      thumbnail: '/images/viztr/xr-webar.jpg',
+      qrPath: '/experience/monolith-facade-webar',
+    };
+  }
+  if (key.includes('henrik') || key.includes('nordic')) {
+    return {
+      label: 'Nordic Cliffside Pavilion — Interactive WebXR',
+      format: '8K Stills + Real-Time WebXR',
+      href: '/experience/nordic-pavilion-webxr',
+      thumbnail: '/images/viztr/hero-pavilion.jpg',
+      qrPath: '/experience/nordic-pavilion-webxr',
+    };
+  }
+  if (key.includes('marcus') || key.includes('harbor')) {
+    return {
+      label: 'Harbor Cultural Tower — 4K Cinema Film',
+      format: '4K 60fps Walkthrough + Portal',
+      href: '/portfolio/harbor-beacon-film',
+      thumbnail: '/images/viztr/studio-animation.jpg',
+    };
+  }
+  return {
+    label: projectName ? `${projectName} — Live Case Study` : 'Featured Architectural Showcase',
+    format: 'VizTR Studio + XR World',
+    href: '/portfolio',
+    thumbnail: '/images/viztr/studio-interior.jpg',
+  };
+}
+
+function resolveProjectExperiencePath(project: PortfolioProject): string {
+  switch (project.serviceId) {
+    case 'webar':
+      return '/experience/monolith-facade-webar';
+    case 'virtual-tour':
+      return '/experience/solarium-penthouse-tour';
+    case 'virtual-reality':
+      return '/experience/alpine-gallery-vr';
+    case 'vizsplat':
+      return '/experience/heritage-conservatory-vizsplat';
+    default:
+      return '/experience/nordic-pavilion-webxr';
+  }
+}
 
 export default function HomePage() {
-  const router = useRouter();
   const [mounted, setMounted] = useState(false);
+  const [activeServiceMode, setActiveServiceMode] = useState<UnifiedServiceMode>('webxr');
   const [portfolioFilter, setPortfolioFilter] = useState<'all' | 'studio' | 'xr-world'>('all');
-  const [trackCode, setTrackCode] = useState('');
-  const { openLightbox, openPanorama, openModelViewer } = useAppStore();
+  const [qrTarget, setQrTarget] = useState<SpatialQRTarget | null>(null);
+  const { openLightbox, openPanorama } = useAppStore();
 
   const sectionOrder = useCMSStore((s) => s.themeCustomization.sectionOrder);
   const cmsPackages = useCMSStore((s) => s.packages);
@@ -47,87 +121,48 @@ export default function HomePage() {
     (el) => el.pageId === 'home' && el.isVisible
   );
 
-  const visiblePortfolio = portfolioProjects
-    .filter((p) => (portfolioFilter === 'all' ? true : p.division === portfolioFilter))
-    .slice(0, 6);
+  // Select 1 featured interactive spatial project + complementary commissions for balanced 3-col layout
+  const filteredPortfolio = portfolioProjects.filter((p) =>
+    portfolioFilter === 'all' ? true : p.division === portfolioFilter
+  );
+  const primaryShowcaseProject =
+    portfolioFilter === 'all'
+      ? filteredPortfolio.find((p) => p.id === 'apex-pavilion-webxr') || filteredPortfolio[0]
+      : filteredPortfolio[0];
+  const secondaryPortfolio = filteredPortfolio
+    .filter((p) => p.id !== primaryShowcaseProject?.id)
+    .slice(0, portfolioFilter === 'xr-world' ? 3 : 4);
 
   const orderedSections = sectionOrder.filter((sec) => sec.isVisible);
 
-  const handleTrackSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = trackCode.trim();
-    router.push(cleaned ? `/track-project?id=${encodeURIComponent(cleaned)}` : '/track-project');
+  const handleSelectTickerService = (serviceId: UnifiedServiceMode) => {
+    setActiveServiceMode(serviceId);
+    const dashboardEl = document.getElementById('xr-world-dashboard');
+    if (dashboardEl) {
+      dashboardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
 
   const renderSection = (id: string) => {
     switch (id) {
       case 'hero':
         return (
-          <section
-            key="hero"
-            className="relative min-h-[88vh] flex items-end pt-28 pb-16 sm:pb-24 overflow-hidden bg-[#101316] text-[#F3F0E9]"
-          >
-            <div className="absolute inset-0 z-0">
-              <Image
-                src="/images/viztr/hero-pavilion.jpg"
-                alt="VizTR Monolithic Concrete & Glass Architectural Pavilion at Blue Hour"
-                fill
-                priority
-                sizes="100vw"
-                referrerPolicy="no-referrer"
-                className="object-cover object-center"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#101316] via-[#101316]/55 to-[#101316]/35" />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#101316]/85 via-[#101316]/35 to-transparent" />
-            </div>
-
-            <div className="vz-container relative z-10">
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                className="max-w-3xl space-y-6"
-              >
-                <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[#D6DADF]">
-                  <span className="text-[#63D7E8] font-semibold">VizTR Studio &amp; XR World</span>
-                  <span className="text-white/40" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>Visual · Tech · Reality</span>
-                </div>
-
-                <h1 className="font-display vz-hero-title font-bold text-[#F3F0E9]">
-                  Architectural Visualization &amp; Spatial Reality, Engineered for Unbuilt Spaces
-                </h1>
-
-                <p className="text-base sm:text-lg text-[#D6DADF] max-w-2xl leading-relaxed">
-                  We deliver 7 specialized services across 2 divisions—combining Still Renders and
-                  Architectural Walkthrough &amp; Animation with browser-native WebXR, WebAR,
-                  Virtual Reality, Virtual Tour, and VizSplat.
-                </p>
-
-                <div className="flex flex-wrap items-center gap-4 pt-2">
-                  <Link
-                    href="/request-quote"
-                    prefetch={false}
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#101316] font-display font-bold text-sm transition-colors whitespace-nowrap"
-                  >
-                    <span>Request a Quote</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
-
-                  <Link
-                    href="/portfolio"
-                    prefetch={false}
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-[#101316]/60 hover:bg-white/10 backdrop-blur-md text-[#F3F0E9] font-display font-semibold text-sm transition-colors whitespace-nowrap"
-                  >
-                    <span>Explore Selected Works</span>
-                    <ArrowUpRight className="w-4 h-4" />
-                  </Link>
-                </div>
-              </motion.div>
-            </div>
-          </section>
+          <React.Fragment key="hero">
+            <FullScreenMediaHero
+              onLaunchXRDashboard={(targetService) =>
+                handleSelectTickerService(targetService || 'webxr')
+              }
+            />
+            <ServiceTickerStrip
+              activeService={activeServiceMode}
+              onSelectService={handleSelectTickerService}
+            />
+            <LiveXRWorldDashboard
+              activeService={activeServiceMode}
+              onSelectService={setActiveServiceMode}
+              onOpenQR={setQrTarget}
+            />
+          </React.Fragment>
         );
 
       case 'proof-strip':
@@ -136,6 +171,7 @@ export default function HomePage() {
             key="proof-strip"
             className="border-b border-[var(--vz-border)] bg-[var(--vz-bg-surface)]"
           >
+            {/* 4-Column Capability Metrics */}
             <div className="vz-container py-8 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
               <div>
                 <div className="font-mono text-2xl font-semibold text-[var(--vz-text-primary)] tabular-nums">
@@ -170,6 +206,37 @@ export default function HomePage() {
                 </p>
               </div>
             </div>
+
+            {/* Subtle Monochrome Industry & Production Standards Logo Bar */}
+            <div className="border-t border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]/55">
+              <div className="vz-container py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="text-xs font-mono text-[var(--vz-text-tertiary)] whitespace-nowrap shrink-0">
+                  Production Standards &amp; Runtimes
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap items-center gap-x-7 gap-y-2.5">
+                  {PRODUCTION_STANDARDS.map((std, idx) => (
+                    <div key={std.name} className="flex items-center gap-2.5">
+                      {idx > 0 && (
+                        <span
+                          className="hidden lg:inline text-[var(--vz-border-strong)] select-none"
+                          aria-hidden="true"
+                        >
+                          ·
+                        </span>
+                      )}
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="font-display text-xs sm:text-[13px] font-bold tracking-tight text-[var(--vz-text-secondary)]">
+                          {std.name}
+                        </span>
+                        <span className="text-[11px] font-mono text-[var(--vz-text-tertiary)] hidden xl:inline">
+                          / {std.role}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </section>
         );
 
@@ -186,9 +253,9 @@ export default function HomePage() {
                     Still Renders &amp; Architectural Walkthrough &amp; Animation
                   </h2>
                   <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
-                    Exterior &amp; Interior Still Renders alongside continuous eye-level
-                    walkthroughs and 4K cinema films—crafted for architects, interior studios, and
-                    flagship developments.
+                    Exterior &amp; Interior Still Renders alongside continuous eye-level walkthroughs
+                    and 4K cinema films—crafted for architects, interior studios, and flagship
+                    developments.
                   </p>
                 </div>
 
@@ -294,12 +361,12 @@ export default function HomePage() {
                     Fixed-Milestone Visualization Packages
                   </h2>
                   <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
-                    Transparent deliverables for competition entries, pre-sale launches, and
-                    flagship real estate campaigns.
+                    Transparent deliverables for architectural competitions, luxury pre-sale
+                    launches, and flagship masterplan sales galleries.
                   </p>
                 </div>
                 <Link
-                  href="/request-quote"
+                  href="#custom-scope"
                   prefetch={false}
                   className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
                 >
@@ -308,74 +375,7 @@ export default function HomePage() {
                 </Link>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {visiblePackages.map((pkg) => {
-                  const safeHref = sanitizeSafeUrl(
-                    pkg.ctaUrl,
-                    `/request-quote?package=${encodeURIComponent(pkg.slug)}`
-                  );
-                  return (
-                    <div
-                      key={pkg.id}
-                      className={`p-7 rounded-2xl border flex flex-col justify-between gap-6 transition-colors ${
-                        pkg.featured
-                          ? 'bg-[var(--vz-bg-surface)] border-[var(--vz-accent)]'
-                          : 'bg-[var(--vz-bg-surface)] border-[var(--vz-border)]'
-                      }`}
-                    >
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                          <span className="text-[var(--vz-accent)] font-semibold uppercase tracking-wider">
-                            {pkg.division === 'combined' ? 'Studio + XR' : pkg.division}
-                          </span>
-                          <span className="text-[var(--vz-text-tertiary)]">{pkg.turnaround}</span>
-                        </div>
-                        <div>
-                          <h3 className="font-display text-xl font-bold text-[var(--vz-text-primary)]">
-                            {pkg.name}
-                          </h3>
-                          <p className="text-xs text-[var(--vz-text-secondary)] mt-1">
-                            {pkg.audience}
-                          </p>
-                          <div className="font-mono text-2xl font-bold text-[var(--vz-text-primary)] mt-3 tabular-nums">
-                            {pkg.price}
-                          </div>
-                          <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)] mt-0.5">
-                            {pkg.billingCadence}
-                          </div>
-                        </div>
-                        <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">
-                          {pkg.summary}
-                        </p>
-                        <ul className="space-y-2.5 pt-2 border-t border-[var(--vz-border)]">
-                          {pkg.deliverables.map((item) => (
-                            <li
-                              key={item}
-                              className="flex items-start gap-2.5 text-sm text-[var(--vz-text-secondary)]"
-                            >
-                              <CheckCircle2 className="w-4 h-4 text-[var(--vz-accent)] shrink-0 mt-0.5" />
-                              <span>{item}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <Link
-                        href={safeHref}
-                        prefetch={false}
-                        className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg text-sm font-semibold transition-colors ${
-                          pkg.featured
-                            ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] hover:opacity-90'
-                            : 'border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-[var(--vz-text-primary)]'
-                        }`}
-                      >
-                        <span>{pkg.ctaLabel || 'Inquire About Package'}</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </Link>
-                    </div>
-                  );
-                })}
-              </div>
+              <PricingComparisonMatrix packages={visiblePackages} />
             </div>
           </section>
         );
@@ -390,14 +390,14 @@ export default function HomePage() {
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
                 <div className="space-y-3 max-w-2xl">
                   <div className="text-sm font-semibold text-[var(--vz-accent)]">
-                    Selected Portfolio
+                    Selected Portfolio &amp; Live Spatial Hooks
                   </div>
                   <h2 className="font-display vz-section-title font-bold text-[var(--vz-text-primary)]">
                     Recent Architectural &amp; Spatial Commissions
                   </h2>
                   <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
-                    Hover any commission for details, launch interactive galleries or 360° previews
-                    directly, or open the full architectural case study.
+                    Orbit interactive 3D architecture directly in-card, scan desktop-to-mobile WebAR
+                    QR codes without app downloads, or inspect our clay-to-final 8K lighting craft.
                   </p>
                 </div>
 
@@ -440,49 +440,73 @@ export default function HomePage() {
                 </div>
               </div>
 
+              {/* Balanced Portfolio Grid with Embedded 3D Showcase + Desktop-to-Mobile QR Hooks */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {visiblePortfolio.map((project, idx) => (
-                  <SpatialMediaCard
-                    key={project.id}
-                    index={idx}
-                    kicker={project.categoryLabel}
-                    meta={[project.location, project.year]}
-                    title={project.title}
-                    subtitle={project.shortDescription}
-                    description={project.impactMetric}
-                    image={project.featuredImage}
-                    href={`/portfolio/${project.id}`}
-                    actionLabel="Case Study"
-                    aspectClass="aspect-[4/3]"
-                    secondaryAction={
-                      project.panorama
-                        ? {
-                            label: '360° View',
-                            icon: <Compass className="w-3.5 h-3.5" />,
-                            onClick: () => openPanorama(project.panorama!, project.title),
-                          }
-                        : project.model3d
-                        ? {
-                            label: '3D Orbit',
-                            icon: <Box className="w-3.5 h-3.5" />,
-                            onClick: () => openModelViewer('', project.title),
-                          }
-                        : {
-                            label: 'Gallery',
-                            icon: <Eye className="w-3.5 h-3.5" />,
-                            onClick: () =>
-                              openLightbox(
-                                project.galleryImages.map((url) => ({
-                                  url,
-                                  title: project.title,
-                                  type: 'image',
-                                  caption: project.shortDescription,
-                                }))
-                              ),
-                          }
-                    }
+                {primaryShowcaseProject && (
+                  <FeaturedSpatialShowcaseCard
+                    project={primaryShowcaseProject}
+                    experiencePath={resolveProjectExperiencePath(primaryShowcaseProject)}
+                    onOpenQR={setQrTarget}
                   />
-                ))}
+                )}
+
+                {secondaryPortfolio.map((project, idx) => {
+                  const expPath = resolveProjectExperiencePath(project);
+                  const isSpatial = project.division === 'xr-world';
+                  return (
+                    <SpatialMediaCard
+                      key={project.id}
+                      index={idx}
+                      kicker={project.categoryLabel}
+                      meta={[project.location, project.year]}
+                      title={project.title}
+                      subtitle={project.shortDescription}
+                      description={project.impactMetric}
+                      image={project.featuredImage}
+                      href={`/portfolio/${project.id}`}
+                      actionLabel="Case Study"
+                      aspectClass="aspect-[4/3]"
+                      secondaryAction={
+                        isSpatial
+                          ? {
+                              label: 'Mobile AR QR',
+                              icon: <QrCode className="w-3.5 h-3.5" />,
+                              onClick: () =>
+                                setQrTarget({
+                                  title: `${project.title} — Mobile ${project.categoryLabel}`,
+                                  subtitle: `Scan on iOS or Android to launch ${project.title} in your browser without app downloads.`,
+                                  experiencePath: expPath,
+                                  formatLabel: project.categoryLabel,
+                                }),
+                            }
+                          : project.panorama
+                          ? {
+                              label: '360° View',
+                              icon: <Compass className="w-3.5 h-3.5" />,
+                              onClick: () => openPanorama(project.panorama!, project.title),
+                            }
+                          : {
+                              label: 'Gallery',
+                              icon: <Eye className="w-3.5 h-3.5" />,
+                              onClick: () =>
+                                openLightbox(
+                                  project.galleryImages.map((url) => ({
+                                    url,
+                                    title: project.title,
+                                    type: 'image',
+                                    caption: project.shortDescription,
+                                  }))
+                                ),
+                            }
+                      }
+                    />
+                  );
+                })}
+              </div>
+
+              {/* Interactive Clay vs Final 8K Ray-Traced Lighting Slider */}
+              <div className="pt-4">
+                <ClayVsFinalSlider />
               </div>
             </div>
           </section>
@@ -566,7 +590,7 @@ export default function HomePage() {
                     <Link
                       href="/client-access"
                       prefetch={false}
-                      className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] text-sm font-semibold transition-colors"
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] text-sm font-semibold transition-colors whitespace-nowrap"
                     >
                       <span>Open Client Portal</span>
                       <ArrowRight className="w-4 h-4" />
@@ -574,7 +598,7 @@ export default function HomePage() {
                     <Link
                       href="/technology"
                       prefetch={false}
-                      className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-sm font-semibold text-[var(--vz-text-primary)] transition-colors"
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-sm font-semibold text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
                     >
                       <span>Platform Architecture</span>
                     </Link>
@@ -591,6 +615,18 @@ export default function HomePage() {
                     href="/xr-world"
                     actionLabel="Explore Spatial Delivery"
                     aspectClass="aspect-[16/11] lg:aspect-auto lg:min-h-[460px]"
+                    secondaryAction={{
+                      label: 'Test Mobile QR',
+                      icon: <QrCode className="w-3.5 h-3.5" />,
+                      onClick: () =>
+                        setQrTarget({
+                          title: 'Monolith Cultural Tower — Scale WebAR',
+                          subtitle:
+                            'Scan with any mobile camera to launch surface-anchored WebAR tabletop placement.',
+                          experiencePath: '/experience/monolith-facade-webar',
+                          formatLabel: 'WebAR Quick Look',
+                        }),
+                    }}
                   />
                 </div>
               </div>
@@ -637,138 +673,110 @@ export default function HomePage() {
         return (
           <section key="testimonials" className="py-20 sm:py-24">
             <div className="vz-container space-y-10">
-              <div className="max-w-2xl space-y-2.5">
-                <div className="text-sm font-semibold text-[var(--vz-accent)]">
-                  Client Perspectives
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div className="max-w-2xl space-y-2.5">
+                  <div className="text-sm font-semibold text-[var(--vz-accent)]">
+                    Client Perspectives &amp; Verified Deliverables
+                  </div>
+                  <h2 className="font-display vz-section-title font-bold text-[var(--vz-text-primary)]">
+                    Trusted by Architects &amp; Real Estate Developers
+                  </h2>
                 </div>
-                <h2 className="font-display vz-section-title font-bold text-[var(--vz-text-primary)]">
-                  Trusted by Architects &amp; Real Estate Developers
-                </h2>
+                <span className="text-xs font-mono text-[var(--vz-text-tertiary)]">
+                  Click any linked deliverable to inspect the live build
+                </span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {visibleTestimonials.map((item) => (
-                  <blockquote
-                    key={item.id}
-                    className="p-7 rounded-2xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] flex flex-col justify-between gap-6"
-                  >
-                    <div className="space-y-4">
-                      <div className="flex items-center gap-1 text-[var(--vz-accent)]">
-                        {Array.from({ length: Math.max(1, Math.min(5, item.rating)) }).map(
-                          (_, idx) => (
-                            <Star key={idx} className="w-3.5 h-3.5 fill-current" />
-                          )
-                        )}
-                      </div>
-                      <p className="text-sm sm:text-[15px] text-[var(--vz-text-primary)] leading-relaxed">
-                        &ldquo;{item.quote}&rdquo;
-                      </p>
-                    </div>
-
-                    <footer className="pt-4 border-t border-[var(--vz-border)]">
-                      <div className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
-                        {item.clientName}
-                      </div>
-                      <div className="text-xs text-[var(--vz-text-secondary)] mt-0.5">
-                        {item.role}, {item.company}
-                      </div>
-                      {item.project && (
-                        <div className="text-[11px] font-mono text-[var(--vz-accent)] mt-1">
-                          {item.project}
+                {visibleTestimonials.map((item) => {
+                  const deliverable = resolveTestimonialDeliverable(item.clientName, item.project);
+                  return (
+                    <blockquote
+                      key={item.id}
+                      className="p-7 rounded-2xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] flex flex-col justify-between gap-6"
+                    >
+                      <div className="space-y-4">
+                        <div className="flex items-center gap-1 text-[var(--vz-accent)]">
+                          {Array.from({ length: Math.max(1, Math.min(5, item.rating)) }).map(
+                            (_, idx) => (
+                              <Star key={idx} className="w-3.5 h-3.5 fill-current" />
+                            )
+                          )}
                         </div>
-                      )}
-                    </footer>
-                  </blockquote>
-                ))}
+                        <p className="text-sm sm:text-[15px] text-[var(--vz-text-primary)] leading-relaxed">
+                          &ldquo;{item.quote}&rdquo;
+                        </p>
+                      </div>
+
+                      <div className="space-y-4">
+                        {/* Deliverable Micro-Preview Link */}
+                        <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] hover:border-[var(--vz-accent)] transition-colors group">
+                          <Link
+                            href={deliverable.href}
+                            prefetch={false}
+                            className="flex items-center gap-3 flex-1 min-w-0"
+                          >
+                            <div className="relative w-14 h-11 rounded-lg overflow-hidden shrink-0 bg-[#101316]">
+                              <Image
+                                src={deliverable.thumbnail}
+                                alt={deliverable.label}
+                                fill
+                                sizes="64px"
+                                referrerPolicy="no-referrer"
+                                className="object-cover"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-[var(--vz-text-primary)] group-hover:text-[var(--vz-accent)] transition-colors truncate">
+                                {deliverable.label}
+                              </div>
+                              <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)] truncate">
+                                {deliverable.format}
+                              </div>
+                            </div>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--vz-accent)] shrink-0" />
+                          </Link>
+                        </div>
+
+                        <footer className="pt-3 border-t border-[var(--vz-border)] flex items-end justify-between gap-2">
+                          <div>
+                            <div className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
+                              {item.clientName}
+                            </div>
+                            <div className="text-xs text-[var(--vz-text-secondary)] mt-0.5">
+                              {item.role}, {item.company}
+                            </div>
+                          </div>
+                          {deliverable.qrPath && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQrTarget({
+                                  title: deliverable.label,
+                                  subtitle: `Scan on mobile to experience the deliverable commissioned by ${item.company}.`,
+                                  experiencePath: deliverable.qrPath!,
+                                  formatLabel: deliverable.format,
+                                })
+                              }
+                              aria-label={`Open mobile QR code for ${deliverable.label}`}
+                              title="Scan Mobile AR/XR QR"
+                              className="p-2 rounded-lg border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-[var(--vz-text-secondary)] hover:text-[var(--vz-accent)] transition-colors cursor-pointer shrink-0"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </footer>
+                      </div>
+                    </blockquote>
+                  );
+                })}
               </div>
             </div>
           </section>
         );
 
       case 'track-project':
-        return (
-          <section
-            key="track-project"
-            className="py-16 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)]"
-          >
-            <div className="vz-container">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                <div className="lg:col-span-6 space-y-2.5">
-                  <div className="text-xs font-mono uppercase tracking-[0.14em] text-[var(--vz-accent)] font-semibold">
-                    Live Commission Tracking
-                  </div>
-                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-[var(--vz-text-primary)]">
-                    Track Your Active Visualization Milestones
-                  </h2>
-                  <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">
-                    Enter your VizTR Project ID to inspect 7-stage progress, clay previews, revision
-                    sign-offs, and final 8K or WebXR deliverables.
-                  </p>
-                </div>
-
-                <div className="lg:col-span-6 space-y-3">
-                  <form
-                    onSubmit={handleTrackSubmit}
-                    className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
-                  >
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-[var(--vz-text-tertiary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={trackCode}
-                        onChange={(e) => setTrackCode(e.target.value)}
-                        placeholder="Enter Project ID (e.g. VIZTR-DEMO)"
-                        aria-label="Project Tracking ID"
-                        className="w-full pl-10 pr-4 py-3 rounded-lg bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-sm font-mono text-[var(--vz-text-primary)] placeholder:text-[var(--vz-text-tertiary)] focus:outline-none focus:border-[var(--vz-accent)]"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] font-display font-bold text-sm hover:opacity-90 transition-opacity cursor-pointer shrink-0"
-                    >
-                      <span>Track Project</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </form>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-mono text-[var(--vz-text-tertiary)]">
-                    <span>Interactive samples:</span>
-                    <Link
-                      href="/track-project?id=OBS-2026"
-                      prefetch={false}
-                      className="text-[var(--vz-accent)] hover:underline font-semibold"
-                    >
-                      OBS-2026
-                    </Link>
-                    <span aria-hidden="true">·</span>
-                    <Link
-                      href="/track-project?id=SOL-2026"
-                      prefetch={false}
-                      className="text-[var(--vz-accent)] hover:underline font-semibold"
-                    >
-                      SOL-2026
-                    </Link>
-                    <span aria-hidden="true">·</span>
-                    <Link
-                      href="/track-project?id=VIZTR-DEMO"
-                      prefetch={false}
-                      className="text-[var(--vz-accent)] hover:underline font-semibold"
-                    >
-                      VIZTR-DEMO
-                    </Link>
-                    <span aria-hidden="true">·</span>
-                    <Link
-                      href="/client-access"
-                      prefetch={false}
-                      className="text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] hover:underline"
-                    >
-                      Client Portal →
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-        );
+        return <MilestoneTrackerPreview key="track-project" />;
 
       case 'final-cta':
         return (
@@ -802,7 +810,7 @@ export default function HomePage() {
                     <Link
                       href="/request-quote"
                       prefetch={false}
-                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#101316] font-display font-bold text-sm transition-colors"
+                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#101316] font-display font-bold text-sm transition-colors whitespace-nowrap"
                     >
                       <span>Request a Quote</span>
                       <ArrowRight className="w-4 h-4" />
@@ -810,16 +818,16 @@ export default function HomePage() {
                     <Link
                       href="/book-consultation"
                       prefetch={false}
-                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-[#F3F0E9] font-display font-semibold text-sm transition-colors"
+                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-[#F3F0E9] font-display font-semibold text-sm transition-colors whitespace-nowrap"
                     >
                       <span>Book Consultation</span>
                     </Link>
                     <Link
-                      href="/pricing"
+                      href="#custom-scope"
                       prefetch={false}
-                      className="inline-flex items-center gap-1.5 text-sm font-medium text-[#D6DADF] hover:text-[#63D7E8] transition-colors px-2 py-2"
+                      className="inline-flex items-center gap-1.5 text-sm font-medium text-[#D6DADF] hover:text-[#63D7E8] transition-colors px-2 py-2 whitespace-nowrap"
                     >
-                      <span>View Pricing Tiers</span>
+                      <span>Estimate Scope</span>
                       <ArrowUpRight className="w-4 h-4" />
                     </Link>
                   </div>
@@ -839,10 +847,10 @@ export default function HomePage() {
     'proof-strip',
     'studio',
     'xr-world',
-    'packages',
     'portfolio',
-    'platform-process',
+    'packages',
     'testimonials',
+    'platform-process',
     'track-project',
     'final-cta',
   ];
@@ -855,6 +863,7 @@ export default function HomePage() {
       className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]"
     >
       {activeSectionIds.map((id) => renderSection(id))}
+      <SpatialQRPopover target={qrTarget} onClose={() => setQrTarget(null)} />
     </main>
   );
 }

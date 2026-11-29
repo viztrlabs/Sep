@@ -25,7 +25,7 @@ const SECURITY_HEADERS = [
   { key: 'Content-Security-Policy', value: BASELINE_CSP },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-  { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
+  { key: 'Permissions-Policy', value: 'camera=(self), xr-spatial-tracking=(self), microphone=(), geolocation=()' },
   ...(isProd
     ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' }]
     : []),
@@ -64,6 +64,20 @@ export default function nextConfig(phase) {
     },
     async headers() {
       return [
+        {
+          source: '/models/:path*.usdz',
+          headers: [
+            { key: 'Content-Type', value: 'model/vnd.usdz+zip' },
+            { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+          ],
+        },
+        {
+          source: '/models/:path*.glb',
+          headers: [
+            { key: 'Content-Type', value: 'model/gltf-binary' },
+            { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+          ],
+        },
         {
           source: '/(.*)',
           headers: SECURITY_HEADERS,

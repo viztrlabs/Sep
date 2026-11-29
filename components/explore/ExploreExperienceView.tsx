@@ -960,19 +960,18 @@ function VRHeadsetView() {
 
           {/* Enter VR Button */}
           <button
+            type="button"
             onClick={() => {
-              if (typeof navigator !== 'undefined' && (navigator as any).xr) {
-                (navigator as any).xr
+              const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { xr?: { requestSession: (mode: string) => Promise<unknown> } }) : null;
+              if (nav?.xr) {
+                nav.xr
                   .requestSession('immersive-vr')
-                  .then(() => alert('WebXR VR session started!'))
-                  .catch((err: any) =>
-                    alert('WebXR Headset not detected on this browser/hardware: ' + err.message)
-                  );
-              } else {
-                alert('WebXR API is not supported in this browser or requires a connected VR headset (Meta Quest / HTC Vive / Apple Vision Pro).');
+                  .catch(() => {
+                    // Fallback handled by inline desktop stereoscopic preview
+                  });
               }
             }}
-            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#A855F7] to-[#EC4899] text-white font-bold text-xs flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer shadow-lg"
+            className="w-full py-2.5 px-3 rounded-xl bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] font-bold text-xs flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
           >
             <Headset className="w-4 h-4" /> Enter WebXR VR Headset
           </button>

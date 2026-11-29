@@ -335,11 +335,39 @@
 }
 
 /* =========================================================================
+   GPU-COMPOSITED CONTINUOUS SERVICE MARQUEE
+   ========================================================================= */
+@keyframes vz-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.vz-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: vz-marquee 34s linear infinite;
+  will-change: transform;
+}
+
+.vz-marquee-track:hover,
+.vz-marquee-track:focus-within {
+  animation-play-state: paused;
+}
+
+/* =========================================================================
    ACCESSIBILITY: PREFERS-REDUCED-MOTION
    ========================================================================= */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .vz-marquee-track {
+    animation: none !important;
   }
 
   .vz-media-card,
