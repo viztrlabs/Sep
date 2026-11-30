@@ -1,6 +1,22 @@
 import * as THREE from 'three';
+import {
+  prefetchSplatAsset,
+  resolveCachedSplatUrl,
+} from '@/lib/xr/splat-asset-cache';
 
 export type GaussianSplatFormat = 'spz' | 'splat' | 'ply' | 'sog' | 'ksplat';
+export type SplatLodTier = 'coarse-base' | 'refining' | 'high-res-patch';
+
+export interface SplatLodTelemetry {
+  tier: SplatLodTier;
+  lodRenderScale: number;
+  lodSplatScale: number;
+  activeBudget: number;
+  cameraDistance: number;
+  cameraSpeed: number;
+  coneFov0: number;
+  cacheHit: boolean;
+}
 
 export interface GaussianSplatTuneOptions {
   splatScale: number; // 0.5 - 2.0
@@ -14,12 +30,22 @@ export interface GaussianSplatLoadResult {
   splatCount: number;
   format: string;
   boundsMinY: number;
+  fromCache?: boolean;
   error?: string;
+}
+
+export interface ProgressiveSplatLoadOptions {
+  lowResUrl: string;
+  highResUrl: string;
+  label?: string;
+  /** Distance threshold (meters) from splat bounds center to promote high-res patches. Defaults to 14m. */
+  highResProximityRadius?: number;
 }
 
 export interface GaussianSplatEngineCallbacks {
   onDirty?: () => void;
   onProgress?: (percent: number) => void;
+  onLodTierChange?: (telemetry: SplatLodTelemetry) => void;
 }
 
 interface ArchitecturalPrimitive {
@@ -693,6 +719,29 @@ export class VizSplatEngine {
   private isVisible = false;
   private isDisposed = false;
   private initPromise: Promise<void> | null = null;
+  private activeObjectUrlRevoke: (() => void) | null = null;
+
+  // Camera-proximity coarse-to-fine LoD state
+  private splatBoundsCenter = new THREE.Vector3(0, 2.2, 0);
+  private splatBoundsRadius = 7.5;
+  private lastCameraPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private lastTickMs = 0;
+  private coarsePhaseStartMs = 0;
+  private currentLodTier: SplatLodTier = 'coarse-base';
+  private smoothedLodRenderScale = 3.4;
+  private smoothedLodSplatScale = 0.48;
+  private smoothedConeFov0 = 42;
+  private smoothedConeFoveate = 0.28;
+  private appliedLodBudget = 90000;
+  private lastCameraDistance = 10;
+  private lastCameraSpeed = 0;
+  private lastCacheHit = false;
+  private pendingHighResPromotion: {
+    highResUrl: string;
+    label?: string;
+    proximityRadius: number;
+    loading: boolean;
+  } | null = null;
 
   private tuning: GaussianSplatTuneOptions = {
     splatScale: 1.0,
@@ -724,16 +773,53 @@ export class VizSplatEngine {
     return this.activeSplatMesh;
   }
 
+  public getLodTelemetry(): SplatLodTelemetry {
+    return {
+      tier: this.currentLodTier,
+      lodRenderScale: Math.round(this.smoothedLodRenderScale * 100) / 100,
+      lodSplatScale: Math.round(this.smoothedLodSplatScale * 100) / 100,
+      activeBudget: this.appliedLodBudget,
+      cameraDistance: Math.round(this.lastCameraDistance * 100) / 100,
+      cameraSpeed: Math.round(this.lastCameraSpeed * 100) / 100,
+      coneFov0: Math.round(this.smoothedConeFov0),
+      cacheHit: this.lastCacheHit,
+    };
+  }
+
   public async setVisible(visible: boolean): Promise<void> {
     this.isVisible = visible;
     this.rootGroup.visible = visible;
     if (this.sparkRenderer) {
       this.sparkRenderer.visible = visible;
       this.sparkRenderer.enableDriveLod = visible;
+      this.sparkRenderer.enableLodFetching = visible;
     }
     if (visible) {
       await this.ensureInitialized();
+      this.resetCoarseLodPhase();
       this.triggerFlyIn();
+    }
+  }
+
+  private resetCoarseLodPhase(): void {
+    this.coarsePhaseStartMs = performance.now();
+    this.currentLodTier = 'coarse-base';
+    this.smoothedLodRenderScale = 3.4;
+    this.smoothedLodSplatScale = 0.48;
+    this.smoothedConeFov0 = 42;
+    this.smoothedConeFoveate = 0.28;
+    if (this.sparkRenderer) {
+      const coarseBudget = Math.max(
+        40000,
+        Math.round((this.isSoftwareGl ? 60000 : this.tuning.budget) * 0.45)
+      );
+      this.appliedLodBudget = coarseBudget;
+      this.sparkRenderer.lodRenderScale = this.smoothedLodRenderScale;
+      this.sparkRenderer.lodSplatScale = this.smoothedLodSplatScale;
+      this.sparkRenderer.lodSplatCount = coarseBudget;
+      this.sparkRenderer.coneFov0 = this.smoothedConeFov0;
+      this.sparkRenderer.coneFoveate = this.smoothedConeFoveate;
+      this.sparkRenderer.setDirty();
     }
   }
 
@@ -752,19 +838,38 @@ export class VizSplatEngine {
       if (this.isDisposed) return;
       this.sparkModule = spark;
 
+      const initialBudget = Math.max(
+        40000,
+        Math.round((this.isSoftwareGl ? 60000 : this.tuning.budget) * 0.45)
+      );
+      this.appliedLodBudget = initialBudget;
+      this.coarsePhaseStartMs = performance.now();
+
       const sparkRenderer = new spark.SparkRenderer({
         renderer: this.renderer,
         onDirty: () => {
           this.callbacks.onDirty?.();
         },
         enableLod: true,
-        lodSplatScale: 1.0,
-        lodSplatCount: this.isSoftwareGl ? 60000 : this.tuning.budget,
+        enableDriveLod: this.isVisible,
+        enableLodFetching: true,
+        lodTraverseMode: 'dynamic',
+        // Prioritize coarse low-resolution base tiles first; proximity controller refines downward
+        lodRenderScale: this.smoothedLodRenderScale,
+        lodSplatScale: this.smoothedLodSplatScale,
+        lodSplatCount: initialBudget,
+        maxPagedSplats: this.isSoftwareGl ? 65536 * 4 : 65536 * 16,
+        numLodFetchers: this.isSoftwareGl ? 2 : 3,
+        lodCleanupTimeoutMs: 15000,
+        // Foveated proximity cone concentrates high-res patches directly ahead of the viewer
+        coneFov0: this.smoothedConeFov0,
+        coneFov: 105,
+        coneFoveate: this.smoothedConeFoveate,
+        behindFoveate: 0.1,
         sortRadial: true,
         blurAmount: 0.05 + this.tuning.antialiasing * 0.55,
         preBlurAmount: this.tuning.antialiasing * 0.12,
         falloff: this.tuning.pointCloudMode ? 0.0 : 1.0,
-        behindFoveate: 0.2,
         maxStdDev: Math.sqrt(8),
       });
       sparkRenderer.visible = this.isVisible;
@@ -836,6 +941,10 @@ export class VizSplatEngine {
   }
 
   private disposeActiveMesh(): void {
+    if (this.activeObjectUrlRevoke) {
+      this.activeObjectUrlRevoke();
+      this.activeObjectUrlRevoke = null;
+    }
     if (this.activeSplatMesh) {
       this.rootGroup.remove(this.activeSplatMesh);
       try {
@@ -853,6 +962,8 @@ export class VizSplatEngine {
 
     if (this.fallbackRig) {
       this.activeSourceLabel = null;
+      this.splatBoundsCenter.set(0, 2.2, 0);
+      this.splatBoundsRadius = 7.5;
       this.triggerFlyIn();
       this.callbacks.onDirty?.();
       return;
@@ -861,6 +972,7 @@ export class VizSplatEngine {
     if (!this.sparkModule) return;
     const { SplatMesh } = this.sparkModule;
     this.disposeActiveMesh();
+    this.pendingHighResPromotion = null;
 
     const targetCount = this.isSoftwareGl ? 24000 : 120000;
     const mesh = new SplatMesh({
@@ -883,12 +995,49 @@ export class VizSplatEngine {
     this.activeSplatMesh = mesh;
     this.activeSplatCount = targetCount;
     this.activeSourceLabel = null;
+    this.lastCacheHit = false;
+    this.splatBoundsCenter.set(0, 2.2, 0);
+    this.splatBoundsRadius = 7.5;
     this.rootGroup.add(mesh);
+    this.resetCoarseLodPhase();
     this.triggerFlyIn();
     this.callbacks.onDirty?.();
   }
 
-  public async loadSplatUrl(url: string, label?: string): Promise<GaussianSplatLoadResult> {
+  /**
+   * Load a two-tier coarse/high-res splat pair: immediately renders the low-res
+   * base tile, warms the high-res patch in persistent Cache Storage, and promotes
+   * to the high-res patch once the user's camera moves within proximity.
+   */
+  public async loadProgressiveSplat(
+    options: ProgressiveSplatLoadOptions
+  ): Promise<GaussianSplatLoadResult> {
+    this.pendingHighResPromotion = {
+      highResUrl: options.highResUrl,
+      label: options.label,
+      proximityRadius: options.highResProximityRadius ?? 14,
+      loading: false,
+    };
+
+    const lowResResult = await this.loadSplatUrl(
+      options.lowResUrl,
+      options.label ? `${options.label} (Base LoD)` : options.lowResUrl,
+      { preservePendingPromotion: true }
+    );
+
+    if (lowResResult.ok) {
+      // Warm high-res payload in background Cache Storage without blocking base render
+      void prefetchSplatAsset(options.highResUrl);
+    }
+
+    return lowResResult;
+  }
+
+  public async loadSplatUrl(
+    url: string,
+    label?: string,
+    options?: { preservePendingPromotion?: boolean }
+  ): Promise<GaussianSplatLoadResult> {
     await this.ensureInitialized();
     if (this.isDisposed) {
       return { ok: false, splatCount: 0, format: 'unknown', boundsMinY: 0, error: 'Engine disposed' };
@@ -904,22 +1053,38 @@ export class VizSplatEngine {
       };
     }
 
+    if (!options?.preservePendingPromotion) {
+      this.pendingHighResPromotion = null;
+    }
+
+    let resolvedRevoke: (() => void) | undefined;
+
     try {
       const { SplatMesh } = this.sparkModule;
       const sourceName = label || url;
-      const fileType = resolveSparkSplatFileType(sourceName, this.sparkModule);
+      const fileType = resolveSparkSplatFileType(sourceName, this.sparkModule)
+        ?? resolveSparkSplatFileType(url, this.sparkModule);
 
-      this.callbacks.onProgress?.(8);
+      this.callbacks.onProgress?.(6);
+      // Resolve through persistent Cache Storage (viztr-splat-lod-v1) so repeat sessions
+      // load LoD payloads instantaneously from disk instead of re-downloading.
+      const resolved = await resolveCachedSplatUrl(url);
+      resolvedRevoke = resolved.revoke;
+
+      // Reset SparkRenderer into coarse-base-first mode before streaming a new splat
+      this.resetCoarseLodPhase();
+
+      this.callbacks.onProgress?.(resolved.fromCache ? 45 : 10);
       const nextMesh = new SplatMesh({
-        url,
+        url: resolved.url,
         fileType,
-        fileName: label,
+        fileName: label || url,
         lod: true,
         enableLod: true,
         lodScale: 1.0,
         onProgress: (ev) => {
           if (ev.lengthComputable && ev.total > 0) {
-            const pct = Math.min(96, Math.round((ev.loaded / ev.total) * 90) + 6);
+            const pct = Math.min(96, Math.round((ev.loaded / ev.total) * 86) + 10);
             this.callbacks.onProgress?.(pct);
           }
         },
@@ -928,11 +1093,14 @@ export class VizSplatEngine {
       await nextMesh.initialized;
       if (this.isDisposed) {
         nextMesh.dispose();
+        resolvedRevoke?.();
         return { ok: false, splatCount: 0, format: fileType || 'splat', boundsMinY: 0, error: 'Unmounted' };
       }
 
       // Normalize metric floor & center horizontally so imported splats pair with VR floor colliders
       let boundsMinY = 0;
+      const nextBoundsCenter = new THREE.Vector3(0, 2.0, 0);
+      let nextBoundsRadius = 7.5;
       try {
         const box = nextMesh.getBoundingBox(true);
         const size = box.getSize(new THREE.Vector3());
@@ -950,6 +1118,12 @@ export class VizSplatEngine {
           nextMesh.position.x -= center.x;
           nextMesh.position.z -= center.z;
           nextMesh.position.y -= scaledBox.min.y;
+          nextMesh.updateMatrixWorld(true);
+
+          const normalizedBox = nextMesh.getBoundingBox(true);
+          normalizedBox.getCenter(nextBoundsCenter);
+          const sphere = normalizedBox.getBoundingSphere(new THREE.Sphere());
+          nextBoundsRadius = Math.max(2.0, sphere.radius || maxDim * 0.5);
           boundsMinY = 0;
         }
       } catch {
@@ -957,10 +1131,14 @@ export class VizSplatEngine {
       }
 
       this.disposeActiveMesh();
+      this.activeObjectUrlRevoke = resolvedRevoke ?? null;
       this.attachGpuModifier(nextMesh);
       this.activeSplatMesh = nextMesh;
       this.activeSplatCount = nextMesh.numSplats || nextMesh.splats?.getNumSplats?.() || 100000;
       this.activeSourceLabel = label || url;
+      this.lastCacheHit = resolved.fromCache;
+      this.splatBoundsCenter.copy(nextBoundsCenter);
+      this.splatBoundsRadius = nextBoundsRadius;
       this.rootGroup.add(nextMesh);
       this.triggerFlyIn();
       this.callbacks.onProgress?.(100);
@@ -971,8 +1149,10 @@ export class VizSplatEngine {
         splatCount: this.activeSplatCount,
         format: fileType || 'splat',
         boundsMinY,
+        fromCache: resolved.fromCache,
       };
     } catch (err) {
+      resolvedRevoke?.();
       return {
         ok: false,
         splatCount: 0,
@@ -1008,8 +1188,16 @@ export class VizSplatEngine {
       this.sparkRenderer.preBlurAmount = this.tuning.pointCloudMode ? 0.0 : clampedAA * 0.12;
       this.sparkRenderer.falloff = this.tuning.pointCloudMode ? 0.0 : 1.0;
       this.sparkRenderer.minPixelRadius = this.tuning.pointCloudMode ? 1.5 : 0.0;
-      this.sparkRenderer.lodSplatCount = this.isSoftwareGl ? Math.min(80000, clampedBudget) : clampedBudget;
-      this.sparkRenderer.lodSplatScale = THREE.MathUtils.clamp(clampedBudget / 250000, 0.35, 2.0);
+
+      const maxBudget = this.isSoftwareGl ? Math.min(80000, clampedBudget) : clampedBudget;
+      const tierBudgetFactor =
+        this.currentLodTier === 'coarse-base'
+          ? 0.45
+          : this.currentLodTier === 'refining'
+            ? 0.75
+            : 1.0;
+      this.appliedLodBudget = Math.max(40000, Math.round(maxBudget * tierBudgetFactor));
+      this.sparkRenderer.lodSplatCount = this.appliedLodBudget;
       this.sparkRenderer.setDirty();
     }
 
@@ -1022,18 +1210,160 @@ export class VizSplatEngine {
   }
 
   /**
+   * Adaptive camera-proximity coarse-to-fine LoD controller:
+   * 1. Prioritizes low-resolution base tiles during initial load window, rapid
+   *    camera motion, or far viewing distances (higher lodRenderScale, smaller
+   *    lodSplatScale, tighter foveated cone).
+   * 2. Progressively refines high-resolution patches as the user approaches and
+   *    settles near architectural surfaces.
+   */
+  private updateProximityLod(camera: THREE.Camera, nowMs: number, isXrPresenting: boolean): void {
+    if (!this.sparkRenderer) return;
+
+    const dtSec = this.lastTickMs > 0 ? Math.min(0.25, Math.max(0.008, (nowMs - this.lastTickMs) / 1000)) : 0.016;
+    this.lastTickMs = nowMs;
+
+    const camPos = camera.position;
+    let speed = 0;
+    if (Number.isFinite(this.lastCameraPos.x)) {
+      speed = camPos.distanceTo(this.lastCameraPos) / dtSec;
+    }
+    this.lastCameraPos.copy(camPos);
+    this.lastCameraSpeed = this.lastCameraSpeed * 0.75 + speed * 0.25;
+
+    const dist = camPos.distanceTo(this.splatBoundsCenter);
+    this.lastCameraDistance = dist;
+    const normalizedDist = dist / Math.max(2.0, this.splatBoundsRadius);
+
+    // Optional two-tier promotion from low-res base URL to high-res patch URL
+    if (
+      this.pendingHighResPromotion &&
+      !this.pendingHighResPromotion.loading &&
+      nowMs - this.coarsePhaseStartMs > 650 &&
+      dist <= this.pendingHighResPromotion.proximityRadius &&
+      this.lastCameraSpeed < 2.4
+    ) {
+      const promo = this.pendingHighResPromotion;
+      promo.loading = true;
+      void this.loadSplatUrl(promo.highResUrl, promo.label, { preservePendingPromotion: true }).then(() => {
+        if (this.pendingHighResPromotion === promo) {
+          this.pendingHighResPromotion = null;
+        }
+      });
+    }
+
+    const inInitialCoarseWindow = nowMs - this.coarsePhaseStartMs < 650;
+    const isMovingFast = this.lastCameraSpeed > 4.2;
+    const isFarAway = normalizedDist > 3.1;
+    const isCloseAndSteady = normalizedDist <= 1.65 && this.lastCameraSpeed <= 1.25;
+
+    const maxBudget = this.isSoftwareGl
+      ? Math.min(80000, this.tuning.budget)
+      : THREE.MathUtils.clamp(Math.round(this.tuning.budget), 50000, 500000);
+    const budgetScale = THREE.MathUtils.clamp(maxBudget / 200000, 0.45, 1.5);
+
+    let nextTier: SplatLodTier;
+    let targetRenderScale: number;
+    let targetSplatScale: number;
+    let targetBudget: number;
+    let targetConeFov0: number;
+    let targetConeFoveate: number;
+
+    if (inInitialCoarseWindow || isMovingFast || isFarAway) {
+      nextTier = 'coarse-base';
+      // Larger lodRenderScale (3.0-4.2 px) + lower lodSplatScale prioritizes coarse base tiles first
+      targetRenderScale = isMovingFast ? 4.0 : isFarAway ? 3.5 : 3.2;
+      targetSplatScale = 0.48 * budgetScale;
+      targetBudget = Math.max(40000, Math.round(maxBudget * 0.45));
+      targetConeFov0 = isXrPresenting ? 40 : 44;
+      targetConeFoveate = 0.25;
+    } else if (isCloseAndSteady) {
+      nextTier = 'high-res-patch';
+      // Minimum pixel size drops to 1.0 so high-res patches stream inside the user's focal cone
+      targetRenderScale = isXrPresenting ? 1.35 : 1.0;
+      targetSplatScale = (isXrPresenting ? 0.9 : 1.05) * budgetScale;
+      targetBudget = maxBudget;
+      targetConeFov0 = isXrPresenting ? 62 : 74;
+      targetConeFoveate = 0.42;
+    } else {
+      nextTier = 'refining';
+      const proximityT = THREE.MathUtils.clamp((normalizedDist - 1.5) / 1.6, 0, 1);
+      targetRenderScale = THREE.MathUtils.lerp(1.5, 2.7, proximityT);
+      targetSplatScale = THREE.MathUtils.lerp(0.88, 0.62, proximityT) * budgetScale;
+      targetBudget = Math.max(50000, Math.round(maxBudget * THREE.MathUtils.lerp(0.85, 0.6, proximityT)));
+      targetConeFov0 = THREE.MathUtils.lerp(64, 48, proximityT);
+      targetConeFoveate = THREE.MathUtils.lerp(0.38, 0.28, proximityT);
+    }
+
+    // Smooth exponential damping to prevent LoD worker thrashing
+    const lerpAlpha = 1 - Math.exp(-dtSec * (nextTier === 'coarse-base' ? 10 : 4.5));
+    this.smoothedLodRenderScale = THREE.MathUtils.lerp(
+      this.smoothedLodRenderScale,
+      targetRenderScale,
+      lerpAlpha
+    );
+    this.smoothedLodSplatScale = THREE.MathUtils.lerp(
+      this.smoothedLodSplatScale,
+      targetSplatScale,
+      lerpAlpha
+    );
+    this.smoothedConeFov0 = THREE.MathUtils.lerp(this.smoothedConeFov0, targetConeFov0, lerpAlpha);
+    this.smoothedConeFoveate = THREE.MathUtils.lerp(
+      this.smoothedConeFoveate,
+      targetConeFoveate,
+      lerpAlpha
+    );
+
+    // Apply with hysteresis so SparkJS only re-traverses when meaningful deltas accumulate
+    let changed = false;
+    if (Math.abs(this.sparkRenderer.lodRenderScale - this.smoothedLodRenderScale) > 0.08) {
+      this.sparkRenderer.lodRenderScale = this.smoothedLodRenderScale;
+      changed = true;
+    }
+    if (Math.abs(this.sparkRenderer.lodSplatScale - this.smoothedLodSplatScale) > 0.04) {
+      this.sparkRenderer.lodSplatScale = this.smoothedLodSplatScale;
+      changed = true;
+    }
+    if (Math.abs(this.appliedLodBudget - targetBudget) > 4000) {
+      this.appliedLodBudget = targetBudget;
+      this.sparkRenderer.lodSplatCount = targetBudget;
+      changed = true;
+    }
+    if (Math.abs(this.sparkRenderer.coneFov0 - this.smoothedConeFov0) > 2.0) {
+      this.sparkRenderer.coneFov0 = this.smoothedConeFov0;
+      changed = true;
+    }
+    if (Math.abs(this.sparkRenderer.coneFoveate - this.smoothedConeFoveate) > 0.03) {
+      this.sparkRenderer.coneFoveate = this.smoothedConeFoveate;
+      changed = true;
+    }
+
+    if (changed) {
+      this.sparkRenderer.setDirty();
+    }
+
+    if (nextTier !== this.currentLodTier) {
+      this.currentLodTier = nextTier;
+      this.callbacks.onLodTierChange?.(this.getLodTelemetry());
+    }
+  }
+
+  /**
    * Called each frame when splat mode is visible. Returns true while GPU fly-in animation is active.
    */
   public tick(camera: THREE.Camera, isXrPresenting = false): boolean {
     if (!this.isVisible) return false;
 
+    const nowMs = performance.now();
+
     if (this.sparkRenderer) {
       this.sparkRenderer.preUpdate = !isXrPresenting;
+      this.updateProximityLod(camera, nowMs, isXrPresenting);
     }
 
     let animating = false;
     if (this.flyInActive) {
-      const elapsed = (performance.now() - this.flyInStartMs) / 1050;
+      const elapsed = (nowMs - this.flyInStartMs) / 1050;
       const t = Math.min(1, Math.max(0, elapsed));
       const eased = 1 - Math.pow(1 - t, 3);
       if (this.dynoFlyIn) {
@@ -1060,6 +1390,7 @@ export class VizSplatEngine {
   public dispose(): void {
     if (this.isDisposed) return;
     this.isDisposed = true;
+    this.pendingHighResPromotion = null;
     this.disposeActiveMesh();
 
     if (this.sparkRenderer) {

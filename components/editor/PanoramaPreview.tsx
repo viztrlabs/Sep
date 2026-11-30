@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { MapPin, DoorOpen, Loader2, AlertTriangle, Move3D, ZoomIn, ZoomOut } from 'lucide-react';
 import { xyPercentsToYawPitch, yawPitchToXYPercents } from '@/lib/marzipano/coords';
+import { ThreePanoramaEngine } from '@/lib/xr/three-panorama-engine';
 
 // ============================================================================
 // Types
@@ -39,18 +40,6 @@ export interface PanoramaPreviewProps {
 }
 
 // ============================================================================
-// Marzipano dynamic import (client-only, code-split)
-// ============================================================================
-
-let cachedMarzipano: any = null;
-async function loadMarzipano() {
-  if (cachedMarzipano) return cachedMarzipano;
-  const mod: any = await import('marzipano');
-  cachedMarzipano = mod.default || mod;
-  return cachedMarzipano;
-}
-
-// ============================================================================
 // Component
 // ============================================================================
 
@@ -68,166 +57,122 @@ export default function PanoramaPreview({
 }: PanoramaPreviewProps) {
   const hasPanorama = Boolean(panoramaUrl && panoramaUrl.trim());
   const containerRef = useRef<HTMLDivElement>(null);
-  const viewerRef = useRef<any>(null);
-  const viewRef = useRef<any>(null);
-  const sceneRef = useRef<any>(null);
+  const engineRef = useRef<ThreePanoramaEngine | null>(null);
+  const onViewChangeRef = useRef(onViewChange);
+  onViewChangeRef.current = onViewChange;
 
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [zoomLevel, setZoomLevel] = useState(1);
 
-  // Sphere-anchored hotspot positions: id → screen pixels (null when the
-  // hotspot is behind the camera). Recomputed on every view change so
-  // markers stay glued to the scene while the artist looks around.
+  // Sphere-anchored hotspot positions: id -> screen pixels (null when behind camera).
   const [projected, setProjected] = useState<Record<string, { x: number; y: number } | null>>({});
-  // Local drag override (id → screen pixels) for instant visual feedback.
+  // Local drag override (id -> screen pixels) for instant visual feedback.
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
 
-  // Track hotspot count to detect additions and force immediate reproject.
   const hotspotCountRef = useRef(hotspots.length);
-
-  // Keep hotspots fresh for the view-change listener registered once at init.
   const hotspotsRef = useRef<PreviewHotspot[]>(hotspots);
   hotspotsRef.current = hotspots;
 
-  // Hotspot drag state
   const draggingRef = useRef<{ id: string; pointerId: number } | null>(null);
 
   // -------------------------------------------------------------------------
-  // Projection: equirect image percents ⇄ screen pixels
+  // Projection: equirect image percents <-> screen pixels
   // -------------------------------------------------------------------------
-  // Hotspots are stored in equirect IMAGE coordinates (xPercent/yPercent of
-  // the flat 360 image — the same convention the public viewer uses via
-  // lib/marzipano/coords). Display positions come from Marzipano's
-  // coordinatesToScreen on every view change, so markers move with the
-  // image exactly like they do on the published tour.
   const reproject = useCallback(() => {
-    const view = viewRef.current;
-    if (!view) return;
+    const engine = engineRef.current;
+    if (!engine) return;
     const next: Record<string, { x: number; y: number } | null> = {};
     for (const h of hotspotsRef.current) {
       const { yaw, pitch } = xyPercentsToYawPitch(h.xPercent, h.yPercent);
-      let screen: any = null;
-      try {
-        screen = view.coordinatesToScreen([yaw, pitch]);
-      } catch {
-        screen = null;
-      }
-      next[h.id] = screen ? { x: screen[0], y: screen[1] } : null;
+      next[h.id] = engine.coordinatesToScreen(yaw, pitch);
     }
     setProjected(next);
   }, []);
 
   // -------------------------------------------------------------------------
-  // Initialize Marzipano
+  // Initialize ThreePanoramaEngine (SPHR unified 360° renderer)
   // -------------------------------------------------------------------------
   useEffect(() => {
-    if (!containerRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
     let cancelled = false;
 
-    const init = async () => {
-      try {
-        if (!hasPanorama) {
+    if (!hasPanorama) {
+      setLoading(false);
+      setReady(false);
+      setError(null);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    let engine: ThreePanoramaEngine | null = null;
+    try {
+      engine = new ThreePanoramaEngine(
+        container,
+        {
+          yaw: (initialYaw * Math.PI) / 180,
+          pitch: (initialPitch * Math.PI) / 180,
+          fov: Math.PI / 2,
+        },
+        {
+          minFovRad: Math.PI / 6,
+          maxFovRad: (120 * Math.PI) / 180,
+        }
+      );
+      engineRef.current = engine;
+
+      const unsub = engine.onViewChange((v) => {
+        if (cancelled) return;
+        onViewChangeRef.current?.((v.yaw * 180) / Math.PI, (v.pitch * 180) / Math.PI);
+        reproject();
+      });
+
+      engine
+        .loadImage(panoramaUrl)
+        .then(() => {
+          if (cancelled) return;
+          setReady(true);
           setLoading(false);
-          setReady(false);
-          setError(null);
-          return;
-        }
-        setLoading(true);
-        setError(null);
-        const Marzipano = await loadMarzipano();
-        if (cancelled || !containerRef.current) return;
-
-        const viewer = new Marzipano.Viewer(containerRef.current, {
-          controls: {
-            mouseViewMode: 'drag',
-            scrollZoom: true,
-            touchViewMode: 'drag',
-            dragRotate: true,
-          },
-        });
-        viewerRef.current = viewer;
-
-        const source = Marzipano.ImageUrlSource.fromString(panoramaUrl, {
-          crossOrigin: 'anonymous',
-        });
-
-        const geometry = new Marzipano.EquirectGeometry([
-          { width: 4096 },
-          { width: 2048 },
-          { width: 1024 },
-          { width: 512 },
-        ]);
-
-        const limiter = Marzipano.RectilinearView.limit.traditional(
-          1024,
-          (120 * Math.PI) / 180,
-          (120 * Math.PI) / 180,
-        );
-
-        const view = new Marzipano.RectilinearView(
-          {
-            yaw: (initialYaw * Math.PI) / 180,
-            pitch: (initialPitch * Math.PI) / 180,
-            fov: Math.PI / 2,
-          },
-          limiter,
-        );
-        viewRef.current = view;
-
-        const scene = viewer.createScene({
-          source,
-          geometry,
-          view,
-          pinFirstLevel: true,
-        });
-        sceneRef.current = scene;
-        scene.switchTo();
-
-        // Track view changes for orientation bar + hotspot re-anchoring
-        const handleViewChange = () => {
-          if (!viewRef.current) return;
-          const yaw = (viewRef.current.yaw() * 180) / Math.PI;
-          const pitch = (viewRef.current.pitch() * 180) / Math.PI;
-          onViewChange?.(yaw, pitch);
           reproject();
-        };
-        view.addEventListener('change', handleViewChange);
+        })
+        .catch((e: unknown) => {
+          if (cancelled) return;
+          setError(e instanceof Error ? e.message : 'Failed to load 360° panorama');
+          setLoading(false);
+        });
 
-        setReady(true);
-        setLoading(false);
-      } catch (e: any) {
-        console.error('Marzipano init error:', e);
-        setError(e?.message || 'Failed to initialize 360° viewer');
-        setLoading(false);
-      }
-    };
-
-    init();
-
-    return () => {
-      cancelled = true;
-      if (viewerRef.current) {
-        try {
-          viewerRef.current.destroy();
-        } catch {
-          // ignore destroy errors during unmount
-        }
-        viewerRef.current = null;
-        sceneRef.current = null;
-        viewRef.current = null;
-      }
-    };
-  }, [panoramaUrl]);
+      return () => {
+        cancelled = true;
+        unsub();
+        engine?.destroy();
+        engineRef.current = null;
+      };
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to initialize 360° viewer');
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [panoramaUrl, hasPanorama, reproject]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // -------------------------------------------------------------------------
   // Update view when initialYaw/Pitch props change externally
   // -------------------------------------------------------------------------
   useEffect(() => {
-    if (!viewRef.current) return;
-    viewRef.current.yaw((initialYaw * Math.PI) / 180);
-    viewRef.current.pitch((initialPitch * Math.PI) / 180);
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setView(
+      {
+        yaw: (initialYaw * Math.PI) / 180,
+        pitch: (initialPitch * Math.PI) / 180,
+      },
+      true
+    );
   }, [initialYaw, initialPitch]);
 
   // -------------------------------------------------------------------------
@@ -237,15 +182,12 @@ export default function PanoramaPreview({
     reproject();
   }, [hotspots, ready, reproject]);
 
-  // Force a re-project when hotspot count changes (catches the render-cycle
-  // gap where a new hotspot exists in `hotspots` but not yet in `projected`).
   useEffect(() => {
     if (!ready) return;
     const prevCount = hotspotCountRef.current;
     const currCount = hotspots.length;
     hotspotCountRef.current = currCount;
     if (currCount > prevCount) {
-      // New hotspot(s) added — ensure they get projected immediately.
       reproject();
     }
   }, [hotspots.length, ready, reproject]);
@@ -253,15 +195,12 @@ export default function PanoramaPreview({
   // -------------------------------------------------------------------------
   // Hotspot drag handlers (overlay 2D)
   // -------------------------------------------------------------------------
-  const onHotspotPointerDown = useCallback(
-    (e: React.PointerEvent, id: string) => {
-      e.stopPropagation();
-      e.preventDefault();
-      draggingRef.current = { id, pointerId: e.pointerId };
-      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    },
-    [],
-  );
+  const onHotspotPointerDown = useCallback((e: React.PointerEvent, id: string) => {
+    e.stopPropagation();
+    e.preventDefault();
+    draggingRef.current = { id, pointerId: e.pointerId };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  }, []);
 
   const onPointerMove = useCallback(
     (e: React.PointerEvent) => {
@@ -270,28 +209,21 @@ export default function PanoramaPreview({
       const rect = containerRef.current.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
-      // Instant visual feedback while dragging.
       setDragPos({ id: drag.id, x: px, y: py });
-      // Persist in equirect image coords by unprojecting the pointer.
-      const view = viewRef.current;
-      if (!view || typeof view.screenToCoordinates !== 'function' || !onHotspotPositionChange) return;
-      let yaw = 0;
-      let pitch = 0;
-      try {
-        const coords = view.screenToCoordinates([px, py]);
-        yaw = coords[0];
-        pitch = coords[1];
-      } catch {
-        return;
-      }
-      const p = yawPitchToXYPercents(yaw, pitch);
+
+      const engine = engineRef.current;
+      if (!engine || !onHotspotPositionChange) return;
+      const coords = engine.screenToCoordinates(px, py);
+      if (!coords) return;
+
+      const p = yawPitchToXYPercents(coords.yaw, coords.pitch);
       onHotspotPositionChange(
         drag.id,
-        Math.round(p.x * 10) / 10,
-        Math.round(p.y * 10) / 10,
+        Math.round(p.xPercent * 10) / 10,
+        Math.round(p.yPercent * 10) / 10
       );
     },
-    [onHotspotPositionChange],
+    [onHotspotPositionChange]
   );
 
   const onPointerUp = useCallback((e: React.PointerEvent) => {
@@ -309,54 +241,38 @@ export default function PanoramaPreview({
   const onContainerClick = useCallback(
     (e: React.MouseEvent) => {
       if (!addMode || !containerRef.current || !onRequestAddHotspot) return;
-      // Ignore clicks that originated on hotspot markers
       if ((e.target as HTMLElement).closest('[data-hotspot-marker]')) return;
       const rect = containerRef.current.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
-      // Unproject the click to the world position on the sphere, then store
-      // it as equirect image percents — the same convention the public
-      // viewer reads. Storing raw screen percents made hotspots drift away
-      // from the clicked spot as soon as the camera moved.
-      const view = viewRef.current;
-      if (!view || typeof view.screenToCoordinates !== 'function') return;
-      let yaw = 0;
-      let pitch = 0;
-      try {
-        const coords = view.screenToCoordinates([px, py]);
-        yaw = coords[0];
-        pitch = coords[1];
-      } catch {
-        return;
-      }
-      const p = yawPitchToXYPercents(yaw, pitch);
+      const engine = engineRef.current;
+      if (!engine) return;
+
+      const coords = engine.screenToCoordinates(px, py);
+      if (!coords) return;
+      const p = yawPitchToXYPercents(coords.yaw, coords.pitch);
       onRequestAddHotspot(
-        Math.round(p.x * 10) / 10,
-        Math.round(p.y * 10) / 10,
+        Math.round(p.xPercent * 10) / 10,
+        Math.round(p.yPercent * 10) / 10
       );
     },
-    [addMode, onRequestAddHotspot],
+    [addMode, onRequestAddHotspot]
   );
 
   // -------------------------------------------------------------------------
   // Zoom controls
   // -------------------------------------------------------------------------
   const handleZoom = (direction: 'in' | 'out') => {
-    if (!viewRef.current) return;
-    const currentFov = viewRef.current.fov();
-    const newFov =
-      direction === 'in'
-        ? Math.max(currentFov * 0.8, Math.PI / 6)
-        : Math.min(currentFov * 1.25, Math.PI);
-    viewRef.current.fov(newFov);
-    setZoomLevel(direction === 'in' ? Math.min(zoomLevel + 0.2, 3) : Math.max(zoomLevel - 0.2, 0.5));
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.zoomBy(direction === 'in' ? 0.8 : 1.25);
+    setZoomLevel(
+      direction === 'in' ? Math.min(zoomLevel + 0.2, 3) : Math.max(zoomLevel - 0.2, 0.5)
+    );
   };
 
   // -------------------------------------------------------------------------
-  // Error / loading UI
-  // -------------------------------------------------------------------------
-  // -------------------------------------------------------------------------
-  // Empty state (no panorama URL)
+  // Empty / Error states
   // -------------------------------------------------------------------------
   if (!hasPanorama) {
     return (
@@ -393,7 +309,7 @@ export default function PanoramaPreview({
       onPointerUp={onPointerUp}
       onClick={onContainerClick}
     >
-      {/* Marzipano container */}
+      {/* Three.js SPHR panorama container */}
       <div
         ref={containerRef}
         className="absolute inset-0 bg-black"
@@ -412,8 +328,7 @@ export default function PanoramaPreview({
       {ready &&
         hotspots.map((hotspot) => {
           const p = dragPos?.id === hotspot.id ? dragPos : projected[hotspot.id];
-          if (p === null) return null; // behind camera
-          if (p === undefined) return null; // not yet projected
+          if (p === null || p === undefined) return null;
           return (
             <button
               key={hotspot.id}
@@ -445,7 +360,7 @@ export default function PanoramaPreview({
           );
         })}
 
-      {/* Zoom controls (always visible) */}
+      {/* Zoom controls */}
       {ready && (
         <div className="absolute bottom-4 right-4 flex flex-col gap-1 z-20">
           <button

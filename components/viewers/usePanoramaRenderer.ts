@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { ThreePanoramaEngine } from '@/lib/xr/three-panorama-engine';
 
 export interface PanoramaViewState {
   yaw: number;
@@ -34,11 +35,12 @@ function normalizeYaw(value: number) {
   return ((value % 360) + 360) % 360;
 }
 
-function readView(view: any): PanoramaViewState {
+function readEngineView(engine: ThreePanoramaEngine): PanoramaViewState {
+  const v = engine.getView();
   return {
-    yaw: normalizeYaw(toDegrees(view.yaw())),
-    pitch: toDegrees(view.pitch()),
-    fov: Math.round(toDegrees(view.fov()) * 100) / 100,
+    yaw: normalizeYaw(toDegrees(v.yaw)),
+    pitch: toDegrees(v.pitch),
+    fov: Math.round(toDegrees(v.fov) * 100) / 100,
   };
 }
 
@@ -57,9 +59,7 @@ export function useMarzipanoPanorama({
   isActive,
   imageUrl,
 }: UseMarzipanoPanoramaOptions) {
-  const viewerRef = useRef<any>(null);
-  const sceneRef = useRef<any>(null);
-  const marzipanoViewRef = useRef<any>(null);
+  const engineRef = useRef<ThreePanoramaEngine | null>(null);
   const pendingViewRef = useRef<PanoramaViewState | null>(null);
   const latestViewRef = useRef(view);
   const latestOnViewChangeRef = useRef(onViewChange);
@@ -70,64 +70,50 @@ export function useMarzipanoPanorama({
   latestOnViewChangeRef.current = onViewChange;
 
   const destroy = useCallback(() => {
-    const scene = sceneRef.current;
-    if (scene?.destroy) {
+    if (engineRef.current) {
       try {
-        scene.destroy();
+        engineRef.current.destroy();
       } catch {
+        // ignore cleanup errors
       }
+      engineRef.current = null;
     }
-
-    const viewer = viewerRef.current;
-    if (viewer?.destroy) {
-      try {
-        viewer.destroy();
-      } catch {
-      }
-    }
-
-    sceneRef.current = null;
-    marzipanoViewRef.current = null;
-    viewerRef.current = null;
   }, []);
 
   const setView = useCallback((nextView: PanoramaViewState) => {
-    const marzipanoView = marzipanoViewRef.current;
-    if (!marzipanoView) {
+    const engine = engineRef.current;
+    if (!engine) {
       pendingViewRef.current = nextView;
       return;
     }
-
-    marzipanoView.setParameters(viewParameters(nextView));
+    engine.setView(viewParameters(nextView), true);
   }, []);
 
   const zoomBy = useCallback((delta: number) => {
-    const marzipanoView = marzipanoViewRef.current;
-    if (!marzipanoView) return;
-
-    const nextFov = Math.max(
-      MIN_FOV,
-      Math.min(MAX_FOV, toDegrees(marzipanoView.fov()) + delta)
-    );
-    marzipanoView.setParameters({ fov: toRadians(nextFov) });
+    const engine = engineRef.current;
+    if (!engine) return;
+    const currentFovDeg = toDegrees(engine.getView().fov);
+    const nextFov = Math.max(MIN_FOV, Math.min(MAX_FOV, currentFovDeg + delta));
+    engine.setView({ fov: toRadians(nextFov) }, true);
   }, []);
 
-  const screenToView = useCallback((clientX: number, clientY: number) => {
-    const viewport = viewportRef.current;
-    const marzipanoView = marzipanoViewRef.current;
-    if (!viewport || !marzipanoView) return null;
+  const screenToView = useCallback(
+    (clientX: number, clientY: number) => {
+      const viewport = viewportRef.current;
+      const engine = engineRef.current;
+      if (!viewport || !engine) return null;
 
-    const rect = viewport.getBoundingClientRect();
-    const coordinates = marzipanoView.screenToCoordinates({
-      x: clientX - rect.left,
-      y: clientY - rect.top,
-    });
+      const rect = viewport.getBoundingClientRect();
+      const coordinates = engine.screenToCoordinates(clientX - rect.left, clientY - rect.top);
+      if (!coordinates) return null;
 
-    return {
-      yaw: normalizeYaw(toDegrees(coordinates.yaw)),
-      pitch: toDegrees(coordinates.pitch),
-    };
-  }, [viewportRef]);
+      return {
+        yaw: normalizeYaw(toDegrees(coordinates.yaw)),
+        pitch: toDegrees(coordinates.pitch),
+      };
+    },
+    [viewportRef]
+  );
 
   const screenToHotspotCoords = useCallback(
     (clientX: number, clientY: number) => {
@@ -143,20 +129,23 @@ export function useMarzipanoPanorama({
   );
 
   useEffect(() => {
-    const marzipanoView = marzipanoViewRef.current;
-    if (!marzipanoView) return;
+    const engine = engineRef.current;
+    if (!engine) return;
 
-    const current = readView(marzipanoView);
+    const current = readEngineView(engine);
     const yawChanged = Math.abs(current.yaw - normalizeYaw(view.yaw)) > 0.01;
     const pitchChanged = Math.abs(current.pitch - view.pitch) > 0.01;
     const fovChanged = Math.abs(current.fov - view.fov) > 0.01;
 
     if (yawChanged || pitchChanged || fovChanged) {
-      marzipanoView.setParameters({
-        ...(yawChanged ? { yaw: toRadians(view.yaw) } : {}),
-        ...(pitchChanged ? { pitch: toRadians(view.pitch) } : {}),
-        ...(fovChanged ? { fov: toRadians(view.fov) } : {}),
-      });
+      engine.setView(
+        {
+          ...(yawChanged ? { yaw: toRadians(view.yaw) } : {}),
+          ...(pitchChanged ? { pitch: toRadians(view.pitch) } : {}),
+          ...(fovChanged ? { fov: toRadians(view.fov) } : {}),
+        },
+        true
+      );
     }
   }, [view]);
 
@@ -167,78 +156,44 @@ export function useMarzipanoPanorama({
     if (!viewport) return;
 
     let cancelled = false;
+    let unsubView: (() => void) | null = null;
 
     const initialize = async () => {
       try {
         setIsLoading(true);
         setError(null);
-
-        const mod: any = await import('marzipano');
-        if (cancelled) return;
-
-        const Marzipano = mod.default ?? mod;
         destroy();
 
-        const viewer = new Marzipano.Viewer(viewport, {
-          controls: {
-            mouseViewMode: 'drag',
-            scrollZoom: true,
-            scrollZoomSpeed: 0.25,
-            dragRotateOnMobile: true,
-            dragRoll: false,
-          },
-          defaultTransition: { duration: 350 },
-        });
-
         const initialView = pendingViewRef.current ?? latestViewRef.current;
-        const marzipanoView = new Marzipano.RectilinearView(
-          viewParameters(initialView),
-          Marzipano.RectilinearView.limit.traditional(1024, toRadians(MAX_FOV), toRadians(MAX_FOV))
-        );
-        const source = Marzipano.ImageUrlSource.fromString(imageUrl, {
-          crossOrigin: 'anonymous',
+        const engine = new ThreePanoramaEngine(viewport, viewParameters(initialView), {
+          minFovRad: toRadians(MIN_FOV),
+          maxFovRad: toRadians(MAX_FOV),
         });
-        const geometry = new Marzipano.EquirectGeometry([
-          { width: 4096 },
-          { width: 2048 },
-          { width: 1024 },
-          { width: 512 },
-          { width: 256 },
-        ]);
-        const scene = viewer.createScene({
-          source,
-          geometry,
-          view: marzipanoView,
-          pinFirstLevel: true,
+        engineRef.current = engine;
+
+        unsubView = engine.onViewChange(() => {
+          if (!cancelled) {
+            latestOnViewChangeRef.current?.(readEngineView(engine));
+          }
         });
 
-        viewerRef.current = viewer;
-        sceneRef.current = scene;
-        marzipanoViewRef.current = marzipanoView;
-
-        const handleViewChange = () => {
-          if (!cancelled) latestOnViewChangeRef.current?.(readView(marzipanoView));
-        };
-        marzipanoView.addEventListener('change', handleViewChange);
-
-        scene.switchTo({}, () => {
-          if (!cancelled) setIsLoading(false);
-        });
+        if (imageUrl) {
+          await engine.loadImage(imageUrl);
+        }
+        if (cancelled) return;
 
         if (pendingViewRef.current) {
-          marzipanoView.setParameters(viewParameters(pendingViewRef.current));
+          engine.setView(viewParameters(pendingViewRef.current), true);
           pendingViewRef.current = null;
         }
 
-        requestAnimationFrame(() => {
-          if (!cancelled) {
-            latestOnViewChangeRef.current?.(readView(marzipanoView));
-            setIsLoading(false);
-          }
-        });
+        latestOnViewChangeRef.current?.(readEngineView(engine));
+        setIsLoading(false);
       } catch (reason) {
         if (!cancelled) {
-          setError(reason instanceof Error ? reason.message : 'Failed to initialize panorama viewer');
+          setError(
+            reason instanceof Error ? reason.message : 'Failed to initialize panorama viewer'
+          );
           setIsLoading(false);
         }
       }
@@ -248,6 +203,7 @@ export function useMarzipanoPanorama({
 
     return () => {
       cancelled = true;
+      unsubView?.();
       destroy();
     };
   }, [destroy, isActive, imageUrl, viewportRef]);

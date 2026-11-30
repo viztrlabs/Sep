@@ -1,98 +1,92 @@
 /**
- * PanoramaViewport Marzipano baseline: scene switch must use Scene#switchTo.
- * The old ms.switch() threw -> "Failed to load panorama".
+ * PanoramaViewport ThreePanoramaEngine baseline: mounts ThreePanoramaEngine
+ * and loads the active room's equirectangular panorama without error.
  */
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { PanoramaViewport } from '@/components/tour-builder/PanoramaViewport';
 import { useTourStore } from '@/lib/tourClientStore';
 
-jest.mock('marzipano', () => {
-  const makeScene = () => ({
-    switchTo: jest.fn(),
-    lookTo: jest.fn(),
-    stopMovement: jest.fn(),
-    view: jest.fn(() => ({
-      yaw: jest.fn((v?: number) => (v == null ? 0 : v)),
-      pitch: jest.fn((v?: number) => (v == null ? 0 : v)),
-      fov: jest.fn((v?: number) => (v == null ? Math.PI / 2 : v)),
-      setYaw: jest.fn(),
-      setPitch: jest.fn(),
-      setFov: jest.fn(),
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-      screenToCoordinates: jest.fn(() => ({ yaw: 0.5, pitch: 0.1 })),
-      coordinatesToScreen: jest.fn(() => ({ x: 10, y: 10 })),
-    })),
-    hotspotContainer: jest.fn(() => ({
-      createHotspot: jest.fn(() => ({ destroy: jest.fn() })),
-      destroyHotspot: jest.fn(),
-      listHotspots: jest.fn(() => []),
-      domElement: jest.fn(() => document.createElement('div')),
-    })),
-  });
-  const viewers: any[] = [];
-  class Viewer {
-    __currentScene: any = null;
+jest.mock('@/lib/xr/three-panorama-engine', () => {
+  const instances: any[] = [];
+  class ThreePanoramaEngine {
+    loadImage = jest.fn(() => Promise.resolve());
+    getView = jest.fn(() => ({ yaw: 0, pitch: 0, fov: Math.PI / 2 }));
+    setView = jest.fn();
+    lookTo = jest.fn();
+    zoomBy = jest.fn();
+    setLimits = jest.fn();
+    setAutorotate = jest.fn();
+    coordinatesToScreen = jest.fn(() => ({ x: 10, y: 10 }));
+    screenToCoordinates = jest.fn(() => ({ yaw: 0.5, pitch: 0.1 }));
+    createHotspot = jest.fn((el: HTMLElement, coords: { yaw: number; pitch: number }) => ({
+      id: 'hs-1',
+      el,
+      yaw: coords.yaw,
+      pitch: coords.pitch,
+    }));
+    destroyHotspot = jest.fn();
+    clearHotspots = jest.fn();
+    onViewChange = jest.fn(() => jest.fn());
+    onContextRestored = jest.fn(() => jest.fn());
+    resize = jest.fn();
+    destroy = jest.fn();
     constructor(el: HTMLElement) {
       el.appendChild(document.createElement('canvas'));
-      viewers.push(this);
+      instances.push(this);
     }
-    createScene = jest.fn(() => {
-      const s = makeScene();
-      this.__currentScene = s;
-      return s;
-    });
-    scene = jest.fn(() => this.__currentScene);
-    destroy = jest.fn();
-    stopMovement = jest.fn();
-    addEventListener = jest.fn();
-    removeEventListener = jest.fn();
-    setIdleMovement = jest.fn();
-    startMovement = jest.fn();
-    lookTo = jest.fn();
-    controls = jest.fn(() => ({ registerMethod: jest.fn(), enableMethod: jest.fn(), disableMethod: jest.fn() }));
   }
   return {
-    __viewers: viewers,
-    Viewer,
-    RectilinearView: class {
-      static limit: { traditional: (w: number, f?: number, g?: number) => unknown } =
-        { traditional: jest.fn(() => ({})) as any };
-    },
-    EquirectGeometry: class {},
-    ImageUrlSource: { fromString: jest.fn(() => ({})) },
+    __instances: instances,
+    ThreePanoramaEngine,
   };
 });
 
-const mockedMarzipano: any = jest.requireMock('marzipano');
+const mockedEngine: any = jest.requireMock('@/lib/xr/three-panorama-engine');
 
 const room = {
-  id: 'r1', name: 'Lobby', url: 'https://x/pano.jpg',
-  initialYaw: 0, initialPitch: 0, initialFov: 75, hotspots: [],
+  id: 'r1',
+  name: 'Lobby',
+  url: 'https://x/pano.jpg',
+  initialYaw: 0,
+  initialPitch: 0,
+  initialFov: 75,
+  hotspots: [],
 };
 
-describe('PanoramaViewport Marzipano baseline', () => {
+describe('PanoramaViewport ThreePanoramaEngine baseline', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockedMarzipano.__viewers.length = 0;
+    mockedEngine.__instances.length = 0;
     useTourStore.setState({ scenes: [room] } as any);
   });
 
-  it('initializes Marzipano and switches the scene with Scene#switchTo', async () => {
-    render(<PanoramaViewport roomId="r1" activeTool="select" selectedHotspotId="" onSelectHotspot={jest.fn()} />);
-    await waitFor(() => expect(mockedMarzipano.__viewers.length).toBeGreaterThan(0));
+  it('initializes ThreePanoramaEngine and loads the room panorama', async () => {
+    render(
+      <PanoramaViewport
+        roomId="r1"
+        activeTool="select"
+        selectedHotspotId=""
+        onSelectHotspot={jest.fn()}
+      />
+    );
+    await waitFor(() => expect(mockedEngine.__instances.length).toBeGreaterThan(0));
     await waitFor(() => {
-      const viewer = mockedMarzipano.__viewers[0];
-      expect(viewer.createScene).toHaveBeenCalled();
-      const ms = viewer.createScene.mock.results[0].value;
-      expect(ms.switchTo.mock.calls[0][0]).toEqual({ transitionDuration: 300 });
+      const instance = mockedEngine.__instances[0];
+      expect(instance.loadImage).toHaveBeenCalledWith('https://x/pano.jpg');
     });
   });
 
   it('renders no error banner for a room with a valid url', async () => {
-    render(<PanoramaViewport roomId="r1" activeTool="select" selectedHotspotId="" onSelectHotspot={jest.fn()} />);
-    await waitFor(() => expect(mockedMarzipano.__viewers.length).toBeGreaterThan(0));
+    render(
+      <PanoramaViewport
+        roomId="r1"
+        activeTool="select"
+        selectedHotspotId=""
+        onSelectHotspot={jest.fn()}
+      />
+    );
+    await waitFor(() => expect(mockedEngine.__instances.length).toBeGreaterThan(0));
     expect(screen.queryByText('Failed to load panorama')).not.toBeInTheDocument();
   });
 });

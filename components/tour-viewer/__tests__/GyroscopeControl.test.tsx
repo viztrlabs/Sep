@@ -3,31 +3,46 @@ import '@testing-library/jest-dom';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { GyroscopeControl, createDeviceOrientationMethod } from '@/components/tour-viewer/GyroscopeControl';
 
-jest.mock('marzipano', () => ({
-  Dynamics: class {
-    offset = 0;
-  },
-  util: { degToRad: (d: number) => (d * Math.PI) / 180 },
-  dependencies: {
-    eventEmitter: (obj: any) => {
-      const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
-      obj.addEventListener = (ev: string, cb: (...args: unknown[]) => void) => { (listeners[ev] ||= []).push(cb); };
-      obj.removeEventListener = (ev: string, cb: (...args: unknown[]) => void) => {
-        const l = listeners[ev]; if (l) { const i = l.indexOf(cb); if (i >= 0) l.splice(i, 1); }
-      };
-      obj.emit = (ev: string, ...args: unknown[]) => { (listeners[ev] || []).forEach((cb) => cb(...args)); };
-    },
-  },
+jest.mock('@/lib/xr/three-panorama-engine', () => ({
+  ThreePanoramaEngine: jest.fn(),
 }));
 
+function createCompatShim() {
+  return {
+    Dynamics: class {
+      offset = 0;
+    },
+    util: { degToRad: (d: number) => (d * Math.PI) / 180 },
+    dependencies: {
+      eventEmitter: (obj: any) => {
+        const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
+        obj.addEventListener = (ev: string, cb: (...args: unknown[]) => void) => {
+          (listeners[ev] ||= []).push(cb);
+        };
+        obj.removeEventListener = (ev: string, cb: (...args: unknown[]) => void) => {
+          const l = listeners[ev];
+          if (l) {
+            const i = l.indexOf(cb);
+            if (i >= 0) l.splice(i, 1);
+          }
+        };
+        obj.emit = (ev: string, ...args: unknown[]) => {
+          (listeners[ev] || []).forEach((cb) => cb(...args));
+        };
+      },
+    },
+  };
+}
+
 describe('GyroscopeControl', () => {
+  const compatShim = createCompatShim();
   const controlsMock: any = {
     registerMethod: jest.fn(),
     enableMethod: jest.fn(),
     disableMethod: jest.fn(),
   };
   const base = {
-    getMarzipano: jest.fn(() => jest.requireMock('marzipano')),
+    getMarzipano: jest.fn(() => compatShim),
     getViewer: jest.fn(() => ({ controls: () => controlsMock })),
   };
 
@@ -90,7 +105,7 @@ describe('createDeviceOrientationMethod', () => {
   });
 
   it('emits yaw/pitch parameterDynamics from deviceorientation deltas', () => {
-    const method = createDeviceOrientationMethod(jest.requireMock('marzipano'));
+    const method = createDeviceOrientationMethod(createCompatShim());
     const emitted: Array<[string, unknown]> = [];
     method.addEventListener('parameterDynamics', (p: string, d: unknown) => emitted.push([p, d]));
 

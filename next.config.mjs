@@ -6,13 +6,13 @@ const isProd = process.env.NODE_ENV === 'production';
 const BASELINE_CSP = [
   "default-src 'self'",
   isProd
-    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com https://www.googletagmanager.com"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com https://www.googletagmanager.com",
+    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://picsum.photos https:",
   "media-src 'self' data: blob: https://*.supabase.co https:",
   isProd
-    ? "connect-src 'self' blob: data: ws: wss: https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://code.playcanvas.com https://www.gstatic.com https:"
+    ? "connect-src 'self' blob: data: ws: wss: https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://www.gstatic.com https:"
     : "connect-src 'self' blob: data: ws: wss: http: https:",
   "worker-src 'self' blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
@@ -50,7 +50,7 @@ export default function nextConfig(phase) {
       unoptimized: true,
     },
     experimental: {
-      optimizePackageImports: ['lucide-react', 'motion', 'framer-motion'],
+      optimizePackageImports: ['lucide-react', 'motion'],
     },
     turbopack: {
       resolveAlias: {
@@ -58,10 +58,15 @@ export default function nextConfig(phase) {
       },
     },
     webpack(config) {
+      const threeDir = path.resolve(process.cwd(), 'node_modules/three');
       config.resolve = config.resolve || {};
       config.resolve.alias = {
         ...(config.resolve.alias || {}),
-        three: path.resolve(process.cwd(), 'node_modules/three'),
+        'three/addons$': path.join(threeDir, 'examples/jsm/Addons.js'),
+        'three/addons': path.join(threeDir, 'examples/jsm'),
+        'three/webgpu$': path.join(threeDir, 'build/three.webgpu.js'),
+        'three/tsl$': path.join(threeDir, 'build/three.tsl.js'),
+        three: threeDir,
       };
       return config;
     },
@@ -92,12 +97,29 @@ export default function nextConfig(phase) {
       ];
     },
     async headers() {
+      const SPLAT_IMMUTABLE_HEADERS = [
+        { key: 'Content-Type', value: 'application/octet-stream' },
+        { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+        { key: 'Accept-Ranges', value: 'bytes' },
+        { key: 'Vary', value: 'Accept-Encoding' },
+        { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
+      ];
+
       return [
+        {
+          source: '/splat-sw.js',
+          headers: [
+            { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+            { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+            { key: 'Service-Worker-Allowed', value: '/' },
+          ],
+        },
         {
           source: '/models/:path*.usdz',
           headers: [
             { key: 'Content-Type', value: 'model/vnd.usdz+zip' },
             { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+            { key: 'Accept-Ranges', value: 'bytes' },
           ],
         },
         {
@@ -105,14 +127,16 @@ export default function nextConfig(phase) {
           headers: [
             { key: 'Content-Type', value: 'model/gltf-binary' },
             { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+            { key: 'Accept-Ranges', value: 'bytes' },
           ],
         },
         {
           source: '/splats/:path*',
-          headers: [
-            { key: 'Content-Type', value: 'application/octet-stream' },
-            { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
-          ],
+          headers: SPLAT_IMMUTABLE_HEADERS,
+        },
+        {
+          source: '/:path*.:ext(spz|SPZ|ply|PLY|splat|SPLAT|ksplat|KSPLAT|sog|SOG)',
+          headers: SPLAT_IMMUTABLE_HEADERS,
         },
         {
           source: '/(.*)',

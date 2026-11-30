@@ -1,6 +1,6 @@
 /**
- * useTourEngine lifecycle tests: viewer creation, lazy scene cache,
- * cross-fade switching, destroy cleanup.
+ * useTourEngine lifecycle tests (ThreePanoramaEngine / SPHR):
+ * engine creation, scene switching, hotspot sync, zoom/coords, autorotate, and cleanup.
  */
 import React, { useRef } from 'react';
 import { render, waitFor, act } from '@testing-library/react';
@@ -8,86 +8,64 @@ import { useTourEngine } from '@/components/tour-viewer/useTourEngine';
 import type { EngineApi } from '@/components/tour-viewer/useTourEngine';
 import type { TourScene } from '@/lib/tourClientStore';
 
-jest.mock('marzipano', () => {
-  const makeScene = () => {
-    const container = {
-      createHotspot: jest.fn(() => ({ destroy: jest.fn() })),
-      destroyHotspot: jest.fn(),
-      listHotspots: jest.fn(() => []),
-      domElement: jest.fn(() => document.createElement('div')),
-    };
-    const viewInstance = {
-      yaw: jest.fn((v?: number) => (v == null ? 0 : v)),
-      pitch: jest.fn((v?: number) => (v == null ? 0 : v)),
-      fov: jest.fn((v?: number) => (v == null ? Math.PI / 2 : v)),
-      setYaw: jest.fn(),
-      setPitch: jest.fn(),
-      setFov: jest.fn(),
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-      screenToCoordinates: jest.fn(() => ({ yaw: 0.5, pitch: 0.1 })),
-    };
-    return {
-      switchTo: jest.fn((_opts?: unknown, done?: () => void) => { done?.(); }),
-      lookTo: jest.fn(),
-      startMovement: jest.fn(),
-      stopMovement: jest.fn(),
-      hotspotContainer: jest.fn(() => container),
-      __container: container,
-      view: jest.fn(() => viewInstance),
-      __view: viewInstance,
-      destroy: jest.fn(),
-    };
-  };
-  const viewers: any[] = [];
-  class Viewer {
-    opts: any;
-    __currentScene: any = null;
-    constructor(el: HTMLElement, opts: any) {
-      this.opts = opts;
-      el.appendChild(document.createElement('canvas'));
-      viewers.push(this);
-    }
-    createScene = jest.fn(() => {
-      const s = makeScene();
-      this.__currentScene = s;
-      return s;
-    });
-    destroyScene = jest.fn();
-    scene = jest.fn(() => this.__currentScene);
-    destroy = jest.fn();
+jest.mock('@/lib/xr/three-panorama-engine', () => {
+  const instances: any[] = [];
+  class ThreePanoramaEngine {
+    loadImage = jest.fn(() => Promise.resolve());
+    getView = jest.fn(() => ({ yaw: 0, pitch: 0, fov: Math.PI / 2 }));
+    setView = jest.fn();
     lookTo = jest.fn();
-    startMovement = jest.fn();
-    stopMovement = jest.fn();
-    setIdleMovement = jest.fn();
-    addEventListener = jest.fn();
-    removeEventListener = jest.fn();
+    zoomBy = jest.fn();
+    setLimits = jest.fn();
+    setAutorotate = jest.fn();
+    coordinatesToScreen = jest.fn(() => ({ x: 10, y: 10 }));
+    screenToCoordinates = jest.fn(() => ({ yaw: 0.5, pitch: 0.1 }));
+    createHotspot = jest.fn((el: HTMLElement, coords: { yaw: number; pitch: number }) => ({
+      id: `hs-${Math.random()}`,
+      el,
+      yaw: coords.yaw,
+      pitch: coords.pitch,
+    }));
+    destroyHotspot = jest.fn();
+    clearHotspots = jest.fn();
+    onViewChange = jest.fn(() => jest.fn());
+    onContextRestored = jest.fn(() => jest.fn());
+    resize = jest.fn();
+    destroy = jest.fn();
+    constructor(el: HTMLElement) {
+      el.appendChild(document.createElement('canvas'));
+      instances.push(this);
+    }
   }
   return {
-    __viewers: viewers,
-    Viewer,
-    RectilinearView: class {
-      static limit: { traditional: (w: number, f?: number, g?: number) => unknown } =
-        { traditional: jest.fn(() => ({})) as any };
-    },
-    EquirectGeometry: class {},
-    ImageUrlSource: {
-      fromString: jest.fn(() => ({})),
-    },
-    autorotate: jest.fn(() => jest.fn()),
+    __instances: instances,
+    ThreePanoramaEngine,
   };
 });
 
-const mockedMarzipano: any = jest.requireMock('marzipano');
+const mockedEngine: any = jest.requireMock('@/lib/xr/three-panorama-engine');
 
 const makeScene = (id: string): TourScene => ({
-  id, name: id, type: '360', url: `https://x/${id}.jpg`, thumbnailUrl: '',
-  initialYaw: 0, initialPitch: 0, initialFov: 75, hotspots: [],
+  id,
+  name: id,
+  type: '360',
+  url: `https://x/${id}.jpg`,
+  thumbnailUrl: '',
+  initialYaw: 0,
+  initialPitch: 0,
+  initialFov: 75,
+  hotspots: [],
   viewConstraints: {
-    top: -90, bottom: 90, left: -180, right: 180,
-    zoomMin: 60, zoomMax: 120, mobileZoomEnabled: false,
+    top: -90,
+    bottom: 90,
+    left: -180,
+    right: 180,
+    zoomMin: 60,
+    zoomMax: 120,
+    mobileZoomEnabled: false,
   },
-  autorotateEnabled: false, autorotateSpeed: 1,
+  autorotateEnabled: false,
+  autorotateSpeed: 1,
 });
 
 let engine: EngineApi | null = null;
@@ -105,117 +83,100 @@ function Harness(props: {
   return <div ref={ref} />;
 }
 
-const lastScene = () => {
-  const viewer = mockedMarzipano.__viewers[0];
-  const results = viewer.createScene.mock.results;
-  return results[results.length - 1].value;
-};
+const currentInstance = () => mockedEngine.__instances[0];
 
 describe('useTourEngine lifecycle', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockedMarzipano.__viewers.length = 0;
+    mockedEngine.__instances.length = 0;
     engine = null;
   });
 
-  it('creates the Viewer with mouseViewMode "drag"', async () => {
+  it('creates ThreePanoramaEngine and loads the active scene panorama', async () => {
     render(<Harness scenes={[makeScene('a')]} activeSceneId="a" />);
-    await waitFor(() => expect(mockedMarzipano.__viewers.length).toBeGreaterThan(0));
-    expect(mockedMarzipano.__viewers[0].opts.controls.mouseViewMode).toBe('drag');
-  });
-
-  it('switches the initial scene with Scene#switchTo and transitionDuration 500', async () => {
-    render(<Harness scenes={[makeScene('a')]} activeSceneId="a" />);
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
-    expect(lastScene().switchTo.mock.calls[0][0]).toEqual({ transitionDuration: 500 });
-  });
-
-  it('lazy-creates and cross-fades to a new active scene', async () => {
-    const { rerender } = render(
-      <Harness scenes={[makeScene('a'), makeScene('b')]} activeSceneId="a" />
-    );
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
-    rerender(<Harness scenes={[makeScene('a'), makeScene('b')]} activeSceneId="b" />);
+    await waitFor(() => expect(mockedEngine.__instances.length).toBe(1));
     await waitFor(() => {
-      expect(mockedMarzipano.__viewers[0].createScene).toHaveBeenCalledTimes(2);
-      const sceneB = mockedMarzipano.__viewers[0].createScene.mock.results[1].value;
-      expect(sceneB.switchTo).toHaveBeenCalled();
+      expect(currentInstance().loadImage).toHaveBeenCalledWith('https://x/a.jpg');
     });
   });
 
-  it('reuses cached scenes when switching back (no scene recreation)', async () => {
+  it('switches scenes cleanly on activeSceneId change without recreating the WebGL engine', async () => {
     const { rerender } = render(
       <Harness scenes={[makeScene('a'), makeScene('b')]} activeSceneId="a" />
     );
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
+    await waitFor(() => expect(currentInstance().loadImage).toHaveBeenCalledWith('https://x/a.jpg'));
     rerender(<Harness scenes={[makeScene('a'), makeScene('b')]} activeSceneId="b" />);
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
-    rerender(<Harness scenes={[makeScene('a'), makeScene('b')]} activeSceneId="a" />);
     await waitFor(() => {
-      const viewer = mockedMarzipano.__viewers[0];
-      expect(viewer.createScene).toHaveBeenCalledTimes(2);
-      const sceneA = viewer.createScene.mock.results[0].value;
-      expect(sceneA.switchTo).toHaveBeenCalledTimes(2); // initial + switch-back (cache hit)
+      expect(currentInstance().loadImage).toHaveBeenCalledWith('https://x/b.jpg');
+      expect(mockedEngine.__instances.length).toBe(1);
     });
   });
 
-  it('zoomBy clamps fov to the scene view-constraint range via setFov', async () => {
+  it('applies scene view constraints via setLimits and delegates zoomBy', async () => {
     render(<Harness scenes={[makeScene('a')]} activeSceneId="a" />);
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
-    const v = mockedMarzipano.__viewers[0].__currentScene.__view;
-    act(() => engine!.zoomBy(10));
-    expect(v.setFov).toHaveBeenCalledWith((120 * Math.PI) / 180);
-    act(() => engine!.zoomBy(0.01));
-    expect(v.setFov).toHaveBeenCalledWith((60 * Math.PI) / 180);
+    await waitFor(() => expect(currentInstance().setLimits).toHaveBeenCalled());
+    expect(currentInstance().setLimits).toHaveBeenCalledWith(
+      expect.objectContaining({
+        minFovRad: (60 * Math.PI) / 180,
+        maxFovRad: (120 * Math.PI) / 180,
+      })
+    );
+    act(() => engine!.zoomBy(0.8));
+    expect(currentInstance().zoomBy).toHaveBeenCalledWith(0.8);
   });
 
-  it('exposes screenToCoordinates from the current scene view', async () => {
+  it('exposes screenToCoordinates from ThreePanoramaEngine', async () => {
     render(<Harness scenes={[makeScene('a')]} activeSceneId="a" />);
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
+    await waitFor(() => expect(currentInstance().loadImage).toHaveBeenCalled());
     let coords: any = null;
-    act(() => { coords = engine!.screenToCoordinates(10, 20); });
+    act(() => {
+      coords = engine!.screenToCoordinates(10, 20);
+    });
     expect(coords).toEqual({ yaw: 0.5, pitch: 0.1 });
   });
 
-  it('destroys scenes and the viewer on unmount without throwing', async () => {
+  it('destroys ThreePanoramaEngine on unmount without throwing', async () => {
     const { unmount } = render(
       <Harness scenes={[makeScene('a'), makeScene('b')]} activeSceneId="a" />
     );
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
+    await waitFor(() => expect(currentInstance().loadImage).toHaveBeenCalled());
+    const inst = currentInstance();
     expect(() => unmount()).not.toThrow();
-    expect(mockedMarzipano.__viewers[0].destroy).toHaveBeenCalled();
+    expect(inst.destroy).toHaveBeenCalled();
   });
 });
 
 describe('useTourEngine hotspots + autorotate', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockedMarzipano.__viewers.length = 0;
+    mockedEngine.__instances.length = 0;
     engine = null;
   });
 
   it('creates engine hotspots for the active scene with radian coords', async () => {
     const onHotspotClick = jest.fn();
     const scene = makeScene('a');
-    scene.hotspots = [{ id: 'h1', yaw: Math.PI / 4, pitch: 0.1, type: 'navigation', title: 'Door', description: '' }];
+    scene.hotspots = [
+      { id: 'h1', yaw: Math.PI / 4, pitch: 0.1, type: 'navigation', title: 'Door', description: '' },
+    ];
     render(<Harness scenes={[scene]} activeSceneId="a" onHotspotClick={onHotspotClick} />);
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
-    const container = lastScene().__container;
-    await waitFor(() => expect(container.createHotspot).toHaveBeenCalled());
-    expect(container.createHotspot.mock.calls[0][1]).toEqual({ yaw: Math.PI / 4, pitch: 0.1 });
-    const el = container.createHotspot.mock.calls[0][0] as HTMLElement;
+    await waitFor(() => expect(currentInstance().createHotspot).toHaveBeenCalled());
+    expect(currentInstance().createHotspot.mock.calls[0][1]).toEqual({
+      yaw: Math.PI / 4,
+      pitch: 0.1,
+    });
+    const el = currentInstance().createHotspot.mock.calls[0][0] as HTMLElement;
     expect(el.getAttribute('role')).toBe('button');
     el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(onHotspotClick).toHaveBeenCalledWith('a', 'h1');
   });
 
-  it('re-syncs hotspots when the list changes without recreating the scene', async () => {
+  it('re-syncs hotspots when the list changes without recreating the engine', async () => {
     const scene = makeScene('a');
     scene.hotspots = [{ id: 'h1', yaw: 0, pitch: 0, type: 'info', title: 'A', description: '' }];
     const { rerender } = render(<Harness scenes={[scene]} activeSceneId="a" />);
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
-    const container = lastScene().__container;
-    await waitFor(() => expect(container.createHotspot).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(currentInstance().createHotspot).toHaveBeenCalledTimes(1));
+
     const updated = {
       ...scene,
       hotspots: [
@@ -224,32 +185,26 @@ describe('useTourEngine hotspots + autorotate', () => {
       ],
     } as TourScene;
     rerender(<Harness scenes={[updated]} activeSceneId="a" />);
-    await waitFor(() => expect(container.createHotspot).toHaveBeenCalledTimes(3));
-    expect(container.destroyHotspot).toHaveBeenCalled();
-    expect(mockedMarzipano.__viewers[0].createScene).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(currentInstance().createHotspot).toHaveBeenCalledTimes(3));
+    expect(currentInstance().destroyHotspot).toHaveBeenCalled();
+    expect(mockedEngine.__instances.length).toBe(1);
   });
 
-  it('registers disabled idle movement (null) for autorotateEnabled=false scenes', async () => {
+  it('disables autorotate for autorotateEnabled=false scenes', async () => {
     const scene = makeScene('a');
     scene.autorotateEnabled = false;
     render(<Harness scenes={[scene]} activeSceneId="a" />);
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
-    const viewer = mockedMarzipano.__viewers[0];
     await waitFor(() => {
-      const disabledCall = viewer.setIdleMovement.mock.calls.find((c: any[]) => c[1] === null);
-      expect(disabledCall).toBeTruthy();
+      expect(currentInstance().setAutorotate).toHaveBeenCalledWith(false, expect.any(Number));
     });
   });
 
-  it('setAutorotate(true, speed) starts a Marzipano autorotate movement', async () => {
+  it('setAutorotate(true, speed) enables ThreePanoramaEngine autorotate in rad/sec', async () => {
     render(<Harness scenes={[makeScene('a')]} activeSceneId="a" />);
-    await waitFor(() => expect(lastScene().switchTo).toHaveBeenCalled());
+    await waitFor(() => expect(currentInstance().loadImage).toHaveBeenCalled());
     act(() => engine!.setAutorotate(true, 2));
-    const viewer = mockedMarzipano.__viewers[0];
-    await waitFor(() => expect(viewer.startMovement).toHaveBeenCalled());
-    expect(mockedMarzipano.autorotate).toHaveBeenCalledWith(
-      expect.objectContaining({ yawSpeed: (2 * Math.PI) / 180 })
-    );
-    expect(viewer.setIdleMovement).toHaveBeenCalledWith(3000, expect.any(Function));
+    await waitFor(() => {
+      expect(currentInstance().setAutorotate).toHaveBeenCalledWith(true, (2 * Math.PI) / 180);
+    });
   });
 });

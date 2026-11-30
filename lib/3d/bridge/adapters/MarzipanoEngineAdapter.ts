@@ -1,8 +1,9 @@
 /**
- * Marzipano 360° Panorama Engine Adapter
+ * Three.js SPHR 360° Panorama Engine Adapter
  *
- * Connects the Marzipano panoramic viewer to the unified EngineBridge.
- * Dispatches hotspot creation, view orientation, zoom, and receives UI commands.
+ * Connects the unified ThreePanoramaEngine to the EngineBridge under the
+ * existing 'marzipano' adapter slot so all tour bridge consumers seamlessly
+ * use Three.js without bundling the standalone marzipano dependency.
  */
 
 import {
@@ -18,79 +19,56 @@ import {
   AlignmentMarker,
 } from '../types';
 import { IDENTITY_ALIGNMENT, yawPitchToDirection } from '../spatial';
-
-let cachedMarzipano: any = null;
-async function loadMarzipano() {
-  if (cachedMarzipano) return cachedMarzipano;
-  const mod: any = await import('marzipano');
-  cachedMarzipano = mod.default || mod;
-  return cachedMarzipano;
-}
+import {
+  ThreePanoramaEngine,
+  type ThreePanoramaHotspotHandle,
+} from '@/lib/xr/three-panorama-engine';
 
 export class MarzipanoEngineAdapter implements EngineAdapter {
   public readonly engineType: EngineType = 'marzipano';
   public isInitialized = false;
 
   private container: HTMLElement | null = null;
-  private viewer: any = null;
-  private currentScene: any = null;
-  private view: any = null;
+  private engine: ThreePanoramaEngine | null = null;
   private spatialAlignment = IDENTITY_ALIGNMENT;
-  private hotspots: Map<string, { data: HotspotData; domElement: HTMLElement }> = new Map();
+  private hotspots: Map<string, { data: HotspotData; handle: ThreePanoramaHotspotHandle }> =
+    new Map();
+  private alignmentMarkers: Map<string, ThreePanoramaHotspotHandle> = new Map();
   private eventHandlers: Set<(event: EngineEvent) => void> = new Set();
   private viewChangeUnsub: (() => void) | null = null;
 
   public async init(options: EngineInitOptions): Promise<void> {
     if (this.isInitialized) return;
     this.container = options.container;
-
-    const Marzipano = await loadMarzipano();
     if (!this.container) return;
 
-    this.viewer = new Marzipano.Viewer(this.container, {
-      controls: {
-        mouseViewMode: 'drag',
-        scrollZoom: true,
-        touchViewMode: 'drag',
-        dragRotate: true,
-      },
-    });
-
-    const limiter = Marzipano.RectilinearView.limit.traditional(
-      (120 * Math.PI) / 180,
-      (100 * Math.PI) / 180
-    );
-
-    this.view = new Marzipano.RectilinearView(
+    this.engine = new ThreePanoramaEngine(
+      this.container,
       {
         yaw: 0,
         pitch: 0,
         fov: (60 * Math.PI) / 180,
       },
-      limiter
+      {
+        minFovRad: (35 * Math.PI) / 180,
+        maxFovRad: (120 * Math.PI) / 180,
+      }
     );
 
-    // Initial equirectangular sample or transparent canvas
     const samplePanoUrl =
       options.initialSnapshot?.environmentUrl ||
       'https://images.unsplash.com/photo-1557683316-973673baf926?w=2048&q=80';
 
-    const source = Marzipano.ImageUrlSource.fromString(samplePanoUrl);
-    const geometry = new Marzipano.EquirectGeometry([{ width: 2048 }]);
+    try {
+      await this.engine.loadImage(samplePanoUrl);
+    } catch {
+      // Allow initialization even if remote sample panorama is offline
+    }
 
-    this.currentScene = this.viewer.createScene({
-      source,
-      geometry,
-      view: this.view,
-    });
-
-    this.currentScene.switchTo();
-
-    // Listen to camera movements
-    this.viewChangeUnsub = this.view.addEventListener('change', () => {
-      const yawDeg = (this.view.yaw() * 180) / Math.PI;
-      const pitchDeg = (this.view.pitch() * 180) / Math.PI;
-      const fovDeg = (this.view.fov() * 180) / Math.PI;
+    this.viewChangeUnsub = this.engine.onViewChange((v) => {
+      const yawDeg = (v.yaw * 180) / Math.PI;
+      const pitchDeg = (v.pitch * 180) / Math.PI;
+      const fovDeg = (v.fov * 180) / Math.PI;
 
       this.emit({
         type: 'CAMERA_MOVED',
@@ -104,7 +82,6 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
       });
     });
 
-    // Populate initial hotspots if snapshot provided
     if (options.initialSnapshot?.hotspots) {
       options.initialSnapshot.hotspots.forEach((h) => this.addHotspot(h));
     }
@@ -112,7 +89,7 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
     this.isInitialized = true;
     this.emit({
       type: 'ENGINE_READY',
-      payload: { engine: 'marzipano', version: '0.10.2' },
+      payload: { engine: 'three-sphr-panorama', version: '2.0.0' },
     });
   }
 
@@ -122,50 +99,42 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
       this.viewChangeUnsub = null;
     }
 
-    this.hotspots.forEach(({ domElement }) => {
-      if (domElement.parentElement) {
-        domElement.parentElement.removeChild(domElement);
-      }
-    });
     this.hotspots.clear();
+    this.alignmentMarkers.clear();
 
-    if (this.viewer) {
+    if (this.engine) {
       try {
-        this.viewer.destroy();
+        this.engine.destroy();
       } catch {
         /* cleanup */
       }
-      this.viewer = null;
+      this.engine = null;
     }
 
-    this.currentScene = null;
-    this.view = null;
     this.container = null;
     this.isInitialized = false;
     this.eventHandlers.clear();
   }
 
-  public resize(width: number, height: number): void {
-    if (this.viewer) {
-      this.viewer.updateSize();
-    }
+  public resize(_width: number, _height: number): void {
+    this.engine?.resize();
   }
 
   public async dispatchCommand(command: EngineCommand): Promise<boolean> {
-    if (!this.isInitialized) return false;
+    if (!this.isInitialized || !this.engine) return false;
 
     switch (command.type) {
       case 'SET_CAMERA_POSE': {
         const { yaw, pitch, fov } = command.payload;
-        if (this.view) {
-          const params: any = {};
-          if (yaw !== undefined) params.yaw = (yaw * Math.PI) / 180;
-          if (pitch !== undefined) params.pitch = (pitch * Math.PI) / 180;
-          if (fov !== undefined) params.fov = (fov * Math.PI) / 180;
-          this.view.setParameters(params);
-          return true;
-        }
-        return false;
+        this.engine.setView(
+          {
+            ...(yaw !== undefined ? { yaw: (yaw * Math.PI) / 180 } : {}),
+            ...(pitch !== undefined ? { pitch: (pitch * Math.PI) / 180 } : {}),
+            ...(fov !== undefined ? { fov: (fov * Math.PI) / 180 } : {}),
+          },
+          true
+        );
+        return true;
       }
 
       case 'ADD_HOTSPOT': {
@@ -178,9 +147,8 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
         const entry = this.hotspots.get(id);
         if (entry) {
           entry.data = { ...entry.data, ...patch };
-          if (patch.yaw !== undefined && patch.pitch !== undefined && this.currentScene) {
-            const container = this.currentScene.hotspotContainer();
-            container.destroyHotspot(entry.domElement);
+          if (patch.yaw !== undefined && patch.pitch !== undefined) {
+            this.engine.destroyHotspot(entry.handle);
             this.createHotspotElement(entry.data);
           }
           return true;
@@ -190,8 +158,8 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
 
       case 'DELETE_HOTSPOT': {
         const entry = this.hotspots.get(command.payload.id);
-        if (entry && this.currentScene) {
-          this.currentScene.hotspotContainer().destroyHotspot(entry.domElement);
+        if (entry) {
+          this.engine.destroyHotspot(entry.handle);
           this.hotspots.delete(command.payload.id);
           return true;
         }
@@ -199,11 +167,8 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
       }
 
       case 'RESET_VIEW': {
-        if (this.view) {
-          this.view.setParameters({ yaw: 0, pitch: 0, fov: (60 * Math.PI) / 180 });
-          return true;
-        }
-        return false;
+        this.engine.setView({ yaw: 0, pitch: 0, fov: (60 * Math.PI) / 180 }, true);
+        return true;
       }
 
       default:
@@ -220,11 +185,13 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
 
   public getSceneSnapshot(): SceneSnapshot {
     const hotspots = Array.from(this.hotspots.values()).map((h) => h.data);
-    const yawDeg = this.view ? (this.view.yaw() * 180) / Math.PI : 0;
-    const pitchDeg = this.view ? (this.view.pitch() * 180) / Math.PI : 0;
+    const v = this.engine?.getView();
+    const yawDeg = v ? (v.yaw * 180) / Math.PI : 0;
+    const pitchDeg = v ? (v.pitch * 180) / Math.PI : 0;
+    const fovDeg = v ? (v.fov * 180) / Math.PI : 60;
 
     return {
-      id: 'marzipano-tour-scene',
+      id: 'sphr-tour-scene',
       version: 1,
       name: '360 Virtual Tour',
       engine: 'marzipano',
@@ -233,7 +200,7 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
         target: yawPitchToDirection(yawDeg, pitchDeg),
         yaw: yawDeg,
         pitch: pitchDeg,
-        fov: this.view ? (this.view.fov() * 180) / Math.PI : 60,
+        fov: fovDeg,
       },
       entities: [],
       materials: [],
@@ -245,23 +212,33 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
 
   public async loadSceneSnapshot(snapshot: SceneSnapshot): Promise<void> {
     this.spatialAlignment = snapshot.spatialAlignment || IDENTITY_ALIGNMENT;
-    this.hotspots.forEach(({ domElement }) => {
-      if (this.currentScene) {
-        this.currentScene.hotspotContainer().destroyHotspot(domElement);
-      }
-    });
+
+    if (this.engine) {
+      this.hotspots.forEach(({ handle }) => this.engine!.destroyHotspot(handle));
+    }
     this.hotspots.clear();
+
+    if (snapshot.environmentUrl && this.engine) {
+      try {
+        await this.engine.loadImage(snapshot.environmentUrl);
+      } catch {
+        // Keep existing texture if image fails to load
+      }
+    }
 
     if (snapshot.hotspots) {
       snapshot.hotspots.forEach((h) => this.addHotspot(h));
     }
 
-    if (snapshot.camera && this.view) {
-      this.view.setParameters({
-        yaw: ((snapshot.camera.yaw || 0) * Math.PI) / 180,
-        pitch: ((snapshot.camera.pitch || 0) * Math.PI) / 180,
-        fov: ((snapshot.camera.fov || 60) * Math.PI) / 180,
-      });
+    if (snapshot.camera && this.engine) {
+      this.engine.setView(
+        {
+          yaw: ((snapshot.camera.yaw || 0) * Math.PI) / 180,
+          pitch: ((snapshot.camera.pitch || 0) * Math.PI) / 180,
+          fov: ((snapshot.camera.fov || 60) * Math.PI) / 180,
+        },
+        true
+      );
     }
 
     this.emit({ type: 'SCENE_LOADED', payload: { snapshot } });
@@ -272,19 +249,20 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
       fps: 60,
       frameTimeMs: 16.6,
       drawCalls: 1,
-      triangles: 128,
+      triangles: 4800,
       webglContextState: 'active',
     };
   }
 
   private addHotspot(data: HotspotData) {
-    if (!this.currentScene) return;
+    if (!this.engine) return;
     this.createHotspotElement(data);
   }
 
   private createHotspotElement(data: HotspotData) {
+    if (!this.engine) return;
     const el = document.createElement('div');
-    el.className = 'marzipano-hotspot-pin cursor-pointer transition-transform hover:scale-125';
+    el.className = 'sphr-hotspot-pin cursor-pointer transition-transform hover:scale-125';
     el.style.width = '32px';
     el.style.height = '32px';
     el.style.borderRadius = '50%';
@@ -301,13 +279,11 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
       });
     });
 
-    const coords = {
+    const handle = this.engine.createHotspot(el, {
       yaw: ((data.yaw || 0) * Math.PI) / 180,
       pitch: ((data.pitch || 0) * Math.PI) / 180,
-    };
-
-    this.currentScene.hotspotContainer().createHotspot(el, coords);
-    this.hotspots.set(data.id, { data, domElement: el });
+    });
+    this.hotspots.set(data.id, { data, handle });
   }
 
   // --- Alignment Methods ---
@@ -317,7 +293,7 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
   }
 
   addAlignmentMarker(marker: AlignmentMarker): void {
-    if (!this.currentScene) return;
+    if (!this.engine) return;
     const el = document.createElement('div');
     el.className = 'alignment-marker';
     el.style.width = '16px';
@@ -326,53 +302,38 @@ export class MarzipanoEngineAdapter implements EngineAdapter {
     el.style.backgroundColor = '#f59e0b';
     el.style.border = '2px solid white';
     el.style.boxShadow = '0 0 8px rgba(245,158,11,0.5)';
-    el.style.position = 'absolute';
     el.style.pointerEvents = 'none';
     el.title = marker.label || `Marker ${marker.id}`;
     el.dataset.markerId = marker.id;
 
-    const coords = {
+    const handle = this.engine.createHotspot(el, {
       yaw: (marker.yaw * Math.PI) / 180,
       pitch: (marker.pitch * Math.PI) / 180,
-    };
-
-    this.currentScene.hotspotContainer().createHotspot(el, coords);
+    });
+    this.alignmentMarkers.set(marker.id, handle);
   }
 
   removeAlignmentMarker(markerId: string): void {
-    if (!this.currentScene) return;
-    const container = this.currentScene.hotspotContainer();
-    const hotspots = container?.hotspots?.() || [];
-    for (const h of hotspots) {
-      const domEl = h.domElement?.();
-      if (domEl?.dataset?.markerId === markerId) {
-        container?.destroyHotspot(h);
-        break;
-      }
+    const handle = this.alignmentMarkers.get(markerId);
+    if (handle && this.engine) {
+      this.engine.destroyHotspot(handle);
+      this.alignmentMarkers.delete(markerId);
     }
   }
 
   setAlignmentOverlayVisibility(visible: boolean): void {
-    if (!this.currentScene) return;
-    const container = this.currentScene.hotspotContainer();
-    const hotspots = container?.hotspots?.() || [];
-    for (const h of hotspots) {
-      const domEl = h.domElement?.();
-      if (domEl?.classList?.contains('alignment-marker')) {
-        domEl.style.display = visible ? '' : 'none';
-      }
+    for (const handle of this.alignmentMarkers.values()) {
+      handle.el.style.visibility = visible ? 'visible' : 'hidden';
     }
   }
 
   beginAlignmentPointPick(markerId: string): void {
-    if (!this.currentScene || !this.container) return;
+    if (!this.engine || !this.container) return;
     const container = this.container;
     const onClick = (e: MouseEvent) => {
-      if (!this.view) return;
+      if (!this.engine) return;
       const rect = container.getBoundingClientRect();
-      const coords = this.view.screenToCoordinates(
-        { x: e.clientX - rect.left, y: e.clientY - rect.top },
-      );
+      const coords = this.engine.screenToCoordinates(e.clientX - rect.left, e.clientY - rect.top);
       if (coords) {
         const yaw = (coords.yaw * 180) / Math.PI;
         const pitch = (coords.pitch * 180) / Math.PI;

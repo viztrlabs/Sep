@@ -11,7 +11,7 @@ import {
   Download,
   FolderOpen,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { tourToast as toast } from '@/lib/tourToast';
 import { useTourStore } from '@/lib/tourClientStore';
 import { TourGraphView } from './TourGraphView';
 import { validateTour } from './ValidationPanel';

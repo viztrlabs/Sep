@@ -16,10 +16,9 @@ import { Button, Surface } from '@/components/ui';
 /**
  * Pano2VR Tour Package Inspector & Registration Component
  *
- * Preserves full client-side Pano2VR folder & .zip JSZip extraction, entry
+ * Preserves full client-side Pano2VR Web Output folder inspection, entry
  * auto-detection (`index.html`, `pano.html`, `tour.html`), and deterministic
- * SHA-256 package fingerprinting, routed cleanly through FrontendDataProvider
- * during the Frontend-First phase (zero direct Supabase browser SDK dependency).
+ * SHA-256 package fingerprinting, routed cleanly through FrontendDataProvider.
  */
 
 interface ExtractedPackageFile {
@@ -71,22 +70,6 @@ export default function Pano2VrPackageEditor({
     return out;
   };
 
-  const collectZip = async (file: File): Promise<ExtractedPackageFile[]> => {
-    const JSZip = (await import('jszip')).default;
-    const zip = await JSZip.loadAsync(file);
-    const out: ExtractedPackageFile[] = [];
-    const entries = Object.values(zip.files).filter((e) => !e.dir);
-    const topNames = new Set(entries.map((e) => e.name.split('/')[0]));
-    const stripTop = topNames.size === 1 && !topNames.has('index.html');
-    for (const entry of entries) {
-      const name = stripTop ? entry.name.split('/').slice(1).join('/') : entry.name;
-      if (!name || name.startsWith('__MACOSX') || name.includes('/.')) continue;
-      const blob = await entry.async('blob');
-      out.push({ relativePath: name, size: blob.size });
-    }
-    return out;
-  };
-
   const autoDetectEntry = (files: ExtractedPackageFile[]): string | null => {
     const candidates = ['index.html', 'pano.html', 'tour.html'];
     for (const c of candidates) {
@@ -109,7 +92,7 @@ export default function Pano2VrPackageEditor({
   };
 
   const onFilesPicked = useCallback(
-    async (fileList: FileList | null, mode: 'folder' | 'zip') => {
+    async (fileList: FileList | null) => {
       if (!fileList || fileList.length === 0) return;
       setState({
         phase: 'reading',
@@ -119,8 +102,7 @@ export default function Pano2VrPackageEditor({
       });
 
       try {
-        const files =
-          mode === 'zip' ? await collectZip(fileList[0]) : await collectFolder(fileList);
+        const files = await collectFolder(fileList);
         const entry = autoDetectEntry(files);
         if (!entry) {
           throw new Error(
@@ -179,16 +161,15 @@ export default function Pano2VrPackageEditor({
           </h3>
         </div>
         <span className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
-          JSZip · Auto-Entry
+          Folder Manifest · Auto-Entry
         </span>
       </div>
 
       <p className="text-xs text-[var(--vz-text-secondary)] leading-relaxed">
-        Select a Pano2VR Web Output folder containing{' '}
+        Select an extracted Pano2VR Web Output folder containing{' '}
         <code className="font-mono text-[var(--vz-text-primary)]">index.html</code>,{' '}
         <code className="font-mono text-[var(--vz-text-primary)]">pano2vr_player.js</code>, and{' '}
-        <code className="font-mono text-[var(--vz-text-primary)]">tiles/</code> — or upload a{' '}
-        <code className="font-mono text-[var(--vz-text-primary)]">.zip</code> archive to validate and
+        <code className="font-mono text-[var(--vz-text-primary)]">tiles/</code> to validate and
         register the package manifest.
       </p>
 
@@ -202,13 +183,6 @@ export default function Pano2VrPackageEditor({
           {!busy && <UploadCloud className="w-4 h-4" />}
           Select Output Folder
         </Button>
-
-        <label
-          htmlFor="pano2vr-zip-input"
-          className="inline-flex items-center h-9 px-3 rounded-[var(--vz-radius-sm)] border border-[var(--vz-border)] bg-[var(--vz-bg-elevated)] text-xs font-medium text-[var(--vz-text-primary)] hover:border-[var(--vz-border-strong)] cursor-pointer transition-colors"
-        >
-          Upload .zip Archive
-        </label>
       </div>
 
       <input
@@ -217,14 +191,7 @@ export default function Pano2VrPackageEditor({
         multiple
         {...({ webkitdirectory: 'true', directory: 'true' } as Record<string, string>)}
         className="hidden"
-        onChange={(e) => onFilesPicked(e.target.files, 'folder')}
-      />
-      <input
-        id="pano2vr-zip-input"
-        type="file"
-        accept=".zip"
-        className="hidden"
-        onChange={(e) => onFilesPicked(e.target.files, 'zip')}
+        onChange={(e) => onFilesPicked(e.target.files)}
       />
 
       {state.phase !== 'idle' && (

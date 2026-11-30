@@ -40,7 +40,12 @@ async function resolvePublicExperience(slug: string) {
         .eq('experience_id', experience.id)
         .maybeSingle();
 
-      const rawConfig = (configRow?.config as Record<string, unknown>) || experience.config || experience.metadata?.config || {};
+      const rawConfig =
+        (configRow?.config as Record<string, unknown>) ||
+        (experience.metadata?.sphr as Record<string, unknown>) ||
+        (experience.metadata?.config as Record<string, unknown>) ||
+        experience.config ||
+        {};
       return {
         source: 'supabase' as const,
         experience,
@@ -69,7 +74,12 @@ async function resolvePublicExperience(slug: string) {
       return {
         source: 'supabase' as const,
         experience,
-        config: (configRow?.config as Record<string, unknown>) || experience.config || experience.metadata?.config || {},
+        config:
+          (configRow?.config as Record<string, unknown>) ||
+          (experience.metadata?.sphr as Record<string, unknown>) ||
+          (experience.metadata?.config as Record<string, unknown>) ||
+          experience.config ||
+          {},
       };
     }
   }

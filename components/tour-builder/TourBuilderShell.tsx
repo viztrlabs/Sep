@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { X } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { Toaster, toast } from 'sonner';
+import { TourToastViewport, tourToast as toast } from '@/lib/tourToast';
 import { TourToolbar } from './TourToolbar';
 import { RoomManager } from './RoomManager';
 import { PanoramaViewport } from './PanoramaViewport';
@@ -187,7 +187,7 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
 
   return (
     <ContextMenuProvider>
-      <Toaster position="bottom-right" theme="dark" />
+      <TourToastViewport />
       <OnboardingOverlay onComplete={() => {}} />
       <ShortcutProvider
         activeTool={activeTool}

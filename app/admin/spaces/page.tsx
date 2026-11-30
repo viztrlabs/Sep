@@ -1,17 +1,65 @@
 import React from 'react';
 import SphrSpaceEditor from '@/components/editor/sphr/SphrSpaceEditor';
-import { CANONICAL_SPHR_SPACES } from '@/lib/bootstrap';
+import {
+  CANONICAL_SPHR_SPACES,
+  parseSphrBootstrapJson,
+  type SphrSpaceConfig,
+} from '@/lib/bootstrap';
+import { createClient } from '@/lib/supabase/server';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'SPHR Space Editor | VizTR /admin',
   description: 'Manage and calibrate multi-discipline SPHR World configurations.',
 };
 
-export default function AdminSpacesPage() {
+async function loadInitialSpace(slug: string): Promise<{ config: SphrSpaceConfig; experienceId?: string }> {
+  const fallback = CANONICAL_SPHR_SPACES[slug] || CANONICAL_SPHR_SPACES['nordic-pavilion'];
+  try {
+    const supabase = await createClient();
+    if (!supabase) return { config: fallback };
+
+    const { data: exp } = await supabase
+      .from('experiences')
+      .select('id, metadata')
+      .eq('slug', slug)
+      .maybeSingle();
+
+    if (!exp?.id) return { config: fallback };
+
+    const { data: cfgRow } = await supabase
+      .from('experience_configs')
+      .select('config')
+      .eq('experience_id', exp.id)
+      .maybeSingle();
+
+    const rawCandidate =
+      (cfgRow?.config as Record<string, unknown> | undefined) ||
+      (exp.metadata?.sphr as Record<string, unknown> | undefined) ||
+      (exp.metadata?.config as Record<string, unknown> | undefined);
+
+    if (rawCandidate) {
+      const parsed = parseSphrBootstrapJson(rawCandidate);
+      if (parsed.valid && parsed.config) {
+        return { config: parsed.config, experienceId: String(exp.id) };
+      }
+    }
+    return { config: fallback, experienceId: String(exp.id) };
+  } catch {
+    return { config: fallback };
+  }
+}
+
+export default async function AdminSpacesPage() {
+  const slug = 'nordic-pavilion';
+  const { config, experienceId } = await loadInitialSpace(slug);
+
   return (
     <SphrSpaceEditor
-      initialConfig={CANONICAL_SPHR_SPACES['nordic-pavilion']}
-      slug="nordic-pavilion"
+      initialConfig={config}
+      experienceId={experienceId}
+      slug={slug}
     />
   );
 }

@@ -48,6 +48,7 @@ export interface SphrTagItem {
   title: string;
   text: string;
   discipline?: SpatialDisciplineKey | string;
+  mediaUrl?: string;
   linkUrl?: string;
 }
 
@@ -275,7 +276,8 @@ export function parseSphrBootstrapJson(
             title: String(t.title || 'Spatial Feature'),
             text: String(t.text || ''),
             discipline: t.discipline,
-            linkUrl: t.linkUrl,
+            mediaUrl: typeof t.mediaUrl === 'string' && t.mediaUrl.trim() ? t.mediaUrl.trim() : undefined,
+            linkUrl: typeof t.linkUrl === 'string' && t.linkUrl.trim() ? t.linkUrl.trim() : undefined,
           }))
       : [];
 
@@ -390,7 +392,7 @@ export function buildSphrBootstrapConfig(params: {
   panoramaUrl?: string;
   panoramaTitle?: string;
   initialPos?: [number, number, number];
-  tags?: Array<{ id: string; pos: [number, number, number]; title: string; text: string }>;
+  tags?: Array<{ id: string; pos: [number, number, number]; title: string; text: string; mediaUrl?: string }>;
 }): SphrSpaceConfig {
   const splats: SphrSplatItem[] = params.splatUrl
     ? [
@@ -436,6 +438,7 @@ export function buildSphrBootstrapConfig(params: {
     position: t.pos,
     title: t.title,
     text: t.text,
+    ...(t.mediaUrl ? { mediaUrl: t.mediaUrl } : {}),
   }));
 
   return {

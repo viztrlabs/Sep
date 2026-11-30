@@ -7,6 +7,11 @@ import {
 } from '@/lib/spatial-assets';
 import { populateArchitecturalSplats } from '@/lib/xr/gaussian-splat-engine';
 import {
+  isCacheableSplatUrl,
+  SPLAT_CACHE_NAME,
+  SPLAT_SW_PATH,
+} from '@/lib/xr/splat-asset-cache';
+import {
   parseSphrBootstrapJson,
   extractSphrDisciplineLayers,
   resolvePrimaryDisciplineFromSphr,
@@ -197,6 +202,16 @@ describe('Universal Spatial Asset Matrix & Gaussian Splat Pipeline', () => {
     test('classifies .json bootstrap manifest files as sphr-bootstrap', () => {
       expect(classifySpatialFile('bootstrap.json')).toBe('sphr-bootstrap');
       expect(classifySpatialFile('/api/spaces/pavilion.bootstrap.json')).toBe('sphr-bootstrap');
+    });
+
+    test('identifies persistent cacheable Gaussian Splat URLs and Service Worker config', () => {
+      expect(SPLAT_SW_PATH).toBe('/splat-sw.js');
+      expect(SPLAT_CACHE_NAME).toBe('viztr-splat-lod-v1');
+      expect(isCacheableSplatUrl('/splats/pavilion-site.spz')).toBe(true);
+      expect(isCacheableSplatUrl('https://cdn.example.com/scans/SITE.PLY?v=2')).toBe(true);
+      expect(isCacheableSplatUrl('/assets/room.ksplat')).toBe(true);
+      expect(isCacheableSplatUrl('blob:https://viztr.app/local-upload')).toBe(false);
+      expect(isCacheableSplatUrl('/index.html')).toBe(false);
     });
   });
 });

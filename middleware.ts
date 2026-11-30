@@ -14,8 +14,8 @@ const JWT_THREE_SEGMENT_RE = /^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-
 function buildCspHeader(): string {
   const isProd = process.env.NODE_ENV === 'production';
   const scriptSrc = isProd
-    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com https://www.googletagmanager.com"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com https://www.googletagmanager.com";
+    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com";
   const frameAncestors = isProd
     ? "frame-ancestors 'self'"
     : "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.usercontent.goog https://localhost.corp.google.com:26001";
@@ -28,7 +28,7 @@ function buildCspHeader(): string {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://picsum.photos",
     "media-src 'self' data: blob: https://*.supabase.co",
-    "connect-src 'self' blob: data: ws: wss: https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://code.playcanvas.com",
+    "connect-src 'self' blob: data: ws: wss: https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https:",
     "worker-src 'self' blob:",
     "font-src 'self' data: https://fonts.gstatic.com",
     "object-src 'none'",
@@ -384,7 +384,7 @@ export const config = {
   matcher: [
     {
       source:
-        '/((?!_next/static|_next/image|_aistudio-iframe\\.js|favicon\\.ico|images/|assets/|models/|robots\\.txt|sitemap\\.xml).*)',
+        '/((?!_next/static|_next/image|_aistudio-iframe\\.js|splat-sw\\.js|sw\\.js|favicon\\.ico|images/|assets/|models/|splats/|robots\\.txt|sitemap\\.xml|.*\\.(?:spz|ply|splat|ksplat|sog|SPZ|PLY|SPLAT|KSPLAT|SOG)$).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

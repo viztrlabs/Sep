@@ -10,6 +10,7 @@ import { OrganizationJsonLd, WebSiteJsonLd } from '@/components/seo';
 import ConsentModalWrapper from '@/components/analytics/ConsentModalWrapper';
 import CMSRuntimeBridge from '@/components/providers/CMSRuntimeBridge';
 import { FrontendDataProvider } from '@/components/providers/FrontendDataProvider';
+import SplatCacheWorkerRegistrar from '@/components/providers/SplatCacheWorkerRegistrar';
 
 const fontVars = {
   '--font-manrope': "'Manrope', ui-sans-serif, system-ui, sans-serif",
@@ -90,6 +91,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       >
         <ThemeProvider>
           <FrontendDataProvider>
+            <SplatCacheWorkerRegistrar />
             <CMSRuntimeBridge />
             <LayoutShell>{children}</LayoutShell>
             <GlobalViewers />

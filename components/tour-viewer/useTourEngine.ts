@@ -1,22 +1,23 @@
 'use client';
 
 /**
- * useTourEngine — shared Marzipano engine for the tour viewer and the builder
- * viewport. Owns the Viewer lifecycle, a lazy per-scene scene cache,
- * cross-fade switching (Scene#switchTo), and view state publishing.
+ * useTourEngine — unified Three.js SPHR 360° panorama engine for the tour
+ * viewer, landing dashboard, and tour builder viewport.
  *
- * Verified against marzipano 0.10.2 sources:
- * - Viewer ctor opts: controls | stage | cursors (no defaultTransition).
- * - scene.switchTo({ transitionDuration }, done) -> Viewer#switchScene.
- * - viewer.addEventListener('viewChange' | 'sceneChange', cb) (event emitter).
- * - viewer.scene() returns the current scene (Viewer.js:484).
- * - The stage canvas is appended synchronously in the Viewer constructor.
+ * Replaces the legacy Marzipano runtime with ThreePanoramaEngine while keeping
+ * a lightweight compatibility facade for callers using view/controls helpers.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TourScene } from '@/lib/tourClientStore';
-import { renderViewerHotspot, renderAlignmentMarker, destroyHotspotElement } from './hotspotRenderers';
-
-type MarzipanoAny = any;
+import {
+  ThreePanoramaEngine,
+  type ThreePanoramaHotspotHandle,
+} from '@/lib/xr/three-panorama-engine';
+import {
+  renderViewerHotspot,
+  renderAlignmentMarker,
+  destroyHotspotElement,
+} from './hotspotRenderers';
 
 export interface EngineView {
   yaw: number;
@@ -37,14 +38,47 @@ export interface EngineApi {
   progress: number;
   error: string | null;
   view: EngineView;
-  getViewer: () => MarzipanoAny;
-  getMarzipano: () => MarzipanoAny;
-  getCurrentScene: () => MarzipanoAny;
+  getViewer: () => any;
+  getMarzipano: () => any;
+  getCurrentScene: () => any;
   lookTo: (yaw: number, pitch: number, fov?: number) => void;
   zoomBy: (factor: number) => void;
   screenToCoordinates: (x: number, y: number) => { yaw: number; pitch: number } | null;
   setAutorotate: (enabled: boolean, speedDegPerSec?: number) => void;
   reload: () => void;
+}
+
+/**
+ * Minimal compatibility helper object so GyroscopeControl can register its
+ * DeviceOrientation method without importing the removed marzipano package.
+ */
+function createGyroCompatShim() {
+  class Dynamics {
+    offset = 0;
+  }
+
+  function eventEmitter(target: Record<string, any>) {
+    const handlers = new Map<string, Set<(...args: any[]) => void>>();
+    target.addEventListener = (event: string, fn: (...args: any[]) => void) => {
+      if (!handlers.has(event)) handlers.set(event, new Set());
+      handlers.get(event)!.add(fn);
+    };
+    target.removeEventListener = (event: string, fn: (...args: any[]) => void) => {
+      handlers.get(event)?.delete(fn);
+    };
+    target.emit = (event: string, ...args: any[]) => {
+      handlers.get(event)?.forEach((fn) => fn(...args));
+    };
+    return target;
+  }
+
+  return {
+    Dynamics,
+    dependencies: { eventEmitter },
+    util: {
+      degToRad: (deg: number) => (deg * Math.PI) / 180,
+    },
+  };
 }
 
 export function useTourEngine(
@@ -61,266 +95,281 @@ export function useTourEngine(
   const [autorotateTick, setAutorotateTick] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const viewerRef = useRef<MarzipanoAny>(null);
-  const MarzipanoRef = useRef<MarzipanoAny>(null);
-  const scenesCacheRef = useRef<Map<string, { ms: MarzipanoAny; signature: string }>>(new Map());
-  const hotspotElsRef = useRef<Map<string, { hotspot: MarzipanoAny; el: HTMLElement }[]>>(new Map());
+  const engineRef = useRef<ThreePanoramaEngine | null>(null);
+  const compatShimRef = useRef<ReturnType<typeof createGyroCompatShim> | null>(null);
+  const viewerFacadeRef = useRef<any>(null);
+  const sceneFacadeRef = useRef<any>(null);
+  const activeHotspotsRef = useRef<{ handle: ThreePanoramaHotspotHandle; el: HTMLElement }[]>([]);
   const hotspotSyncRef = useRef<{ sceneId: string | null; sig: string }>({ sceneId: null, sig: '' });
-  const viewChangeRef = useRef<(() => void) | null>(null);
-  const canvasCleanupRef = useRef<(() => void) | null>(null);
+  const controlMethodsRef = useRef<Map<string, { method: any; enabled: boolean }>>(new Map());
   const optsRef = useRef(opts);
   optsRef.current = opts;
 
-  const publishView = useCallback(() => {
-    const ms = viewerRef.current?.scene?.();
-    const v = ms?.view?.();
-    if (!v) return;
-    setView({ yaw: v.yaw(), pitch: v.pitch(), fov: v.fov() });
-  }, []);
-
-  const sceneSignature = useCallback((scene: TourScene) => {
-    const vc = scene.viewConstraints;
-    return [
-      scene.url,
-      scene.tileUrl || '',
-      scene.initialYaw, scene.initialPitch, scene.initialFov,
-      vc ? [vc.top, vc.bottom, vc.left, vc.right, vc.zoomMin, vc.zoomMax].join(',') : '',
-    ].join('|');
-  }, []);
-
-  const ensureScene = useCallback(async (scene: TourScene): Promise<MarzipanoAny> => {
-    const viewer = viewerRef.current;
-    const Marzipano = MarzipanoRef.current;
-    if (!viewer || !Marzipano) throw new Error('Viewer not initialized');
-    const signature = sceneSignature(scene);
-    const cached = scenesCacheRef.current.get(scene.id);
-    if (cached && cached.signature === signature) return cached.ms;
-    if (cached) {
-      try { viewer.destroyScene(cached.ms); } catch { /* already removed */ }
-      scenesCacheRef.current.delete(scene.id);
-      // Recreated scene gets a fresh hotspot container — force a re-sync.
-      hotspotSyncRef.current = { sceneId: null, sig: '' };
-    }
-
-    let source: MarzipanoAny;
-    if (scene.tileUrl) {
-      source = Marzipano.ImageUrlSource.fromString(
-        `${scene.tileUrl}/{z}/{y}/{x}.jpg`,
-        { crossOrigin: 'anonymous' }
-      );
-    } else {
-      source = Marzipano.ImageUrlSource.fromString(scene.url, { crossOrigin: 'anonymous' });
-    }
-
-    const geometry = new Marzipano.EquirectGeometry([
-      { width: 4096 }, { width: 2048 }, { width: 1024 }, { width: 512 }, { width: 256 },
-    ]);
-
-    const vc = scene.viewConstraints || {
-      top: -90, bottom: 90, left: -180, right: 180, zoomMin: 60, zoomMax: 120,
-    };
-    const limiter = Marzipano.RectilinearView.limit.traditional(
-      1024, (vc.zoomMax * Math.PI) / 180, (vc.zoomMax * Math.PI) / 180
-    );
-
-    let yaw = ((scene.initialYaw || 0) * Math.PI) / 180;
-    let pitch = ((scene.initialPitch || 0) * Math.PI) / 180;
-    if (scene.spatialAlignment) {
-      const r = scene.spatialAlignment.rotation;
-      const sinYaw = 2 * (r.w * r.y + r.x * r.z);
-      const cosYaw = 1 - 2 * (r.y * r.y + r.z * r.z);
-      yaw += Math.atan2(sinYaw, cosYaw);
-      const sinPitch = 2 * (r.w * r.x - r.y * r.z);
-      pitch += Math.asin(Math.max(-1, Math.min(1, sinPitch)));
-    }
-
-    const viewInstance = new Marzipano.RectilinearView(
-      { yaw, pitch, fov: ((scene.initialFov || 75) * Math.PI) / 180 },
-      limiter
-    );
-
-    const ms = viewer.createScene({ source, geometry, view: viewInstance, pinFirstLevel: true });
-    scenesCacheRef.current.set(scene.id, { ms, signature });
-    return ms;
-  }, [sceneSignature]);
-
-  // --- Viewer lifecycle (re-runs on WebGL context restore via reloadKey) ---
+  // --- Engine lifecycle (re-runs on WebGL context restore via reloadKey) ---
   useEffect(() => {
-    if (!containerRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
     let cancelled = false;
 
-    const init = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        setProgress(0.1);
-        const mod: MarzipanoAny = await import('marzipano');
-        const Marzipano: MarzipanoAny = mod.default ?? mod;
-        if (cancelled) return;
-        MarzipanoRef.current = Marzipano;
+    try {
+      setLoading(true);
+      setError(null);
+      setProgress(0.2);
 
-        const viewer = new Marzipano.Viewer(containerRef.current!, {
-          controls: { mouseViewMode: 'drag', scrollZoom: true, scrollZoomSpeed: 0.3 },
-        });
-        viewerRef.current = viewer;
-        setProgress(0.4);
+      const engine = new ThreePanoramaEngine(container, {
+        yaw: 0,
+        pitch: 0,
+        fov: Math.PI / 2,
+      });
+      engineRef.current = engine;
+      compatShimRef.current = createGyroCompatShim();
 
-        // Viewer-level viewChange fires for the current scene's view changes
-        // and on every scene switch (Viewer.js:392,727).
-        const handleChange = () => publishView();
-        viewChangeRef.current = handleChange;
-        viewer.addEventListener('viewChange', handleChange);
+      const viewFacade = {
+        yaw: () => engine.getView().yaw,
+        pitch: () => engine.getView().pitch,
+        fov: () => engine.getView().fov,
+        setYaw: (yaw: number) => engine.setView({ yaw }, true),
+        setPitch: (pitch: number) => engine.setView({ pitch }, true),
+        setFov: (fov: number) => engine.setView({ fov }, true),
+        setParameters: (params: { yaw?: number; pitch?: number; fov?: number }) =>
+          engine.setView(params, true),
+        coordinatesToScreen: (coords: { yaw: number; pitch: number } | [number, number]) => {
+          const yaw = Array.isArray(coords) ? coords[0] : coords.yaw;
+          const pitch = Array.isArray(coords) ? coords[1] : coords.pitch;
+          return engine.coordinatesToScreen(yaw, pitch);
+        },
+        screenToCoordinates: (pt: { x: number; y: number } | [number, number]) => {
+          const x = Array.isArray(pt) ? pt[0] : pt.x;
+          const y = Array.isArray(pt) ? pt[1] : pt.y;
+          return engine.screenToCoordinates(x, y);
+        },
+      };
 
-        // Canvas exists synchronously (Viewer ctor appends the stage), so the
-        // context-loss listener attaches reliably here.
-        const canvas = containerRef.current!.querySelector('canvas');
-        const onContextRestored = () => setReloadKey((k) => k + 1);
-        canvas?.addEventListener('webglcontextrestored', onContextRestored);
-        canvasCleanupRef.current = () =>
-          canvas?.removeEventListener('webglcontextrestored', onContextRestored);
+      const hotspotContainerFacade = {
+        createHotspot: (el: HTMLElement, coords: { yaw: number; pitch: number }) =>
+          engine.createHotspot(el, coords),
+        destroyHotspot: (handle: ThreePanoramaHotspotHandle | HTMLElement) =>
+          engine.destroyHotspot(handle),
+      };
 
-        setProgress(0.7);
-        setReady(true);
-        setLoading(false);
-      } catch (err) {
+      const sceneFacade = {
+        view: () => viewFacade,
+        hotspotContainer: () => hotspotContainerFacade,
+      };
+      sceneFacadeRef.current = sceneFacade;
+
+      const controlsFacade: any = {
+        registerMethod: (name: string, method: any) => {
+          const entry = { method, enabled: false };
+          controlMethodsRef.current.set(name, entry);
+          if (method?.addEventListener) {
+            method.addEventListener('parameterDynamics', (param: string, dyn: { offset?: number }) => {
+              const current = controlMethodsRef.current.get(name);
+              if (!current?.enabled || !engineRef.current) return;
+              const delta = dyn?.offset ?? 0;
+              if (!delta) return;
+              const cur = engineRef.current.getView();
+              if (param === 'yaw') {
+                engineRef.current.setView({ yaw: cur.yaw + delta }, true);
+              } else if (param === 'pitch') {
+                engineRef.current.setView({ pitch: cur.pitch + delta }, true);
+              }
+            });
+          }
+        },
+        enableMethod: (name: string) => {
+          const entry = controlMethodsRef.current.get(name);
+          if (entry) entry.enabled = true;
+        },
+        disableMethod: (name: string) => {
+          const entry = controlMethodsRef.current.get(name);
+          if (entry) entry.enabled = false;
+        },
+      };
+
+      viewerFacadeRef.current = {
+        scene: () => sceneFacade,
+        controls: () => controlsFacade,
+        lookTo: (params: { yaw?: number; pitch?: number; fov?: number }) => engine.lookTo(params),
+        updateSize: () => engine.resize(),
+        destroy: () => engine.destroy(),
+      };
+
+      const unsubView = engine.onViewChange((nextView) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to initialize tour engine');
-          setLoading(false);
+          setView(nextView);
         }
-      }
-    };
+      });
 
-    init();
+      const unsubRestore = engine.onContextRestored(() => {
+        if (!cancelled) {
+          setReloadKey((k) => k + 1);
+        }
+      });
 
-    return () => {
-      cancelled = true;
-      canvasCleanupRef.current?.();
-      canvasCleanupRef.current = null;
-      const viewer = viewerRef.current;
-      if (viewer) {
-        try {
-          if (viewChangeRef.current) {
-            viewer.removeEventListener?.('viewChange', viewChangeRef.current);
-            viewChangeRef.current = null;
-          }
-          viewer.stopMovement?.();
-          for (const { ms } of scenesCacheRef.current.values()) {
-            try { viewer.destroyScene?.(ms); } catch { /* ignore */ }
-          }
-          scenesCacheRef.current.clear();
-          for (const els of hotspotElsRef.current.values()) {
-            for (const { el } of els) destroyHotspotElement(el);
-          }
-          hotspotElsRef.current.clear();
-          hotspotSyncRef.current = { sceneId: null, sig: '' };
-          viewer.destroy?.();
-        } catch { /* swallow destroy errors */ }
-        viewerRef.current = null;
+      setProgress(0.8);
+      setReady(true);
+      setLoading(false);
+
+      return () => {
+        cancelled = true;
+        unsubView();
+        unsubRestore();
+        for (const { method } of controlMethodsRef.current.values()) {
+          method?.__cleanup?.();
+        }
+        controlMethodsRef.current.clear();
+        for (const { el } of activeHotspotsRef.current) {
+          destroyHotspotElement(el);
+        }
+        activeHotspotsRef.current = [];
+        hotspotSyncRef.current = { sceneId: null, sig: '' };
+        engine.destroy();
+        engineRef.current = null;
+        viewerFacadeRef.current = null;
+        sceneFacadeRef.current = null;
         setReady(false);
         setActivatedSceneId(null);
+      };
+    } catch (err) {
+      if (!cancelled) {
+        setError(err instanceof Error ? err.message : 'Failed to initialize Three.js tour engine');
+        setLoading(false);
       }
-    };
-  }, [reloadKey, containerRef, publishView]); // eslint-disable-line react-hooks/exhaustive-deps
+      return undefined;
+    }
+  }, [reloadKey, containerRef]);
 
-  // --- Cross-fade switch on activeSceneId change ---
+  // --- Scene switch on activeSceneId change ---
   useEffect(() => {
-    if (!ready || !opts.activeSceneId) return;
-    const { scenes, transitionDuration = 500, onSceneChange } = optsRef.current;
+    const engine = engineRef.current;
+    if (!ready || !engine || !opts.activeSceneId) return;
+    const { scenes, onSceneChange } = optsRef.current;
     const scene = scenes.find((s) => s.id === opts.activeSceneId);
     if (!scene) return;
     let cancelled = false;
 
-    (async () => {
+    const loadScene = async () => {
       try {
-        const ms = await ensureScene(scene);
-        if (cancelled) return;
-        ms.switchTo({ transitionDuration }, () => {
-          if (cancelled) return;
-          setActivatedSceneId(scene.id);
-          publishView();
-          onSceneChange?.(scene.id);
-          setAutorotateState({
-            enabled: !!scene.autorotateEnabled,
-            speed: scene.autorotateSpeed || 1,
-          });
-          setAutorotateTick((k) => k + 1);
+        setError(null);
+        setProgress(0.35);
+
+        const vc = scene.viewConstraints || {
+          top: -90,
+          bottom: 90,
+          left: -180,
+          right: 180,
+          zoomMin: 35,
+          zoomMax: 120,
+        };
+
+        engine.setLimits({
+          minFovRad: ((vc.zoomMin ?? 35) * Math.PI) / 180,
+          maxFovRad: ((vc.zoomMax ?? 120) * Math.PI) / 180,
+          minPitchRad: (Math.max(-85, Math.min(vc.top ?? -85, vc.bottom ?? 85)) * Math.PI) / 180,
+          maxPitchRad: (Math.min(85, Math.max(vc.top ?? -85, vc.bottom ?? 85)) * Math.PI) / 180,
         });
+
+        let yaw = ((scene.initialYaw || 0) * Math.PI) / 180;
+        let pitch = ((scene.initialPitch || 0) * Math.PI) / 180;
+        if (scene.spatialAlignment) {
+          const r = scene.spatialAlignment.rotation;
+          const sinYaw = 2 * (r.w * r.y + r.x * r.z);
+          const cosYaw = 1 - 2 * (r.y * r.y + r.z * r.z);
+          yaw += Math.atan2(sinYaw, cosYaw);
+          const sinPitch = 2 * (r.w * r.x - r.y * r.z);
+          pitch += Math.asin(Math.max(-1, Math.min(1, sinPitch)));
+        }
+
+        const fov = ((scene.initialFov || 75) * Math.PI) / 180;
+        engine.setView({ yaw, pitch, fov }, true);
+
+        const imageUrl = scene.url || scene.tileUrl || '';
+        if (imageUrl) {
+          await engine.loadImage(imageUrl);
+        }
+        if (cancelled) return;
+
+        hotspotSyncRef.current = { sceneId: null, sig: '' };
+        setProgress(1);
+        setActivatedSceneId(scene.id);
+        setView(engine.getView());
+        onSceneChange?.(scene.id);
+        setAutorotateState({
+          enabled: !!scene.autorotateEnabled,
+          speed: scene.autorotateSpeed || 1,
+        });
+        setAutorotateTick((k) => k + 1);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load scene');
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load panorama scene');
+        }
       }
-    })();
+    };
 
-    return () => { cancelled = true; };
-  }, [ready, opts.activeSceneId, ensureScene, publishView]); // eslint-disable-line react-hooks/exhaustive-deps
+    loadScene();
 
-  // --- Hotspot sync for the active scene (re-syncs on list change; never
-  // recreates the scene). Gated on activation: the cross-fade switch is async,
-  // and viewer.scene() is null/stale until its done callback fires. ---
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, opts.activeSceneId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // --- Hotspot & alignment marker sync for the active scene ---
   useEffect(() => {
-    if (!ready) return;
+    const engine = engineRef.current;
+    if (!ready || !engine) return;
     const { scenes, activeSceneId, onHotspotClick } = optsRef.current;
     if (activatedSceneId !== activeSceneId) return;
     const scene = scenes.find((s) => s.id === activeSceneId);
-    const ms = viewerRef.current?.scene?.();
-    if (!scene || !ms) return;
-    const container = ms.hotspotContainer?.();
-    if (!container) return;
+    if (!scene) return;
 
-    // Idempotency: callers pass fresh array identities each render; skip when
-    // the hotspot/marker set for this scene is already in sync.
     const sig =
       JSON.stringify((scene.hotspots ?? []).map((h) => [h.id, h.yaw, h.pitch, h.type])) +
       JSON.stringify((scene.alignmentMarkers ?? []).map((m) => [m.id, m.yaw, m.pitch]));
     if (hotspotSyncRef.current.sceneId === scene.id && hotspotSyncRef.current.sig === sig) return;
     hotspotSyncRef.current = { sceneId: scene.id, sig };
 
-    for (const { hotspot, el } of hotspotElsRef.current.get(scene.id) || []) {
-      try { container.destroyHotspot?.(hotspot); } catch { /* ignore */ }
+    for (const { handle, el } of activeHotspotsRef.current) {
+      engine.destroyHotspot(handle);
       destroyHotspotElement(el);
     }
-    const created: { hotspot: MarzipanoAny; el: HTMLElement }[] = [];
+    const created: { handle: ThreePanoramaHotspotHandle; el: HTMLElement }[] = [];
     for (const hs of scene.hotspots || []) {
       const el = renderViewerHotspot(hs, () => onHotspotClick?.(scene.id, hs.id));
-      const hotspot = container.createHotspot(el, { yaw: hs.yaw, pitch: hs.pitch });
-      created.push({ hotspot, el });
+      const handle = engine.createHotspot(el, { yaw: hs.yaw, pitch: hs.pitch });
+      created.push({ handle, el });
     }
     for (const marker of scene.alignmentMarkers || []) {
       const el = renderAlignmentMarker(marker);
-      const hotspot = container.createHotspot(el, { yaw: marker.yaw, pitch: marker.pitch });
-      created.push({ hotspot, el });
+      const handle = engine.createHotspot(el, { yaw: marker.yaw, pitch: marker.pitch });
+      created.push({ handle, el });
     }
-    hotspotElsRef.current.set(scene.id, created);
+    activeHotspotsRef.current = created;
   }, [ready, activatedSceneId, opts.activeSceneId, opts.scenes]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // --- API ---
-  const getViewer = useCallback(() => viewerRef.current, []);
-  const getMarzipano = useCallback(() => MarzipanoRef.current, []);
-  const getCurrentScene = useCallback(() => viewerRef.current?.scene?.() ?? null, []);
+  // --- Autorotate sync ---
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!ready || !engine) return;
+    engine.setAutorotate(autorotateState.enabled, (autorotateState.speed * Math.PI) / 180);
+  }, [ready, autorotateState, autorotateTick, reloadKey]);
+
+  const getViewer = useCallback(() => viewerFacadeRef.current, []);
+  const getMarzipano = useCallback(() => compatShimRef.current, []);
+  const getCurrentScene = useCallback(() => sceneFacadeRef.current, []);
 
   const lookTo = useCallback((yaw: number, pitch: number, fov?: number) => {
-    const viewer = viewerRef.current;
-    if (!viewer) return;
-    const params: Record<string, number> = { yaw, pitch };
-    if (fov != null) params.fov = fov;
-    viewer.lookTo(params, { transitionDuration: 750 });
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.lookTo({ yaw, pitch, ...(fov != null ? { fov } : {}) });
   }, []);
 
   const zoomBy = useCallback((factor: number) => {
-    const v = viewerRef.current?.scene?.()?.view?.();
-    if (!v || typeof v.fov !== 'function' || typeof v.setFov !== 'function') return;
-    const o = optsRef.current;
-    const sc = o.scenes.find((s) => s.id === o.activeSceneId);
-    const vc = sc?.viewConstraints;
-    const minF = ((vc?.zoomMin ?? 60) * Math.PI) / 180;
-    const maxF = ((vc?.zoomMax ?? 120) * Math.PI) / 180;
-    v.setFov(Math.min(maxF, Math.max(minF, v.fov() * factor)));
+    engineRef.current?.zoomBy(factor);
   }, []);
 
   const screenToCoordinates = useCallback((x: number, y: number) => {
-    const v = viewerRef.current?.scene?.()?.view?.();
-    if (!v?.screenToCoordinates) return null;
-    const coords = v.screenToCoordinates({ x, y });
-    return { yaw: coords.yaw, pitch: coords.pitch };
+    return engineRef.current?.screenToCoordinates(x, y) ?? null;
   }, []);
 
   const setAutorotate = useCallback((enabled: boolean, speedDegPerSec?: number) => {
@@ -329,32 +378,18 @@ export function useTourEngine(
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
-  // Autorotate is wired via Marzipano's idle movement: user interaction stops
-  // it automatically (Controls 'active' handler) and the idle timer restarts
-  // it after 3s. Disabling clears the idle movement.
-  useEffect(() => {
-    const viewer = viewerRef.current;
-    const Marzipano = MarzipanoRef.current;
-    if (!ready || !viewer || !Marzipano) return;
-    const v = viewer.scene?.()?.view?.();
-    if (!v) return;
-    if (autorotateState.enabled) {
-      const movement = Marzipano.autorotate({
-        yawSpeed: (autorotateState.speed * Math.PI) / 180,
-        targetPitch: v.pitch(),
-        targetFov: null,
-      });
-      viewer.setIdleMovement(3000, movement);
-      viewer.startMovement(movement);
-    } else {
-      viewer.setIdleMovement(3000, null);
-      viewer.stopMovement();
-    }
-  }, [ready, autorotateState, autorotateTick, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
-
   return {
-    loading, progress, error, view,
-    getViewer, getMarzipano, getCurrentScene, lookTo, zoomBy, screenToCoordinates,
-    setAutorotate, reload,
+    loading,
+    progress,
+    error,
+    view,
+    getViewer,
+    getMarzipano,
+    getCurrentScene,
+    lookTo,
+    zoomBy,
+    screenToCoordinates,
+    setAutorotate,
+    reload,
   };
 }

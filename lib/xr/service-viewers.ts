@@ -107,8 +107,8 @@ export const XR_WORLD_PIPELINES: XRServiceViewerDescriptor[] = [
     shortLabel: 'Tour',
     engine: 'tour',
     mode: null,
-    engineLabel: 'Marzipano · 360° Equirectangular Engine',
-    supportedFormats: ['.jpg (8K 360°)', '.webp', 'Pano2VR ZIP'],
+    engineLabel: 'Three.js SPHR · 360° Equirectangular Engine',
+    supportedFormats: ['.jpg (8K 360°)', '.webp', 'Pano2VR Folder'],
     headline: 'Multi-room 360° equirectangular architectural tour with spatial hotspots, floorplan radar, and guided camera.',
     fallbackNote: 'Runs natively across desktop, tablet, mobile, and headset browsers with zero plugins.',
     defaultConfig: {
