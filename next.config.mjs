@@ -1,3 +1,4 @@
+import path from 'path';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -8,9 +9,11 @@ const BASELINE_CSP = [
     ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com"
     : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://picsum.photos",
-  "media-src 'self' data: blob: https://*.supabase.co",
-  "connect-src 'self' blob: data: ws: wss: https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://code.playcanvas.com",
+  "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://picsum.photos https:",
+  "media-src 'self' data: blob: https://*.supabase.co https:",
+  isProd
+    ? "connect-src 'self' blob: data: ws: wss: https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://code.playcanvas.com https://www.gstatic.com https:"
+    : "connect-src 'self' blob: data: ws: wss: http: https:",
   "worker-src 'self' blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
   "object-src 'none'",
@@ -48,6 +51,19 @@ export default function nextConfig(phase) {
     experimental: {
       optimizePackageImports: ['lucide-react', 'motion', 'framer-motion'],
     },
+    turbopack: {
+      resolveAlias: {
+        three: './node_modules/three',
+      },
+    },
+    webpack(config) {
+      config.resolve = config.resolve || {};
+      config.resolve.alias = {
+        ...(config.resolve.alias || {}),
+        three: path.resolve(process.cwd(), 'node_modules/three'),
+      };
+      return config;
+    },
     async redirects() {
       return [
         { source: '/privacy', destination: '/privacy-policy', permanent: true },
@@ -75,6 +91,13 @@ export default function nextConfig(phase) {
           source: '/models/:path*.glb',
           headers: [
             { key: 'Content-Type', value: 'model/gltf-binary' },
+            { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+          ],
+        },
+        {
+          source: '/splats/:path*',
+          headers: [
+            { key: 'Content-Type', value: 'application/octet-stream' },
             { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
           ],
         },

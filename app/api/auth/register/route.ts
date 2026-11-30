@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import {
   enforceRateLimit,
   sanitizeString,
@@ -12,8 +13,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * POST /api/auth/register
- * Creates a live Supabase Auth account and associated `public.profiles` record
- * strictly with default `client` role (never elevates role from user input).
+ * Registers a user in Supabase Auth via `signUp()` and provisions a safe
+ * `public.profiles` row strictly with default `client` role.
  */
 export async function POST(req: NextRequest) {
   if (!verifyOriginHeader(req)) {
@@ -50,7 +51,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!isSupabaseAdminConfigured()) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const supabaseAnon =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+
+  if (!supabaseUrl || !supabaseAnon) {
     return NextResponse.json({
       success: true,
       configured: false,
@@ -60,19 +66,28 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const admin = getSupabaseAdmin();
-    const { data: created, error: createErr } = await admin.auth.admin.createUser({
+    const authClient = createClient(supabaseUrl, supabaseAnon, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const origin = req.nextUrl.origin;
+    const { data, error: signUpErr } = await authClient.auth.signUp({
       email,
       password,
-      email_confirm: false,
-      user_metadata: {
-        full_name: fullName,
-        company: organization,
+      options: {
+        emailRedirectTo: `${origin}/auth/callback`,
+        data: {
+          full_name: fullName,
+          company: organization,
+        },
       },
     });
 
-    if (createErr || !created?.user?.id) {
-      // Generic message avoids user-enumeration leaks
+    // Supabase returns identities: [] when an email is already registered and email confirmation is enabled
+    const duplicateWithConfirmation =
+      Array.isArray(data?.user?.identities) && data.user.identities.length === 0;
+
+    if (signUpErr || !data?.user?.id || duplicateWithConfirmation) {
       return NextResponse.json(
         {
           success: false,
@@ -82,25 +97,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Strictly bind new self-registered accounts to non-privileged `client` role
-    await admin.from('profiles').upsert(
-      {
-        id: created.user.id,
-        email,
-        full_name: fullName,
-        company: organization || null,
-        role: 'client',
-        status: 'active',
-      },
-      { onConflict: 'id' }
-    );
+    if (isSupabaseAdminConfigured()) {
+      const admin = getSupabaseAdmin();
+      const { error: profileErr } = await admin.from('profiles').upsert(
+        {
+          id: data.user.id,
+          email,
+          full_name: fullName,
+          company: organization || null,
+          role: 'client',
+          status: 'active',
+        },
+        { onConflict: 'id' }
+      );
+      if (profileErr) {
+        console.error('[register] Profile upsert error:', profileErr.message);
+      }
+    }
 
+    const requiresEmailVerification = !data.session;
     return NextResponse.json(
       {
         success: true,
         configured: true,
         mode: 'supabase',
-        message: 'Account created. Verify your email or sign in to access your workspace.',
+        requiresEmailVerification,
+        message: requiresEmailVerification
+          ? 'Account created. Check your inbox to verify your email before signing in.'
+          : 'Account created. You can now sign in to access your workspace.',
       },
       { status: 201 }
     );

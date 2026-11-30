@@ -7,6 +7,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { useTheme } from '@/lib/theme-provider';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import { useAppStore } from '@/lib/store';
+import { createClient as createSupabaseBrowserClient, isSupabaseBrowserAuthReady } from '@/lib/supabase/client';
 import type { PreviewRole } from '@/lib/frontend/types';
 import {
   Button,
@@ -219,8 +220,15 @@ export default function AccountProfileWorkspace({
     showToast('Password updated for your VizTR account session.', 'success');
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     clearPreviewRole();
+    if (isSupabaseBrowserAuthReady()) {
+      try {
+        await createSupabaseBrowserClient().auth.signOut();
+      } catch {
+        // Best-effort browser session clear
+      }
+    }
     if (session) {
       void signOut({ callbackUrl: '/login' });
     } else {

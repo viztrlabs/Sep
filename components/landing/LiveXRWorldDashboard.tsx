@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import type {
   ARScaleMode,
+  ArchitecturalFinishVariant,
   CameraPresetKey,
   SpatialLightingMode,
   SpatialRenderMode,
@@ -60,6 +61,7 @@ import { LANDING_TOUR_ROOMS } from '@/components/landing/LandingMarzipanoViewpor
 import type { SpatialQRTarget } from '@/components/landing/SpatialQRPopover';
 import type { UnifiedServiceMode } from '@/components/landing/ServiceTickerStrip';
 import CoordinatedServiceNavigator from '@/components/landing/CoordinatedServiceNavigator';
+import UniversalSpatialImportModal from '@/components/landing/UniversalSpatialImportModal';
 import {
   ANDROID_SCENE_VIEWER_INTENT_URL,
   NORDIC_PAVILION_GLB_PATH,
@@ -70,8 +72,11 @@ import {
 import {
   UNIFIED_SPATIAL_NODES,
   classifySpatialFile,
+  parseVirtualTourXmlManifest,
   requestGyroscopePermission,
+  type SpatialDisciplineKey,
 } from '@/lib/spatial-assets';
+import { decodeHdrOrExrToDataUrl } from '@/lib/xr/spatial-model-loader';
 
 const ArchitecturalSpatialCanvas = dynamic(
   () => import('@/components/landing/ArchitecturalSpatialCanvas'),
@@ -227,9 +232,12 @@ export default function LiveXRWorldDashboard({
   const stillDraggingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const createdObjectUrlsRef = useRef<string[]>([]);
-  const pendingModelLoadRef = useRef<{ url: string; label: string } | null>(null);
+  const pendingModelLoadRef = useRef<{ url: string; label: string; kind: 'model' | 'splat' } | null>(null);
 
   const [inViewport, setInViewport] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importProgress, setImportProgress] = useState(100);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetKey>('hero');
   const [presetMenuOpen, setPresetMenuOpen] = useState(false);
   const [lightingMode, setLightingMode] = useState<SpatialLightingMode>('twilight');
@@ -266,6 +274,12 @@ export default function LiveXRWorldDashboard({
   const [vrGuideModalOpen, setVrGuideModalOpen] = useState(false);
   const [vrStatus, setVrStatus] = useState<string | null>(null);
   const [splatBudget, setSplatBudget] = useState<number>(200000);
+  const [splatScale, setSplatScale] = useState<number>(1.0);
+  const [pointCloudMode, setPointCloudMode] = useState<boolean>(false);
+  const [splatAntialiasing, setSplatAntialiasing] = useState<number>(0.35);
+  const [finishVariant, setFinishVariant] = useState<ArchitecturalFinishVariant>('travertine');
+  const [customStillPlate, setCustomStillPlate] = useState<{ label: string; image: string } | null>(null);
+  const [customAnimationVideo, setCustomAnimationVideo] = useState<{ label: string; url: string } | null>(null);
   const [telemetry, setTelemetry] = useState<SpatialRuntimeTelemetry>({
     fps: 60,
     frameTimeMs: 16.4,
@@ -274,11 +288,14 @@ export default function LiveXRWorldDashboard({
     isSoftwareGl: false,
     activeSplatCount: 200000,
     assetsLoaded: true,
+    assetLoadProgress: null,
     vrHeadsetSupported: false,
     vrSessionActive: false,
     vrLayerMode: 'geometry-3d',
+    finishVariant: 'travertine',
     cameraYawDeg: 0,
     importedModelLabel: null,
+    importedSplatLabel: null,
     panoramaReady: false,
     arSupported: false,
     arSessionActive: false,
@@ -353,7 +370,7 @@ export default function LiveXRWorldDashboard({
     setArStatusNotice(null);
   }, [activeService]);
 
-  // Flush any queued 3D model import once the spatial canvas mounts
+  // Flush any queued 3D model or Gaussian Splat import once the spatial canvas mounts
   useEffect(() => {
     if (
       activeService === 'virtual-tour' ||
@@ -369,14 +386,33 @@ export default function LiveXRWorldDashboard({
       const item = pendingModelLoadRef.current;
       pendingModelLoadRef.current = null;
       setIsLoadingAsset(true);
-      const res = await canvasRef.current.loadModelUrl(item.url, item.label);
-      setIsLoadingAsset(false);
-      if (res.ok) {
-        setIngestedAssetNotice(
-          `Loaded ${item.label} · 1:1 Metric Scale (${res.triangles.toLocaleString()} tris)`
-        );
+      setImportProgress(20);
+      if (item.kind === 'splat') {
+        const res = await canvasRef.current.loadSplatUrl(item.url, item.label);
+        setIsLoadingAsset(false);
+        setImportProgress(100);
+        if (res.ok) {
+          setIngestedAssetNotice(
+            `Loaded ${item.label} · ${res.format.toUpperCase()} (${res.splatCount.toLocaleString()} splats)`
+          );
+          setImportError(null);
+        } else {
+          setImportError(res.error || `Failed to decode ${item.label}`);
+          setIngestedAssetNotice(`Could not parse ${item.label}: ${res.error || 'Invalid splat'}`);
+        }
       } else {
-        setIngestedAssetNotice(`Could not parse ${item.label}: ${res.error || 'Invalid GLB/GLTF'}`);
+        const res = await canvasRef.current.loadModelUrl(item.url, item.label);
+        setIsLoadingAsset(false);
+        setImportProgress(100);
+        if (res.ok) {
+          setIngestedAssetNotice(
+            `Loaded ${item.label} · 1:1 Metric Scale (${res.triangles.toLocaleString()} tris)`
+          );
+          setImportError(null);
+        } else {
+          setImportError(res.error || `Failed to parse ${item.label}`);
+          setIngestedAssetNotice(`Could not parse ${item.label}: ${res.error || 'Invalid 3D mesh'}`);
+        }
       }
     }, 180);
     return () => window.clearTimeout(timer);
@@ -484,68 +520,213 @@ export default function LiveXRWorldDashboard({
 
   const handleResetImportedModel = useCallback(() => {
     canvasRef.current?.resetToProceduralModel();
+    void canvasRef.current?.resetSplatScene();
     setCustomPanoramaUrl(null);
     setCustomUsdzUrl(null);
-    setIngestedAssetNotice('Restored default 1:1 Nordic Pavilion architecture & 360° tour nodes.');
+    setCustomStillPlate(null);
+    setCustomAnimationVideo(null);
+    setImportError(null);
+    setIngestedAssetNotice('Restored default 1:1 Nordic Pavilion architecture, splat & 360° tour nodes.');
   }, []);
 
-  const handleAssetFileUpload = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-
-      const kind = classifySpatialFile(file.name);
+  const ingestSpatialSource = useCallback(
+    async (
+      sourceUrl: string,
+      label: string,
+      options?: { isLocalFile?: boolean; targetService?: SpatialDisciplineKey; rawFile?: File }
+    ) => {
+      const targetDiscipline = options?.targetService ?? (activeService as SpatialDisciplineKey);
+      const kind = classifySpatialFile(label, targetDiscipline);
       if (!kind) {
-        setIngestedAssetNotice(
-          'Unsupported format. Import .glb, .gltf, .usdz, or 360° panorama (.jpg, .webp, .png).'
-        );
+        const msg =
+          'Unsupported format. Choose .spz/.splat/.ply/.sog/.ksplat, .glb/.gltf/.usdz/.obj/.fbx, 360°/.xml, .exr/.hdr/.png/.jpg, or .mp4/.webm.';
+        setImportError(msg);
+        setIngestedAssetNotice(msg);
         return;
       }
 
-      const objectUrl = URL.createObjectURL(file);
-      createdObjectUrlsRef.current.push(objectUrl);
+      setImportError(null);
+      setImportProgress(12);
 
-      if (kind === 'glb' || kind === 'gltf') {
-        if (!canvasRef.current || activeService === 'virtual-tour' || isStudioPreview) {
-          pendingModelLoadRef.current = { url: objectUrl, label: file.name };
+      const sanitizedUrl = sourceUrl.trim();
+
+      // 1. Gaussian Splats (.spz, .splat, .ply, .sog, .ksplat)
+      if (kind === 'spz' || kind === 'splat' || kind === 'ply' || kind === 'sog' || kind === 'ksplat') {
+        if (!canvasRef.current || activeService !== 'vizsplat' || !inViewport) {
+          pendingModelLoadRef.current = { url: sanitizedUrl, label, kind: 'splat' };
           setInViewport(true);
-          onSelectService('virtual-reality');
-          setIngestedAssetNotice(`Mounting ${file.name} in 1:1 WebXR VR runtime…`);
+          onSelectService('vizsplat');
+          setIngestedAssetNotice(`Streaming ${label} into SparkJS 2.0 VizSplat engine…`);
+          setImportModalOpen(false);
           return;
         }
         setIsLoadingAsset(true);
-        const res = await canvasRef.current.loadModelUrl(objectUrl, file.name);
+        const res = await canvasRef.current.loadSplatUrl(sanitizedUrl, label);
         setIsLoadingAsset(false);
+        setImportProgress(100);
         if (res.ok) {
           setIngestedAssetNotice(
-            `Imported ${file.name} · 1:1 Metric Scale (${res.triangles.toLocaleString()} tris)`
+            `Loaded ${label} · ${res.format.toUpperCase()} (${res.splatCount.toLocaleString()} splats)`
           );
+          setImportModalOpen(false);
         } else {
-          setIngestedAssetNotice(`Failed to parse ${file.name}: ${res.error || 'Check GLB/GLTF'}`);
+          setImportError(res.error || `Failed to decode ${label}`);
         }
         return;
       }
 
-      if (kind === 'usdz') {
-        setCustomUsdzUrl(objectUrl);
-        setIngestedAssetNotice(
-          `Registered ${file.name} for Apple iOS AR Quick Look (.usdz).`
-        );
+      // 2. 3D Meshes (.glb, .gltf, .obj, .fbx, .usdz)
+      if (kind === 'glb' || kind === 'gltf' || kind === 'obj' || kind === 'fbx' || kind === 'usdz') {
+        if (kind === 'usdz') {
+          setCustomUsdzUrl(sanitizedUrl);
+        }
+        const canMountDirectly =
+          canvasRef.current &&
+          inViewport &&
+          activeService !== 'virtual-tour' &&
+          activeService !== 'vizsplat' &&
+          !isStudioPreview;
+        if (!canMountDirectly) {
+          pendingModelLoadRef.current = { url: sourceUrl, label, kind: 'model' };
+          setInViewport(true);
+          onSelectService(options?.targetService || (kind === 'usdz' ? 'webar' : 'webxr'));
+          setIngestedAssetNotice(`Mounting ${label} with 1:1 floor collider…`);
+          setImportModalOpen(false);
+          return;
+        }
+        setIsLoadingAsset(true);
+        const res = await canvasRef.current.loadModelUrl(sanitizedUrl, label);
+        setIsLoadingAsset(false);
+        setImportProgress(100);
+        if (res.ok) {
+          setIngestedAssetNotice(
+            `Imported ${label} · 1:1 Metric Scale (${res.triangles.toLocaleString()} tris)`
+          );
+          setImportModalOpen(false);
+        } else if (kind === 'usdz') {
+          setIngestedAssetNotice(`Registered ${label} for Apple iOS AR Quick Look (.usdz).`);
+          setImportModalOpen(false);
+        } else {
+          setImportError(res.error || `Failed to parse ${label}`);
+        }
         return;
       }
 
-      // 360° equirectangular panorama (.jpg / .webp / .png)
-      setCustomPanoramaUrl(objectUrl);
-      canvasRef.current?.loadPanoramaUrl(objectUrl);
-      if (activeService === 'virtual-reality' && vrLayerMode === 'geometry-3d') {
+      // 3. Virtual Tour XML Package Manifest (.xml)
+      if (kind === 'xml-manifest') {
+        try {
+          setIsLoadingAsset(true);
+          setImportProgress(40);
+          const xmlText = options?.rawFile
+            ? await options.rawFile.text()
+            : await fetch(sanitizedUrl).then((r) => {
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.text();
+              });
+          const parsed = parseVirtualTourXmlManifest(
+            xmlText,
+            options?.isLocalFile ? undefined : sanitizedUrl
+          );
+          setIsLoadingAsset(false);
+          setImportProgress(100);
+          if (parsed.scenes.length > 0) {
+            const firstScene = parsed.scenes[0];
+            setCustomPanoramaUrl(firstScene.panoramaUrl);
+            canvasRef.current?.loadPanoramaUrl(firstScene.panoramaUrl);
+            setInViewport(true);
+            onSelectService('virtual-tour');
+            setIngestedAssetNotice(
+              `Parsed XML tour manifest (${parsed.scenes.length} scene${parsed.scenes.length > 1 ? 's' : ''}) · Mounted "${firstScene.title}"`
+            );
+            setImportModalOpen(false);
+          } else {
+            setImportError('XML manifest parsed, but no <scene>/<sphere url="..."> panorama nodes were found.');
+          }
+        } catch (err) {
+          setIsLoadingAsset(false);
+          setImportError(err instanceof Error ? err.message : 'Failed to parse XML tour manifest');
+        }
+        return;
+      }
+
+      // 4. Studio Still Renders (.exr, .hdr, .png, .jpg)
+      if (kind === 'exr' || kind === 'hdr' || kind === 'still-image') {
+        try {
+          setIsLoadingAsset(true);
+          setImportProgress(35);
+          const resolvedImg =
+            kind === 'exr' || kind === 'hdr'
+              ? await decodeHdrOrExrToDataUrl(sanitizedUrl, kind)
+              : sanitizedUrl;
+          setIsLoadingAsset(false);
+          setImportProgress(100);
+          setCustomStillPlate({ label, image: resolvedImg });
+          setInViewport(true);
+          onSelectService('still-renders');
+          setIngestedAssetNotice(`Mounted ${label} in Studio Clay vs. Final 8K Still viewport.`);
+          setImportModalOpen(false);
+        } catch (err) {
+          setIsLoadingAsset(false);
+          setImportError(err instanceof Error ? err.message : `Unable to decode ${label}`);
+        }
+        return;
+      }
+
+      // 5. Studio Animation 4K Video (.mp4, .webm)
+      if (kind === 'video') {
+        setImportProgress(100);
+        setCustomAnimationVideo({ label, url: sanitizedUrl });
+        setInViewport(true);
+        onSelectService('walkthrough-animation');
+        setIngestedAssetNotice(`Mounted 4K cinema video stream (${label}).`);
+        setImportModalOpen(false);
+        return;
+      }
+
+      // 6. 360° Equirectangular Panorama (.jpg, .webp, .png)
+      setImportProgress(100);
+        setCustomPanoramaUrl(sanitizedUrl);
+        canvasRef.current?.loadPanoramaUrl(sanitizedUrl);
+      if (options?.targetService === 'virtual-tour' || activeService !== 'virtual-reality') {
+        setInViewport(true);
+        onSelectService('virtual-tour');
+      } else if (vrLayerMode === 'geometry-3d') {
         setVrLayerMode('panorama-360');
       }
       setIngestedAssetNotice(
-        `Loaded 360° equirectangular panorama (${file.name}) into VR & Virtual Tour.`
+        `Loaded 360° equirectangular panorama (${label}) into Virtual Tour & VR skybox.`
       );
+      setImportModalOpen(false);
     },
-    [activeService, isStudioPreview, onSelectService, vrLayerMode]
+    [activeService, inViewport, isStudioPreview, onSelectService, vrLayerMode]
+  );
+
+  const handleLocalFileImport = useCallback(
+    (file: File) => {
+      const objectUrl = URL.createObjectURL(file);
+      createdObjectUrlsRef.current.push(objectUrl);
+      void ingestSpatialSource(objectUrl, file.name, { isLocalFile: true, rawFile: file });
+    },
+    [ingestSpatialSource]
+  );
+
+  const handleRemoteUrlStream = useCallback(
+    (url: string, label?: string, targetService?: SpatialDisciplineKey) => {
+      const cleanUrl = url.trim();
+      const cleanLabel = label || cleanUrl.split('/').pop()?.split('?')[0] || 'Remote Stream';
+      void ingestSpatialSource(cleanUrl, cleanLabel, { isLocalFile: false, targetService });
+    },
+    [ingestSpatialSource]
+  );
+
+  const handleAssetFileUpload = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      handleLocalFileImport(file);
+    },
+    [handleLocalFileImport]
   );
 
   const updateStillSplitFromClientX = useCallback((clientX: number) => {
@@ -688,7 +869,9 @@ export default function LiveXRWorldDashboard({
     });
   };
 
-  const activeStillPlate = STUDIO_STILL_PLATES[stillPlateIdx];
+  const activeStillPlate = customStillPlate
+    ? { id: 'custom-still', label: customStillPlate.label, image: customStillPlate.image }
+    : STUDIO_STILL_PLATES[stillPlateIdx];
   const activeReelChapter = REEL_CHAPTERS[reelChapterIdx];
 
   return (
@@ -698,14 +881,14 @@ export default function LiveXRWorldDashboard({
       aria-label="Integrated Live XR World Dashboard"
       className="relative py-12 sm:py-16 bg-[var(--vz-bg-canvas)] border-b border-[var(--vz-border)] scroll-mt-20"
     >
-      {/* Hidden Multi-Format Spatial Asset Ingestion Input (.glb, .gltf, .usdz, 360° panoramas) */}
+      {/* Hidden Multi-Format Spatial Asset Ingestion Input */}
       <input
         ref={fileInputRef}
         type="file"
-        accept=".glb,.gltf,.usdz,.jpg,.jpeg,.webp,.png"
+        accept=".spz,.splat,.ply,.sog,.ksplat,.glb,.gltf,.usdz,.obj,.fbx,.jpg,.jpeg,.webp,.png,.xml,.exr,.hdr,.mp4,.webm"
         onChange={handleAssetFileUpload}
         className="hidden"
-        aria-label="Import 3D model (.glb, .gltf, .usdz) or 360 degree panorama"
+        aria-label="Import 3D asset, Gaussian splat, panorama, still render, or video"
       />
       <div className="vz-container space-y-6">
         {/* Section Intro + Direct Full Hub Link */}
@@ -821,6 +1004,19 @@ export default function LiveXRWorldDashboard({
               )}
 
               <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportError(null);
+                    setImportModalOpen(true);
+                  }}
+                  title="Import local file or stream remote asset URL"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-cyan-400/55 bg-cyan-950/55 hover:bg-cyan-900/65 hover:border-[#00e5ff] text-xs font-mono font-semibold text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shadow-[0_0_16px_-6px_rgba(0,229,255,0.65)]"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#00e5ff]" />
+                  <span>Import / Load File ⇪</span>
+                </button>
+
                 {!isStudioPreview && (
                   <button
                     type="button"
@@ -1019,93 +1215,123 @@ export default function LiveXRWorldDashboard({
                 </div>
               </div>
             ) : isStudioAnimation ? (
-              /* STUDIO -> ANIMATION: 4K 60fps Cinema Walkthrough Reel Preview */
-              <div className="relative w-full h-full overflow-hidden">
-                <motion.div
-                  key={activeReelChapter.id}
-                  initial={{ opacity: 0.45, scale: 1.07 }}
-                  animate={{ opacity: 1, scale: reelPlaying ? 1.0 : 1.04 }}
-                  transition={{ duration: 4.5, ease: 'linear' }}
-                  className="absolute inset-0"
-                >
-                  <Image
-                    src={activeReelChapter.image}
-                    alt={activeReelChapter.title}
-                    fill
-                    sizes="100vw"
-                    referrerPolicy="no-referrer"
-                    className="object-cover object-center"
-                  />
-                </motion.div>
-                <div className="absolute inset-0 bg-gradient-to-t from-[#090d16]/92 via-[#090d16]/20 to-[#090d16]/45" />
+              /* STUDIO -> ANIMATION: 4K 60fps Cinema Walkthrough Reel Preview or Imported Video */
+              <div className="relative w-full h-full overflow-hidden bg-[#060910]">
+                {customAnimationVideo ? (
+                  <>
+                    <video
+                      key={customAnimationVideo.url}
+                      src={customAnimationVideo.url}
+                      controls
+                      autoPlay
+                      loop
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute top-4 inset-x-4 z-20 flex items-center justify-between gap-2 text-[11px] font-mono pointer-events-none">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#090d16]/90 border border-cyan-400/40 text-cyan-300 pointer-events-auto">
+                        <Film className="w-3.5 h-3.5" />
+                        <span>4K 60fps Stream · {customAnimationVideo.label}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCustomAnimationVideo(null)}
+                        className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#090d16]/90 border border-white/15 hover:border-cyan-400 text-[#F3F0E9] cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Restore Built-in Reel</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <motion.div
+                      key={activeReelChapter.id}
+                      initial={{ opacity: 0.45, scale: 1.07 }}
+                      animate={{ opacity: 1, scale: reelPlaying ? 1.0 : 1.04 }}
+                      transition={{ duration: 4.5, ease: 'linear' }}
+                      className="absolute inset-0"
+                    >
+                      <Image
+                        src={activeReelChapter.image}
+                        alt={activeReelChapter.title}
+                        fill
+                        sizes="100vw"
+                        referrerPolicy="no-referrer"
+                        className="object-cover object-center"
+                      />
+                    </motion.div>
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#090d16]/92 via-[#090d16]/20 to-[#090d16]/45" />
 
-                {/* Top Cinema Spec Bar */}
-                <div className="absolute top-4 inset-x-4 z-20 flex items-center justify-between gap-2 text-[11px] font-mono">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#090d16]/90 border border-cyan-400/40 text-cyan-300">
-                    <Film className="w-3.5 h-3.5" />
-                    <span>4K 60fps Architectural Cinema Reel</span>
-                  </span>
-                  <span className="px-3 py-1.5 rounded-lg bg-[#090d16]/90 border border-white/15 text-[#D6DADF] tabular-nums">
-                    {activeReelChapter.camera} · {activeReelChapter.code} / 01:10
-                  </span>
-                </div>
-
-                {/* Chapter Timeline & Playback Controls */}
-                <div className="absolute bottom-20 inset-x-4 sm:inset-x-6 z-20 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[11px] font-mono text-cyan-300">
-                        Chapter 0{reelChapterIdx + 1} / 0{REEL_CHAPTERS.length}
-                      </div>
-                      <h3 className="font-display text-lg sm:text-2xl font-bold text-[#F3F0E9]">
-                        {activeReelChapter.title}
-                      </h3>
+                    {/* Top Cinema Spec Bar */}
+                    <div className="absolute top-4 inset-x-4 z-20 flex items-center justify-between gap-2 text-[11px] font-mono">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#090d16]/90 border border-cyan-400/40 text-cyan-300">
+                        <Film className="w-3.5 h-3.5" />
+                        <span>4K 60fps Architectural Cinema Reel</span>
+                      </span>
+                      <span className="px-3 py-1.5 rounded-lg bg-[#090d16]/90 border border-white/15 text-[#D6DADF] tabular-nums">
+                        {activeReelChapter.camera} · {activeReelChapter.code} / 01:10
+                      </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setReelPlaying((p) => !p)}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#63D7E8] text-[#090d16] font-mono text-xs font-bold cursor-pointer whitespace-nowrap"
-                    >
-                      {reelPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      <span>{reelPlaying ? 'Pause Reel' : 'Play Reel'}</span>
-                    </button>
-                  </div>
+                    {/* Chapter Timeline & Playback Controls */}
+                    <div className="absolute bottom-20 inset-x-4 sm:inset-x-6 z-20 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-[11px] font-mono text-cyan-300">
+                            Chapter 0{reelChapterIdx + 1} / 0{REEL_CHAPTERS.length}
+                          </div>
+                          <h3 className="font-display text-lg sm:text-2xl font-bold text-[#F3F0E9]">
+                            {activeReelChapter.title}
+                          </h3>
+                        </div>
 
-                  {/* Interactive 4-Chapter Scrub Bar */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {REEL_CHAPTERS.map((ch, idx) => {
-                      const active = idx === reelChapterIdx;
-                      return (
                         <button
-                          key={ch.id}
                           type="button"
-                          onClick={() => {
-                            setReelChapterIdx(idx);
-                            setReelProgress(0);
-                          }}
-                          className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#0c1424]/95 border-cyan-400/60 text-[#F3F0E9]'
-                              : 'bg-[#090d16]/85 border-white/10 text-[#929BA4] hover:text-white'
-                          }`}
+                          onClick={() => setReelPlaying((p) => !p)}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#63D7E8] text-[#090d16] font-mono text-xs font-bold cursor-pointer whitespace-nowrap"
                         >
-                          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
-                            <span className={active ? 'text-cyan-300 font-semibold' : ''}>{ch.code}</span>
-                            <span>0{idx + 1}</span>
-                          </div>
-                          <div className="text-xs font-semibold truncate mt-0.5">{ch.title}</div>
-                          <div className="mt-1.5 h-1 rounded-full bg-white/15 overflow-hidden">
-                            <div
-                              className="h-full bg-cyan-400 transition-all duration-150"
-                              style={{ width: active ? `${reelProgress}%` : idx < reelChapterIdx ? '100%' : '0%' }}
-                            />
-                          </div>
+                          {reelPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                          <span>{reelPlaying ? 'Pause Reel' : 'Play Reel'}</span>
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                      </div>
+
+                      {/* Interactive 4-Chapter Scrub Bar */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {REEL_CHAPTERS.map((ch, idx) => {
+                          const active = idx === reelChapterIdx;
+                          return (
+                            <button
+                              key={ch.id}
+                              type="button"
+                              onClick={() => {
+                                setReelChapterIdx(idx);
+                                setReelProgress(0);
+                              }}
+                              className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#0c1424]/95 border-cyan-400/60 text-[#F3F0E9]'
+                                  : 'bg-[#090d16]/85 border-white/10 text-[#929BA4] hover:text-white'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+                                <span className={active ? 'text-cyan-300 font-semibold' : ''}>{ch.code}</span>
+                                <span>0{idx + 1}</span>
+                              </div>
+                              <div className="text-xs font-semibold truncate mt-0.5">{ch.title}</div>
+                              <div className="mt-1.5 h-1 rounded-full bg-white/15 overflow-hidden">
+                                <div
+                                  className="h-full bg-cyan-400 transition-all duration-150"
+                                  style={{ width: active ? `${reelProgress}%` : idx < reelChapterIdx ? '100%' : '0%' }}
+                                />
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             ) : activeService === 'virtual-tour' ? (
               /* XR 04 · Live 3-Node Marzipano 360° Virtual Tour + Interactive Floorplan Radar Minimap */
@@ -1277,9 +1503,18 @@ export default function LiveXRWorldDashboard({
                   showOrbitLines={showOrbitLines}
                   fov={fov}
                   splatBudget={splatBudget}
-                  onTelemetry={setTelemetry}
+                  splatScale={splatScale}
+                  pointCloudMode={pointCloudMode}
+                  splatAntialiasing={splatAntialiasing}
+                  onTelemetry={(metrics) => {
+                    setTelemetry(metrics);
+                    if (typeof metrics.assetLoadProgress === 'number') {
+                      setImportProgress(metrics.assetLoadProgress);
+                    }
+                  }}
                   onWaypointChange={handleCanvasWaypointSync}
                   onLightingCycle={setLightingMode}
+                  onFinishChange={setFinishVariant}
                 />
 
                 {/* WebXR AR DOM Overlay Root (rendered over live phone camera during active immersive-ar session) */}
@@ -1465,13 +1700,29 @@ export default function LiveXRWorldDashboard({
 
                           <button
                             type="button"
-                            onClick={() => fileInputRef.current?.click()}
+                            onClick={() => {
+                              setImportError(null);
+                              setImportModalOpen(true);
+                            }}
                             disabled={isLoadingAsset}
-                            title="Import .glb, .gltf, .usdz, or 360° equirectangular panorama"
+                            title="Import .glb, .gltf, .usdz, .obj, .fbx, or 360° equirectangular panorama"
                             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#090d16]/95 hover:border-cyan-400/70 text-[11px] font-mono text-[#F3F0E9] transition-colors cursor-pointer whitespace-nowrap"
                           >
                             <Upload className="w-3 h-3 text-cyan-300" />
-                            <span>{isLoadingAsset ? 'Loading…' : 'Import .GLB / .USDZ / 360°'}</span>
+                            <span>{isLoadingAsset ? 'Loading…' : 'Import Mesh / 360°'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = finishVariant === 'travertine' ? 'walnut' : 'travertine';
+                              setFinishVariant(next);
+                              canvasRef.current?.setFinishVariant(next);
+                            }}
+                            title="Switch interior architectural finish (Travertine / Fluted Walnut)"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-400/35 bg-[#0c1424]/95 hover:border-[#00e5ff] text-[11px] font-mono text-cyan-200 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <span>Finish: {finishVariant === 'travertine' ? 'Travertine' : 'Walnut'}</span>
                           </button>
 
                           {telemetry.importedModelLabel ? (
@@ -1553,7 +1804,7 @@ export default function LiveXRWorldDashboard({
                         <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#090d16]/94 border border-cyan-400/45 text-[11px] font-mono text-[#F3F0E9]">
                           <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
                           <span className="text-cyan-300 font-semibold tabular-nums whitespace-nowrap">
-                            {Math.round(splatBudget / 1000)}k Splats
+                            {Math.round((telemetry.activeSplatCount || splatBudget) / 1000)}k Splats · LoD
                           </span>
                           <input
                             type="range"
@@ -1562,17 +1813,27 @@ export default function LiveXRWorldDashboard({
                             step={25000}
                             value={splatBudget}
                             onChange={(e) => setSplatBudget(Number(e.target.value))}
-                            aria-label="Gaussian Splat point density budget"
-                            className="w-24 sm:w-32 accent-[#63D7E8] cursor-pointer"
+                            aria-label="Gaussian Splat LoD point budget"
+                            className="w-24 sm:w-28 accent-[#63D7E8] cursor-pointer"
                           />
-                          <span className="text-[#929BA4] hidden sm:inline">50k–500k</span>
                         </div>
 
                         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#090d16]/94 border border-white/15 text-[11px] font-mono text-[#D6DADF] tabular-nums">
-                          <span>{telemetry.webgpuSupported ? 'WebGPU / WebGL2' : telemetry.webgl2 ? 'WebGL2 Sorted' : 'WebGL'}</span>
+                          <span>SparkJS 2.0 LoD</span>
                           <span className="text-white/25" aria-hidden="true">|</span>
                           <span className="text-cyan-300">{telemetry.frameTimeMs.toFixed(1)} ms</span>
                         </div>
+
+                        {telemetry.importedSplatLabel && (
+                          <button
+                            type="button"
+                            onClick={handleResetImportedModel}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-400/45 bg-amber-950/40 hover:border-amber-300 text-[11px] font-mono text-amber-200 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Reset ({telemetry.importedSplatLabel})</span>
+                          </button>
+                        )}
 
                         <Link
                           href="/creator/supersplat"
@@ -1596,15 +1857,30 @@ export default function LiveXRWorldDashboard({
                             Lighting: {lightingMode === 'golden' ? 'Golden Hour' : lightingMode === 'clay' ? 'Clay Study' : 'Twilight'}
                           </button>
                           <span className="text-white/30" aria-hidden="true">·</span>
-                          <span className="text-[#929BA4]">Drag to Orbit · Pinch/Scroll to Zoom</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = finishVariant === 'travertine' ? 'walnut' : 'travertine';
+                              setFinishVariant(next);
+                              canvasRef.current?.setFinishVariant(next);
+                            }}
+                            className="text-cyan-200 hover:underline cursor-pointer"
+                          >
+                            Finish: {finishVariant === 'travertine' ? 'Travertine' : 'Fluted Walnut'}
+                          </button>
+                          <span className="text-white/30 hidden sm:inline" aria-hidden="true">·</span>
+                          <span className="text-[#929BA4] hidden sm:inline">Drag Props on Floor · Orbit</span>
                         </div>
                         <button
                           type="button"
-                          onClick={() => fileInputRef.current?.click()}
+                          onClick={() => {
+                            setImportError(null);
+                            setImportModalOpen(true);
+                          }}
                           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#090d16]/92 hover:border-cyan-400/60 text-[11px] font-mono text-cyan-200 cursor-pointer whitespace-nowrap"
                         >
                           <Upload className="w-3 h-3" />
-                          <span>Import .GLB / .GLTF</span>
+                          <span>Import .GLB / .OBJ / .FBX</span>
                         </button>
                       </div>
                     )}
@@ -1758,39 +2034,83 @@ export default function LiveXRWorldDashboard({
             <div className="absolute bottom-3.5 inset-x-3.5 z-30 flex flex-col gap-2 pointer-events-none">
               {mobileToolsOpen && activeService !== 'virtual-tour' && !isStudioPreview && !isVRMode && (
                 <div className="lg:hidden pointer-events-auto rounded-xl border border-white/15 bg-[#090d16]/95 p-3 flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowOrbitLines((v) => !v)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono cursor-pointer ${
-                        showOrbitLines ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-400/40' : 'bg-[#101829] text-[#D6DADF]'
-                      }`}
-                    >
-                      Orbit Ring
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleToggleClay}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono cursor-pointer ${
-                        lightingMode === 'clay' ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-400/40' : 'bg-[#101829] text-[#D6DADF]'
-                      }`}
-                    >
-                      Clay Wireframe
-                    </button>
-                  </div>
+                  {activeService === 'vizsplat' ? (
+                    <>
+                      <div className="flex items-center gap-2 text-[11px] font-mono text-[#D6DADF]">
+                        <span className="text-cyan-300">Scale {splatScale.toFixed(1)}×</span>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={2.0}
+                          step={0.1}
+                          value={splatScale}
+                          onChange={(e) => setSplatScale(Number(e.target.value))}
+                          aria-label="Mobile Splat Scale"
+                          className="w-20 accent-[#00e5ff]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPointCloudMode((v) => !v)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono cursor-pointer ${
+                          pointCloudMode
+                            ? 'bg-cyan-950/60 text-[#00e5ff] border border-[#00e5ff]'
+                            : 'bg-[#101829] text-[#D6DADF]'
+                        }`}
+                      >
+                        Point Cloud: {pointCloudMode ? 'On' : 'Off'}
+                      </button>
+                      <div className="flex items-center gap-2 text-[11px] font-mono text-[#D6DADF]">
+                        <span>AA {splatAntialiasing.toFixed(2)}</span>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={1.0}
+                          step={0.05}
+                          value={splatAntialiasing}
+                          onChange={(e) => setSplatAntialiasing(Number(e.target.value))}
+                          aria-label="Mobile Splat Antialiasing"
+                          className="w-20 accent-[#63D7E8]"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowOrbitLines((v) => !v)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono cursor-pointer ${
+                            showOrbitLines ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-400/40' : 'bg-[#101829] text-[#D6DADF]'
+                          }`}
+                        >
+                          Orbit Ring
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleToggleClay}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono cursor-pointer ${
+                            lightingMode === 'clay' ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-400/40' : 'bg-[#101829] text-[#D6DADF]'
+                          }`}
+                        >
+                          Clay Wireframe
+                        </button>
+                      </div>
 
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-[#929BA4]">
-                    <span>FOV {fov}°</span>
-                    <input
-                      type="range"
-                      min={28}
-                      max={68}
-                      value={fov}
-                      onChange={(e) => setFov(Number(e.target.value))}
-                      aria-label="Camera field of view"
-                      className="w-24 accent-[#63D7E8]"
-                    />
-                  </div>
+                      <div className="flex items-center gap-2 text-[11px] font-mono text-[#929BA4]">
+                        <span>FOV {fov}°</span>
+                        <input
+                          type="range"
+                          min={28}
+                          max={68}
+                          value={fov}
+                          onChange={(e) => setFov(Number(e.target.value))}
+                          aria-label="Camera field of view"
+                          className="w-24 accent-[#63D7E8]"
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1943,94 +2263,144 @@ export default function LiveXRWorldDashboard({
                         <span>Scale: 1:1 Full Architecture</span>
                       </button>
                     </div>
-                  ) : (
-                    !isStudioPreview && (
+                  ) : activeService === 'vizsplat' ? (
                       <div className="hidden lg:flex items-center gap-2">
-                        {activeService !== 'virtual-tour' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setShowOrbitLines((v) => !v)}
-                              title="Toggle Orbit Trajectory"
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                                showOrbitLines
-                                  ? 'border-cyan-400/50 bg-cyan-950/45 text-cyan-300'
-                                  : 'border-white/10 bg-[#101829] text-[#929BA4] hover:text-white'
-                              }`}
-                            >
-                              <Orbit className="w-3.5 h-3.5" />
-                              <span>Orbit</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={handleToggleClay}
-                              title="Toggle Clay Wireframe"
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                                lightingMode === 'clay'
-                                  ? 'border-cyan-400/50 bg-cyan-950/45 text-cyan-300'
-                                  : 'border-white/10 bg-[#101829] text-[#929BA4] hover:text-white'
-                              }`}
-                            >
-                              <Layers className="w-3.5 h-3.5" />
-                              <span>Clay</span>
-                            </button>
-                          </>
-                        )}
-
-                        {activeService === 'virtual-tour' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={handleToggleGyro}
-                              aria-pressed={gyroEnabled}
-                              title="Toggle Device Gyroscope 360° Look"
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                                gyroEnabled
-                                  ? 'border-cyan-400/60 bg-cyan-950/55 text-cyan-200 font-semibold'
-                                  : 'border-white/10 bg-[#101829] text-[#929BA4] hover:text-white'
-                              }`}
-                            >
-                              <RotateCw className="w-3.5 h-3.5" />
-                              <span>{gyroEnabled ? 'Gyro On' : 'Gyro 360°'}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => fileInputRef.current?.click()}
-                              title="Import custom 360° equirectangular panorama (.jpg, .webp, .png)"
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#101829] hover:border-cyan-400/60 text-[11px] font-mono text-[#D6DADF] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              <Globe className="w-3.5 h-3.5 text-cyan-300" />
-                              <span>Import 360°</span>
-                            </button>
-                          </>
-                        )}
-
-                        <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg border border-white/10 bg-[#101829] text-[11px] font-mono text-[#929BA4]">
-                          <span className="tabular-nums">
-                            FOV {activeService === 'virtual-tour' ? tourFov : fov}°
+                        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-cyan-400/35 bg-[#101829] text-[11px] font-mono text-[#D6DADF]">
+                          <span className="text-cyan-300 tabular-nums whitespace-nowrap">
+                            Splat Scale {splatScale.toFixed(1)}×
                           </span>
                           <input
                             type="range"
-                            min={activeService === 'virtual-tour' ? 44 : 28}
-                            max={activeService === 'virtual-tour' ? 108 : 68}
-                            value={activeService === 'virtual-tour' ? tourFov : fov}
-                            onChange={(e) => {
-                              const next = Number(e.target.value);
-                              if (activeService === 'virtual-tour') {
-                                setTourFov(next);
-                                tourRef.current?.setFovDeg(next);
-                              } else {
-                                setFov(next);
-                              }
-                            }}
-                            aria-label="Camera field of view zoom"
-                            className="w-20 accent-[#63D7E8] cursor-pointer"
+                            min={0.5}
+                            max={2.0}
+                            step={0.1}
+                            value={splatScale}
+                            onChange={(e) => setSplatScale(Number(e.target.value))}
+                            aria-label="Splat Scale (0.5x to 2.0x)"
+                            className="w-20 accent-[#00e5ff] cursor-pointer"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setPointCloudMode((v) => !v)}
+                          aria-pressed={pointCloudMode}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                            pointCloudMode
+                              ? 'border-[#00e5ff] bg-cyan-950/60 text-[#00e5ff] font-semibold'
+                              : 'border-white/10 bg-[#101829] text-[#D6DADF] hover:text-white'
+                          }`}
+                        >
+                          <span>Point Cloud Mode: {pointCloudMode ? 'On' : 'Off'}</span>
+                        </button>
+
+                        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 bg-[#101829] text-[11px] font-mono text-[#D6DADF]">
+                          <span className="text-[#929BA4] tabular-nums whitespace-nowrap">
+                            AA {splatAntialiasing.toFixed(2)}
+                          </span>
+                          <input
+                            type="range"
+                            min={0.1}
+                            max={1.0}
+                            step={0.05}
+                            value={splatAntialiasing}
+                            onChange={(e) => setSplatAntialiasing(Number(e.target.value))}
+                            aria-label="Splat Antialiasing (0.1 to 1.0)"
+                            className="w-16 accent-[#63D7E8] cursor-pointer"
                           />
                         </div>
                       </div>
-                    )
+                    ) : (
+                      !isStudioPreview && (
+                        <div className="hidden lg:flex items-center gap-2">
+                          {activeService !== 'virtual-tour' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setShowOrbitLines((v) => !v)}
+                                title="Toggle Orbit Trajectory"
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                                  showOrbitLines
+                                    ? 'border-cyan-400/50 bg-cyan-950/45 text-cyan-300'
+                                    : 'border-white/10 bg-[#101829] text-[#929BA4] hover:text-white'
+                                }`}
+                              >
+                                <Orbit className="w-3.5 h-3.5" />
+                                <span>Orbit</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={handleToggleClay}
+                                title="Toggle Clay Wireframe"
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                                  lightingMode === 'clay'
+                                    ? 'border-cyan-400/50 bg-cyan-950/45 text-cyan-300'
+                                    : 'border-white/10 bg-[#101829] text-[#929BA4] hover:text-white'
+                                }`}
+                              >
+                                <Layers className="w-3.5 h-3.5" />
+                                <span>Clay</span>
+                              </button>
+                            </>
+                          )}
+
+                          {activeService === 'virtual-tour' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={handleToggleGyro}
+                                aria-pressed={gyroEnabled}
+                                title="Toggle Device Gyroscope 360° Look"
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                                  gyroEnabled
+                                    ? 'border-cyan-400/60 bg-cyan-950/55 text-cyan-200 font-semibold'
+                                    : 'border-white/10 bg-[#101829] text-[#929BA4] hover:text-white'
+                                }`}
+                              >
+                                <RotateCw className="w-3.5 h-3.5" />
+                                <span>{gyroEnabled ? 'Gyro On' : 'Gyro 360°'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setImportError(null);
+                                  setImportModalOpen(true);
+                                }}
+                                title="Import custom 360° equirectangular panorama or XML manifest"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#101829] hover:border-cyan-400/60 text-[11px] font-mono text-[#D6DADF] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Globe className="w-3.5 h-3.5 text-cyan-300" />
+                                <span>Import 360° / XML</span>
+                              </button>
+                            </>
+                          )}
+
+                          <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg border border-white/10 bg-[#101829] text-[11px] font-mono text-[#929BA4]">
+                            <span className="tabular-nums">
+                              FOV {activeService === 'virtual-tour' ? tourFov : fov}°
+                            </span>
+                            <input
+                              type="range"
+                              min={activeService === 'virtual-tour' ? 44 : 28}
+                              max={activeService === 'virtual-tour' ? 108 : 68}
+                              value={activeService === 'virtual-tour' ? tourFov : fov}
+                              onChange={(e) => {
+                                const next = Number(e.target.value);
+                                if (activeService === 'virtual-tour') {
+                                  setTourFov(next);
+                                  tourRef.current?.setFovDeg(next);
+                                } else {
+                                  setFov(next);
+                                }
+                              }}
+                              aria-label="Camera field of view zoom"
+                              className="w-20 accent-[#63D7E8] cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      )
                   )}
 
                   <div className="flex items-center gap-1.5 ml-auto">
@@ -2187,6 +2557,20 @@ export default function LiveXRWorldDashboard({
           }}
         />
       </div>
+
+      {/* Universal Import / Load Asset Modal (Local Drop + Remote URL Streaming) */}
+      <UniversalSpatialImportModal
+        open={importModalOpen}
+        activeService={activeService as SpatialDisciplineKey}
+        fps={telemetry.fps}
+        isLoading={isLoadingAsset}
+        parseProgress={importProgress}
+        statusMessage={ingestedAssetNotice}
+        errorMessage={importError}
+        onClose={() => setImportModalOpen(false)}
+        onSelectLocalFile={handleLocalFileImport}
+        onStreamRemoteUrl={handleRemoteUrlStream}
+      />
     </section>
   );
 }

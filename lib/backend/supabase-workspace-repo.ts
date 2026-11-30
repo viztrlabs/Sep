@@ -120,18 +120,24 @@ export async function loadWorkspaceStateFromSupabase(
   // 1. Resolve tenant-scoped projects
   let scopedProjectIds: string[] | null = null;
   if (!isAdmin) {
-    const { data: memberships } = await admin
-      .from('project_memberships')
+    const { data: memberships, error: memErr } = await admin
+      .from('project_members')
       .select('project_id')
       .eq('user_id', user.id);
-    scopedProjectIds = (memberships || []).map((m: { project_id: string }) => m.project_id);
+    if (!memErr && Array.isArray(memberships)) {
+      scopedProjectIds = memberships.map((m: { project_id: string }) => m.project_id);
+    } else {
+      const { data: legacyMemberships } = await admin
+        .from('project_memberships')
+        .select('project_id')
+        .eq('user_id', user.id);
+      scopedProjectIds = (legacyMemberships || []).map((m: { project_id: string }) => m.project_id);
+    }
   }
 
   let projectsQuery = admin
     .from('projects')
-    .select(
-      'id, code, slug, name, client_name, architect_name, location, division, service_ids, status, start_date, end_date, estimated_hours, hours_spent, booking_amount, notes, updated_at, client_id'
-    )
+    .select('*')
     .order('updated_at', { ascending: false })
     .limit(100);
 
@@ -333,23 +339,29 @@ export async function loadWorkspaceStateFromSupabase(
     return {
       id,
       slug: String(row.slug || slugify(String(row.name || id))),
-      code: String(row.code || 'VZT-LIVE'),
+      code: String(row.code || id.slice(0, 8).toUpperCase() || 'VZT-LIVE'),
       title: String(row.name || 'Untitled Commission'),
-      clientOrganization: String(row.client_name || 'Client Organization'),
+      clientOrganization: String(row.client_company || row.client_name || 'Client Organization'),
       clientContactName: String(row.client_name || 'Client Contact'),
-      clientContactEmail: '',
+      clientContactEmail: String(row.client_email || ''),
       clientAccessCode: String(row.code || 'VZT-LIVE'),
       location: String(row.location || 'Global'),
-      typology: row.division === 'xr-world' ? 'Spatial XR Commission' : 'Architectural Visualization',
+      typology:
+        row.division === 'xr-world' || row.xr_available
+          ? 'Spatial XR Commission'
+          : 'Architectural Visualization',
       status: mapDbProjectStatus(row.status as string),
-      progressPercent: avgProgress,
+      progressPercent: Number(row.progress ?? avgProgress ?? 0),
       budgetUsd: Number(row.booking_amount ?? 0),
       spentHours: Number(row.hours_spent ?? 0),
       allocatedHours: Number(row.estimated_hours ?? 120),
-      startDate: String(row.start_date || new Date().toISOString().slice(0, 10)),
+      startDate: String(
+        row.start_date ||
+          (typeof row.created_at === 'string' ? row.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10))
+      ),
       targetLaunchDate: String(row.end_date || ''),
-      leadArchitect: String(row.architect_name || 'Studio Lead'),
-      heroImage: '/images/viztr/hero-pavilion.jpg',
+      leadArchitect: String(row.lead_architect || row.architect_name || 'Studio Lead'),
+      heroImage: String(row.image || '/images/viztr/hero-pavilion.jpg'),
       summary: String(row.notes || ''),
       services,
       milestones: [],

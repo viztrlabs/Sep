@@ -7,7 +7,8 @@ import { signIn } from 'next-auth/react';
 import { ArrowLeft, ArrowRight, Eye, Lock, ShieldCheck } from 'lucide-react';
 import { normalizeUserRole, getDefaultDashboard } from '@/lib/rbac';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
-import { PREVIEW_ROLE_OPTIONS } from '@/lib/frontend/preview-session';
+import { clearPreviewRoleCookie, PREVIEW_ROLE_OPTIONS } from '@/lib/frontend/preview-session';
+import { createClient as createSupabaseBrowserClient, isSupabaseBrowserAuthReady } from '@/lib/supabase/client';
 import type { PreviewRole } from '@/lib/frontend/types';
 import { Button, Input, Surface } from '@/components/ui';
 
@@ -34,9 +35,15 @@ function LoginContent() {
       ? 'Access restricted: Admin or Super Admin privileges are required.'
       : urlError === 'forbidden'
       ? 'Access denied for this project or resource.'
+      : urlError === 'auth_callback_failed'
+      ? 'Sign-in verification link expired or could not be completed. Please sign in again.'
+      : urlError === 'email_verification_failed'
+      ? 'Email verification failed or link expired. Try signing in or requesting a new link.'
       : ''
   );
   const [busy, setBusy] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState(false);
+  const supabaseAuthReady = isSupabaseBrowserAuthReady();
 
   const handleEnterPreviewRole = (role: PreviewRole, defaultRoute: string) => {
     setPreviewRole(role);
@@ -45,6 +52,29 @@ function LoginContent() {
         ? callbackUrl
         : defaultRoute;
     router.push(destination);
+  };
+
+  const handleGoogleOAuth = async () => {
+    setError('');
+    setOauthBusy(true);
+    try {
+      clearPreviewRoleCookie();
+      const supabase = createSupabaseBrowserClient();
+      const nextTarget = isSafeRelativeCallback(callbackUrl) ? callbackUrl : '/app/dashboard';
+      const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextTarget)}`,
+        },
+      });
+      if (oauthErr) {
+        setError(oauthErr.message);
+        setOauthBusy(false);
+      }
+    } catch {
+      setOauthBusy(false);
+      setError('Unable to start Google sign-in right now.');
+    }
   };
 
   const onSubmit = async (e: React.FormEvent) => {
@@ -61,9 +91,11 @@ function LoginContent() {
 
       if (result?.error) {
         setBusy(false);
-        setError('Invalid email or password. In Frontend Preview Mode, select a role workspace below.');
+        setError('Invalid email or password (or email not yet confirmed).');
         return;
       }
+
+      clearPreviewRoleCookie();
 
       let destination = '/app/dashboard';
       try {
@@ -159,12 +191,36 @@ function LoginContent() {
             </Button>
           </form>
 
+          {supabaseAuthReady && (
+            <div className="space-y-3">
+              <div className="relative flex items-center justify-center">
+                <div className="w-full border-t border-[var(--vz-border)]" />
+                <span className="px-3 text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--vz-text-tertiary)] bg-[var(--vz-bg-surface)]">
+                  or
+                </span>
+                <div className="w-full border-t border-[var(--vz-border)]" />
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                loading={oauthBusy}
+                onClick={handleGoogleOAuth}
+                className="w-full"
+              >
+                {oauthBusy ? 'Redirecting to Google…' : 'Continue with Google'}
+              </Button>
+            </div>
+          )}
+
           <div className="pt-4 border-t border-[var(--vz-border)] flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[var(--vz-text-secondary)]">
             <Link href="/signup" className="text-[var(--vz-accent)] hover:underline">
               Create account
             </Link>
+            <Link href="/app/forgot-password" className="hover:text-[var(--vz-text-primary)] transition-colors">
+              Forgot password?
+            </Link>
             <Link href="/client-access" className="hover:text-[var(--vz-text-primary)] transition-colors">
-              Enter client access code
+              Client access code
             </Link>
           </div>
         </Surface>

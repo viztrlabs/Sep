@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { motion } from 'motion/react';
@@ -8,6 +8,9 @@ import { ArrowRight, Box, Compass, QrCode } from 'lucide-react';
 import { XR_WORLD_SERVICES } from '@/data/viztr-catalog';
 import { useAppStore } from '@/lib/store';
 import SpatialMediaCard from '@/components/ui/SpatialMediaCard';
+import LiveXRWorldDashboard from '@/components/landing/LiveXRWorldDashboard';
+import SpatialQRPopover, { type SpatialQRTarget } from '@/components/landing/SpatialQRPopover';
+import type { UnifiedServiceMode } from '@/components/landing/ServiceTickerStrip';
 
 const COMPARISON_ROWS = [
   {
@@ -34,6 +37,8 @@ const COMPARISON_ROWS = [
 
 export default function XRWorldHubPage() {
   const { openModelViewer, openPanorama } = useAppStore();
+  const [activeService, setActiveService] = useState<UnifiedServiceMode>('vizsplat');
+  const [qrTarget, setQrTarget] = useState<SpatialQRTarget | null>(null);
 
   return (
     <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]">
@@ -106,6 +111,13 @@ export default function XRWorldHubPage() {
           </motion.div>
         </div>
       </section>
+
+      {/* LIVE SPATIAL & STUDIO RUNTIME (SparkJS 2.0 LoD + IWSDK Spatial UI + Universal Import) */}
+      <LiveXRWorldDashboard
+        activeService={activeService}
+        onSelectService={setActiveService}
+        onOpenQR={setQrTarget}
+      />
 
       {/* 5 OFFICIAL XR WORLD SERVICES (2+3 BENTO OF FULL-BLEED ANIMATED CARDS) */}
       <section className="py-20 sm:py-24 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto">
@@ -218,6 +230,7 @@ export default function XRWorldHubPage() {
           </div>
         </div>
       </section>
+      <SpatialQRPopover target={qrTarget} onClose={() => setQrTarget(null)} />
     </main>
   );
 }

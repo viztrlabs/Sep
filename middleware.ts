@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { normalizeUserRole, type CanonicalRole } from '@/lib/rbac';
+import { updateSupabaseSession, type SupabaseMiddlewareSession } from '@/lib/supabase/middleware';
 import {
   isFrontendPreviewEnabled,
   isValidPreviewRole,
@@ -46,7 +47,20 @@ function applySecurityHeaders(response: NextResponse): NextResponse {
   return response;
 }
 
-function redirectTo(req: NextRequest, targetPath: string, params?: Record<string, string>): NextResponse {
+function mergeSupabaseCookies(from: NextResponse | undefined, to: NextResponse): NextResponse {
+  if (!from) return to;
+  for (const cookie of from.cookies.getAll()) {
+    to.cookies.set(cookie);
+  }
+  return to;
+}
+
+function redirectTo(
+  req: NextRequest,
+  targetPath: string,
+  params?: Record<string, string>,
+  sbResponse?: NextResponse
+): NextResponse {
   const url = new URL(req.url);
   url.pathname = targetPath;
   url.search = '';
@@ -55,7 +69,7 @@ function redirectTo(req: NextRequest, targetPath: string, params?: Record<string
       url.searchParams.set(k, v);
     }
   }
-  return applySecurityHeaders(NextResponse.redirect(url));
+  return applySecurityHeaders(mergeSupabaseCookies(sbResponse, NextResponse.redirect(url)));
 }
 
 function roleRedirectTarget(role: CanonicalRole): string {
@@ -66,31 +80,87 @@ function roleRedirectTarget(role: CanonicalRole): string {
   return '/login';
 }
 
-async function readSessionToken(req: NextRequest): Promise<{ id: string; role: CanonicalRole } | null> {
+async function resolveSupabaseProfileRole(userId: string, fallbackAppRole: string | null): Promise<{ role: CanonicalRole; active: boolean }> {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  if (supabaseUrl && serviceKey) {
+    try {
+      const res = await fetch(
+        `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=role,status&limit=1`,
+        {
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+          },
+          cache: 'no-store',
+        }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{ role?: string; status?: string }>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          const row = rows[0];
+          if (row.status && row.status !== 'active') {
+            return { role: 'public', active: false };
+          }
+          if (row.role) {
+            return { role: normalizeUserRole(row.role), active: true };
+          }
+        }
+      }
+    } catch {
+      // Fall back to verified JWT app_metadata role below
+    }
+  }
+
+  const normalized = fallbackAppRole ? normalizeUserRole(fallbackAppRole) : 'client';
+  return { role: normalized === 'public' ? 'client' : normalized, active: true };
+}
+
+async function readSessionToken(
+  req: NextRequest,
+  sbSession?: SupabaseMiddlewareSession
+): Promise<{ id: string; role: CanonicalRole } | null> {
   try {
     const token = await getToken({
       req,
       secret: process.env.NEXTAUTH_SECRET,
     });
-    if (!token) return null;
-    if ((token as any).authError === 'RefreshAccessTokenError') return null;
-    const id = String(token.sub || (token as any).id || '');
-    if (!id) return null;
-    return {
-      id,
-      role: normalizeUserRole((token as any).role),
-    };
+    if (token) {
+      if ((token as any).authError === 'RefreshAccessTokenError') return null;
+      const id = String(token.sub || (token as any).id || '');
+      if (id) {
+        return {
+          id,
+          role: normalizeUserRole((token as any).role),
+        };
+      }
+    }
   } catch {
-    return null;
+    // Fall through to @supabase/ssr session check
   }
+
+  if (sbSession?.userId) {
+    const resolved = await resolveSupabaseProfileRole(sbSession.userId, sbSession.appRole);
+    if (!resolved.active) return null;
+    return {
+      id: sbSession.userId,
+      role: resolved.role,
+    };
+  }
+
+  return null;
 }
 
 /**
  * Non-production Frontend Preview session fallback for UI page routes ONLY.
  * Strictly disabled in production and NEVER used on /api/admin/* endpoints.
  */
-async function readPageSession(req: NextRequest): Promise<{ id: string; role: CanonicalRole } | null> {
-  const session = await readSessionToken(req);
+async function readPageSession(
+  req: NextRequest,
+  sbSession?: SupabaseMiddlewareSession
+): Promise<{ id: string; role: CanonicalRole } | null> {
+  const session = await readSessionToken(req, sbSession);
   if (session) return session;
   if (!isFrontendPreviewEnabled()) return null;
 
@@ -128,6 +198,10 @@ export async function middleware(req: NextRequest) {
     return applySecurityHeaders(NextResponse.redirect(url, 308));
   }
 
+  // Refresh any @supabase/ssr session cookie and inspect verified claims
+  const sbSession = await updateSupabaseSession(req);
+  const nextWithSupabase = () => applySecurityHeaders(sbSession.response);
+
   // 2. Fail-closed edge guard for privileged /api/admin/* endpoints
   // Removes the legacy unverified 28-char Bearer passthrough.
   if (pathname.startsWith('/api/admin/')) {
@@ -143,10 +217,10 @@ export async function middleware(req: NextRequest) {
         );
       }
       // Valid 3-segment JWT proceeds to route handler for cryptographic Supabase & DB role verification
-      return applySecurityHeaders(NextResponse.next());
+      return nextWithSupabase();
     }
 
-    const session = await readSessionToken(req);
+    const session = await readSessionToken(req, sbSession);
     if (!session) {
       return applySecurityHeaders(
         NextResponse.json(
@@ -165,45 +239,50 @@ export async function middleware(req: NextRequest) {
       );
     }
 
-    return applySecurityHeaders(NextResponse.next());
+    return nextWithSupabase();
   }
 
   // 3. Super Admin routes (/super-admin/* and /app/super-admin/*) — fail closed
   if (pathname.startsWith('/super-admin') || pathname.startsWith('/app/super-admin')) {
-    const session = await readPageSession(req);
+    const session = await readPageSession(req, sbSession);
     if (!session) {
-      return redirectTo(req, '/login', { callbackUrl: pathname });
+      return redirectTo(req, '/login', { callbackUrl: pathname }, sbSession.response);
     }
     if (session.role !== 'super_admin') {
       const target = roleRedirectTarget(session.role);
-      return redirectTo(req, target, target === '/login' ? { error: 'admin_only' } : undefined);
+      return redirectTo(
+        req,
+        target,
+        target === '/login' ? { error: 'admin_only' } : undefined,
+        sbSession.response
+      );
     }
-    return applySecurityHeaders(NextResponse.next());
+    return nextWithSupabase();
   }
 
   // 4. Role-based redirect entrypoint (/app/dashboard)
   if (pathname === '/app/dashboard') {
-    const session = await readPageSession(req);
+    const session = await readPageSession(req, sbSession);
     if (!session) {
-      return redirectTo(req, '/login', { callbackUrl: pathname });
+      return redirectTo(req, '/login', { callbackUrl: pathname }, sbSession.response);
     }
-    return redirectTo(req, roleRedirectTarget(session.role));
+    return redirectTo(req, roleRedirectTarget(session.role), undefined, sbSession.response);
   }
 
   // 4b. Unified User Account & Profile workspace (/app/account/*) — any authenticated role
   if (pathname === '/app/account' || pathname.startsWith('/app/account/')) {
-    const session = await readPageSession(req);
+    const session = await readPageSession(req, sbSession);
     if (!session) {
-      return redirectTo(req, '/login', { callbackUrl: pathname });
+      return redirectTo(req, '/login', { callbackUrl: pathname }, sbSession.response);
     }
-    return applySecurityHeaders(NextResponse.next());
+    return nextWithSupabase();
   }
 
   // 5. Project editor dashboards under /admin/projects/[id]/editor-dashboard/* (staff: editor/team+)
   if (/^\/admin\/projects\/[^/]+\/editor-dashboard(\/|$)/.test(pathname)) {
-    const session = await readPageSession(req);
+    const session = await readPageSession(req, sbSession);
     if (!session) {
-      return redirectTo(req, '/login', { callbackUrl: pathname });
+      return redirectTo(req, '/login', { callbackUrl: pathname }, sbSession.response);
     }
     if (
       session.role !== 'super_admin' &&
@@ -211,9 +290,9 @@ export async function middleware(req: NextRequest) {
       session.role !== 'editor' &&
       session.role !== 'team'
     ) {
-      return redirectTo(req, roleRedirectTarget(session.role));
+      return redirectTo(req, roleRedirectTarget(session.role), undefined, sbSession.response);
     }
-    return applySecurityHeaders(NextResponse.next());
+    return nextWithSupabase();
   }
 
   // 6. Admin routes (/admin, /admin/*, /app/admin, /app/admin/*) — fail closed
@@ -223,14 +302,14 @@ export async function middleware(req: NextRequest) {
     pathname === '/app/admin' ||
     pathname.startsWith('/app/admin/')
   ) {
-    const session = await readPageSession(req);
+    const session = await readPageSession(req, sbSession);
     if (!session) {
-      return redirectTo(req, '/login', { callbackUrl: pathname });
+      return redirectTo(req, '/login', { callbackUrl: pathname }, sbSession.response);
     }
     if (session.role !== 'super_admin' && session.role !== 'admin') {
-      return redirectTo(req, roleRedirectTarget(session.role));
+      return redirectTo(req, roleRedirectTarget(session.role), undefined, sbSession.response);
     }
-    return applySecurityHeaders(NextResponse.next());
+    return nextWithSupabase();
   }
 
   // 7. Staff / Editor / Builder / Creator workspaces — fail closed
@@ -246,9 +325,9 @@ export async function middleware(req: NextRequest) {
     pathname === '/creator' ||
     pathname.startsWith('/creator/')
   ) {
-    const session = await readPageSession(req);
+    const session = await readPageSession(req, sbSession);
     if (!session) {
-      return redirectTo(req, '/login', { callbackUrl: pathname });
+      return redirectTo(req, '/login', { callbackUrl: pathname }, sbSession.response);
     }
     if (
       session.role !== 'super_admin' &&
@@ -256,16 +335,16 @@ export async function middleware(req: NextRequest) {
       session.role !== 'editor' &&
       session.role !== 'team'
     ) {
-      return redirectTo(req, roleRedirectTarget(session.role));
+      return redirectTo(req, roleRedirectTarget(session.role), undefined, sbSession.response);
     }
-    return applySecurityHeaders(NextResponse.next());
+    return nextWithSupabase();
   }
 
   // 8. Client SaaS dashboard (/app/client/*) — fail closed
   if (pathname === '/app/client' || pathname.startsWith('/app/client/')) {
-    const session = await readPageSession(req);
+    const session = await readPageSession(req, sbSession);
     if (!session) {
-      return redirectTo(req, '/login', { callbackUrl: pathname });
+      return redirectTo(req, '/login', { callbackUrl: pathname }, sbSession.response);
     }
     if (
       session.role !== 'super_admin' &&
@@ -273,18 +352,18 @@ export async function middleware(req: NextRequest) {
       session.role !== 'client' &&
       session.role !== 'viewer'
     ) {
-      return redirectTo(req, roleRedirectTarget(session.role));
+      return redirectTo(req, roleRedirectTarget(session.role), undefined, sbSession.response);
     }
-    return applySecurityHeaders(NextResponse.next());
+    return nextWithSupabase();
   }
 
   // 9. Client portal (/client-dashboard/*) — allows authenticated client/admin OR signed portal cookie
   if (pathname === '/client-dashboard' || pathname.startsWith('/client-dashboard/')) {
-    const session = await readPageSession(req);
+    const session = await readPageSession(req, sbSession);
     const hasClientCookie = Boolean(req.cookies?.get?.('viztr-client-token')?.value);
 
     if (!session && !hasClientCookie) {
-      return redirectTo(req, '/client-access', { callbackUrl: pathname });
+      return redirectTo(req, '/client-access', { callbackUrl: pathname }, sbSession.response);
     }
 
     if (
@@ -294,12 +373,12 @@ export async function middleware(req: NextRequest) {
       session.role !== 'client' &&
       session.role !== 'viewer'
     ) {
-      return redirectTo(req, roleRedirectTarget(session.role));
+      return redirectTo(req, roleRedirectTarget(session.role), undefined, sbSession.response);
     }
-    return applySecurityHeaders(NextResponse.next());
+    return nextWithSupabase();
   }
 
-  return applySecurityHeaders(NextResponse.next());
+  return nextWithSupabase();
 }
 
 export const config = {

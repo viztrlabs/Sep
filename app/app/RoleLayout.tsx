@@ -9,6 +9,7 @@ import { useTheme } from '@/lib/theme-provider';
 import { useDashboardAnalytics } from '@/hooks/use-dashboard-analytics';
 import { ViztrLogoMark } from '@/components/ui/Logo';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
+import { createClient as createSupabaseBrowserClient, isSupabaseBrowserAuthReady } from '@/lib/supabase/client';
 import PreviewRoleBar from '@/components/dashboard/PreviewRoleBar';
 import {
   Activity,
@@ -174,9 +175,16 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
     .slice(0, 2)
     .toUpperCase();
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     clearPreviewRole();
     setUserMenuOpen(false);
+    if (isSupabaseBrowserAuthReady()) {
+      try {
+        await createSupabaseBrowserClient().auth.signOut();
+      } catch {
+        // Best-effort browser session clear
+      }
+    }
     if (session) {
       void signOut({ callbackUrl: '/login' });
     } else {

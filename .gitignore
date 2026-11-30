@@ -77,3 +77,5 @@ iwsdk-app/.github/
 
 # Stray Supabase CLI state from a mis-run link (nested dir)
 /supabase/supabase/
+
+certificates

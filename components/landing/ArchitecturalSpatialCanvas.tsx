@@ -5,15 +5,19 @@ import Image from 'next/image';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
 import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
 import { RotateCcw, Sun, Moon, Layers, ChevronDown, ChevronUp, Move3d } from 'lucide-react';
 import { UNIFIED_SPATIAL_NODES, type VRSceneLayerMode } from '@/lib/spatial-assets';
+import { VizSplatEngine } from '@/lib/xr/gaussian-splat-engine';
+import {
+  SpatialArchitecturalHud,
+  SpatialGrabbableManager,
+  type ArchitecturalFinishVariant,
+} from '@/lib/xr/iwsdk-spatial-ui';
+import { MultiFormatSpatialModelLoader } from '@/lib/xr/spatial-model-loader';
 
-export type { VRSceneLayerMode };
+export type { VRSceneLayerMode, ArchitecturalFinishVariant };
 export type SpatialLightingMode = 'twilight' | 'golden' | 'clay';
 export type CameraPresetKey = 'hero' | 'cantilever' | 'aerial' | 'living' | 'suite';
 export type SpatialRenderMode = 'architectural' | 'ar-sim' | 'vr' | 'splat';
@@ -69,6 +73,7 @@ export const VR_WAYPOINTS: VRWaypoint[] = [
 
 export interface SpatialViewportHandle {
   setLightingMode: (mode: SpatialLightingMode) => void;
+  setFinishVariant: (variant: ArchitecturalFinishVariant) => void;
   goToPreset: (preset: CameraPresetKey) => void;
   teleportToWaypoint: (waypointId: string) => void;
   setVrNavMode: (mode: VRNavMode) => void;
@@ -77,12 +82,21 @@ export interface SpatialViewportHandle {
   setArScaleMode: (mode: ARScaleMode) => void;
   loadModelUrl: (url: string, label?: string) => Promise<{ ok: boolean; triangles: number; error?: string }>;
   resetToProceduralModel: () => void;
+  loadSplatUrl: (
+    url: string,
+    label?: string
+  ) => Promise<{ ok: boolean; splatCount: number; format: string; error?: string }>;
+  resetSplatScene: () => Promise<void>;
   loadPanoramaUrl: (url: string) => void;
   launchWebXRSession: () => Promise<'started' | 'unsupported' | 'error'>;
   endWebXRSession: () => Promise<void>;
   launchWebXRARSession: (overlayRoot?: HTMLElement | null) => Promise<'started' | 'unsupported' | 'error'>;
   endWebXRARSession: () => Promise<void>;
   setSplatBudget: (budget: number) => void;
+  setSplatScale: (scale: number) => void;
+  setPointCloudMode: (enabled: boolean) => void;
+  setSplatAntialiasing: (aa: number) => void;
+  resetSceneAll: () => void;
   zoomBy: (factor: number) => void;
   setFov: (fov: number) => void;
   recenter: () => void;
@@ -96,11 +110,14 @@ export interface SpatialRuntimeTelemetry {
   isSoftwareGl: boolean;
   activeSplatCount: number;
   assetsLoaded: boolean;
+  assetLoadProgress: number | null;
   vrHeadsetSupported: boolean;
   vrSessionActive: boolean;
   vrLayerMode: VRSceneLayerMode;
+  finishVariant: ArchitecturalFinishVariant;
   cameraYawDeg: number;
   importedModelLabel: string | null;
+  importedSplatLabel: string | null;
   panoramaReady: boolean;
   arSupported: boolean;
   arSessionActive: boolean;
@@ -123,12 +140,16 @@ export interface ArchitecturalSpatialCanvasProps {
   showOrbitLines?: boolean;
   fov?: number;
   splatBudget?: number;
+  splatScale?: number;
+  pointCloudMode?: boolean;
+  splatAntialiasing?: number;
   hideInternalDock?: boolean;
   fallbackImage?: string;
   title?: string;
   onTelemetry?: (metrics: SpatialRuntimeTelemetry) => void;
   onWaypointChange?: (waypointId: string) => void;
   onLightingCycle?: (mode: SpatialLightingMode) => void;
+  onFinishChange?: (variant: ArchitecturalFinishVariant) => void;
 }
 
 export const CAMERA_PRESETS: Record<
@@ -142,6 +163,8 @@ export const CAMERA_PRESETS: Record<
   suite: { label: 'Master Suite', pos: [7.8, 6.4, 6.8], target: [1.6, 5.4, -0.4] },
 };
 
+const DEFAULT_SPLAT_URL = '/splats/pavilion-site.spz';
+
 const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
 const _zoomDir = new THREE.Vector3();
@@ -150,7 +173,6 @@ const _moveRight = new THREE.Vector3();
 const _moveDelta = new THREE.Vector3();
 const _worldUp = new THREE.Vector3(0, 1, 0);
 const _pointerNdc = new THREE.Vector2();
-const _camDir = new THREE.Vector3();
 const _arcStart = new THREE.Vector3();
 const _arcMid = new THREE.Vector3();
 const _arcPoint = new THREE.Vector3();
@@ -353,210 +375,6 @@ function createHumanScaleReference(): { group: THREE.Group; materials: THREE.Mat
   return { group, materials: [wireMat, ringMat, coreMat] };
 }
 
-interface GaussianSplatRig {
-  points: THREE.Points;
-  maxAllocated: number;
-  material: THREE.ShaderMaterial;
-  setDrawBudget: (requestedCount: number, isSoftwareGl: boolean) => number;
-  sortByCamera: (camPos: THREE.Vector3) => void;
-}
-
-function createGaussianSplatRig(isSoftwareGl: boolean, pixelRatio: number): GaussianSplatRig {
-  const maxAllocated = isSoftwareGl ? 24000 : 500000;
-  const positions = new Float32Array(maxAllocated * 3);
-  const colors = new Float32Array(maxAllocated * 3);
-  const scales = new Float32Array(maxAllocated);
-  const alphas = new Float32Array(maxAllocated);
-
-  let seed = 4219;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
-  const volumes: Array<{
-    cx: number;
-    cy: number;
-    cz: number;
-    sx: number;
-    sy: number;
-    sz: number;
-    rgb: [number, number, number];
-    weight: number;
-    scaleBase: number;
-    alphaBase: number;
-  }> = [
-    { cx: 0, cy: 0.35, cz: 0, sx: 13.8, sy: 0.68, sz: 9.8, rgb: [0.28, 0.33, 0.39], weight: 0.14, scaleBase: 1.15, alphaBase: 0.86 },
-    { cx: 1.8, cy: 0.72, cz: 3.1, sx: 8.3, sy: 0.14, sz: 2.35, rgb: [0.2, 0.78, 0.9], weight: 0.1, scaleBase: 0.95, alphaBase: 0.88 },
-    { cx: -1.1, cy: 2.6, cz: -2.95, sx: 8.5, sy: 3.65, sz: 0.65, rgb: [0.76, 0.74, 0.7], weight: 0.14, scaleBase: 1.0, alphaBase: 0.9 },
-    { cx: -0.2, cy: 2.6, cz: -0.4, sx: 7.6, sy: 3.2, sz: 4.2, rgb: [0.99, 0.72, 0.4], weight: 0.18, scaleBase: 1.05, alphaBase: 0.78 },
-    { cx: 0.9, cy: 4.45, cz: -0.15, sx: 12.4, sy: 0.48, sz: 6.3, rgb: [0.86, 0.84, 0.8], weight: 0.13, scaleBase: 0.95, alphaBase: 0.92 },
-    { cx: 2.1, cy: 5.95, cz: -0.5, sx: 7.9, sy: 2.68, sz: 4.45, rgb: [0.64, 0.76, 0.85], weight: 0.15, scaleBase: 1.0, alphaBase: 0.82 },
-    { cx: 0.2, cy: 2.55, cz: 1.76, sx: 7.6, sy: 3.45, sz: 0.18, rgb: [0.44, 0.88, 0.96], weight: 0.08, scaleBase: 0.85, alphaBase: 0.62 },
-    { cx: -7.2, cy: 2.6, cz: -0.4, sx: 2.4, sy: 4.5, sz: 5.4, rgb: [0.22, 0.46, 0.38], weight: 0.04, scaleBase: 1.35, alphaBase: 0.76 },
-    { cx: 7.9, cy: 2.5, cz: -1.1, sx: 2.2, sy: 4.2, sz: 4.8, rgb: [0.24, 0.48, 0.4], weight: 0.04, scaleBase: 1.35, alphaBase: 0.76 },
-  ];
-
-  const cumulative: number[] = [];
-  let sumW = 0;
-  for (const v of volumes) {
-    sumW += v.weight;
-    cumulative.push(sumW);
-  }
-
-  for (let i = 0; i < maxAllocated; i++) {
-    const rPick = rand() * sumW;
-    let vIdx = 0;
-    while (vIdx < cumulative.length - 1 && rPick > cumulative[vIdx]) {
-      vIdx++;
-    }
-    const vol = volumes[vIdx];
-
-    const shell = rand() > 0.28;
-    let dx = (rand() - 0.5) * vol.sx;
-    let dy = (rand() - 0.5) * vol.sy;
-    let dz = (rand() - 0.5) * vol.sz;
-    if (shell) {
-      const face = Math.floor(rand() * 3);
-      if (face === 0) dx = (rand() > 0.5 ? 0.5 : -0.5) * vol.sx + (rand() - 0.5) * 0.14;
-      if (face === 1) dy = (rand() > 0.5 ? 0.5 : -0.5) * vol.sy + (rand() - 0.5) * 0.14;
-      if (face === 2) dz = (rand() > 0.5 ? 0.5 : -0.5) * vol.sz + (rand() - 0.5) * 0.14;
-    }
-
-    positions[i * 3] = vol.cx + dx;
-    positions[i * 3 + 1] = vol.cy + dy;
-    positions[i * 3 + 2] = vol.cz + dz;
-
-    const jitter = (rand() - 0.5) * 0.14;
-    colors[i * 3] = Math.min(1, Math.max(0, vol.rgb[0] + jitter));
-    colors[i * 3 + 1] = Math.min(1, Math.max(0, vol.rgb[1] + jitter));
-    colors[i * 3 + 2] = Math.min(1, Math.max(0, vol.rgb[2] + jitter));
-
-    scales[i] = vol.scaleBase * (0.65 + rand() * 0.85);
-    alphas[i] = vol.alphaBase * (0.72 + rand() * 0.28);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.setAttribute('aScale', new THREE.BufferAttribute(scales, 1));
-  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
-
-  const indices = new Uint32Array(maxAllocated);
-  for (let i = 0; i < maxAllocated; i++) indices[i] = i;
-  const indexAttr = new THREE.BufferAttribute(indices, 1);
-  geo.setIndex(indexAttr);
-
-  const material = new THREE.ShaderMaterial({
-    uniforms: {
-      uPointScale: { value: (isSoftwareGl ? 72.0 : 48.0) * pixelRatio },
-      uOpacityBoost: { value: 0.92 },
-    },
-    vertexShader: `
-      attribute float aScale;
-      attribute float aAlpha;
-      varying vec3 vColor;
-      varying float vAlpha;
-      uniform float uPointScale;
-      void main() {
-        vColor = color;
-        vAlpha = aAlpha;
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        float dist = max(1.2, -mvPosition.z);
-        gl_PointSize = clamp((uPointScale * aScale) / dist, 1.4, 24.0);
-        gl_Position = projectionMatrix * mvPosition;
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vColor;
-      varying float vAlpha;
-      uniform float uOpacityBoost;
-      void main() {
-        vec2 c = gl_PointCoord * 2.0 - 1.0;
-        float r2 = dot(c, c);
-        if (r2 > 1.0) discard;
-        float gauss = exp(-3.8 * r2);
-        float alpha = gauss * vAlpha * uOpacityBoost;
-        if (alpha < 0.03) discard;
-        gl_FragColor = vec4(vColor, alpha);
-      }
-    `,
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.NormalBlending,
-  });
-
-  const points = new THREE.Points(geo, material);
-  points.visible = false;
-  points.frustumCulled = false;
-
-  let currentDrawCount = Math.min(180000, maxAllocated);
-  geo.setDrawRange(0, currentDrawCount);
-
-  const BUCKET_COUNT = 256;
-  const bucketCounts = new Int32Array(BUCKET_COUNT);
-  const bucketOffsets = new Int32Array(BUCKET_COUNT);
-  const lastSortDir = new THREE.Vector3(0, 0, 1);
-
-  const sortByCamera = (camPos: THREE.Vector3) => {
-    _camDir.copy(camPos).normalize();
-    if (_camDir.dot(lastSortDir) > 0.965) return;
-    lastSortDir.copy(_camDir);
-
-    const n = currentDrawCount;
-    const dx = _camDir.x;
-    const dy = _camDir.y;
-    const dz = _camDir.z;
-
-    bucketCounts.fill(0);
-    const minProj = -14.0;
-    const invRange = (BUCKET_COUNT - 1) / 28.0;
-
-    for (let i = 0; i < n; i++) {
-      const p = positions[i * 3] * dx + positions[i * 3 + 1] * dy + positions[i * 3 + 2] * dz;
-      const b = Math.min(BUCKET_COUNT - 1, Math.max(0, ((p - minProj) * invRange) | 0));
-      bucketCounts[b]++;
-    }
-
-    let running = 0;
-    for (let b = 0; b < BUCKET_COUNT; b++) {
-      bucketOffsets[b] = running;
-      running += bucketCounts[b];
-    }
-
-    for (let i = 0; i < n; i++) {
-      const p = positions[i * 3] * dx + positions[i * 3 + 1] * dy + positions[i * 3 + 2] * dz;
-      const b = Math.min(BUCKET_COUNT - 1, Math.max(0, ((p - minProj) * invRange) | 0));
-      indices[bucketOffsets[b]++] = i;
-    }
-
-    indexAttr.needsUpdate = true;
-  };
-
-  const setDrawBudget = (requestedCount: number, softGl: boolean): number => {
-    const clampedRequest = Math.min(500000, Math.max(50000, Math.round(requestedCount)));
-    const drawCount = softGl
-      ? Math.min(maxAllocated, Math.max(6000, Math.round((clampedRequest / 500000) * maxAllocated)))
-      : Math.min(maxAllocated, clampedRequest);
-    currentDrawCount = drawCount;
-    geo.setDrawRange(0, drawCount);
-    const densityRatio = (clampedRequest - 50000) / 450000;
-    const baseSize = softGl ? 74.0 : 58.0 - densityRatio * 20.0;
-    material.uniforms.uPointScale.value = baseSize * pixelRatio;
-    lastSortDir.set(0, 0, 0);
-    return softGl ? clampedRequest : drawCount;
-  };
-
-  return {
-    points,
-    maxAllocated,
-    material,
-    setDrawBudget,
-    sortByCamera,
-  };
-}
-
 const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, ArchitecturalSpatialCanvasProps>(
   function ArchitecturalSpatialCanvas(
     {
@@ -574,12 +392,16 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       showOrbitLines = false,
       fov = 42,
       splatBudget = 200000,
+      splatScale = 1.0,
+      pointCloudMode = false,
+      splatAntialiasing = 0.35,
       hideInternalDock = false,
       fallbackImage = '/images/viztr/hero-pavilion.jpg',
       title = 'Nordic Cliffside Pavilion · Real-Time WebGL',
       onTelemetry,
       onWaypointChange,
       onLightingCycle,
+      onFinishChange,
     },
     ref
   ) {
@@ -594,9 +416,12 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
     onWaypointChangeRef.current = onWaypointChange;
     const onLightingCycleRef = useRef(onLightingCycle);
     onLightingCycleRef.current = onLightingCycle;
+    const onFinishChangeRef = useRef(onFinishChange);
+    onFinishChangeRef.current = onFinishChange;
 
     const controlsApiRef = useRef<{
       setMode: (mode: SpatialLightingMode) => void;
+      setFinishVariant: (variant: ArchitecturalFinishVariant) => void;
       setRenderMode: (mode: SpatialRenderMode, force?: boolean) => void;
       setVrNavMode: (mode: VRNavMode) => void;
       setVrEyeLevel: (level: VREyeLevel) => void;
@@ -605,6 +430,11 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       setGyroEnabled: (enabled: boolean) => void;
       loadModelUrl: (url: string, label?: string) => Promise<{ ok: boolean; triangles: number; error?: string }>;
       resetToProceduralModel: () => void;
+      loadSplatUrl: (
+        url: string,
+        label?: string
+      ) => Promise<{ ok: boolean; splatCount: number; format: string; error?: string }>;
+      resetSplatScene: () => Promise<void>;
       loadPanoramaUrl: (url: string) => void;
       setOrbitVisible: (visible: boolean) => void;
       goToPreset: (preset: CameraPresetKey) => void;
@@ -614,6 +444,10 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       launchWebXRARSession: (overlayRoot?: HTMLElement | null) => Promise<'started' | 'unsupported' | 'error'>;
       endWebXRARSession: () => Promise<void>;
       setSplatBudget: (budget: number) => void;
+      setSplatScale: (scale: number) => void;
+      setPointCloudMode: (enabled: boolean) => void;
+      setSplatAntialiasing: (aa: number) => void;
+      resetSceneAll: () => void;
       zoomBy: (factor: number) => void;
       setFov: (nextFov: number) => void;
     } | null>(null);
@@ -622,6 +456,9 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       setLightingMode: (mode) => {
         setLightingMode(mode);
         controlsApiRef.current?.setMode(mode);
+      },
+      setFinishVariant: (variant) => {
+        controlsApiRef.current?.setFinishVariant(variant);
       },
       goToPreset: (preset) => {
         setActivePreset(preset);
@@ -649,6 +486,15 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       resetToProceduralModel: () => {
         controlsApiRef.current?.resetToProceduralModel();
       },
+      loadSplatUrl: async (url, label) => {
+        if (!controlsApiRef.current) {
+          return { ok: false, splatCount: 0, format: 'splat', error: 'WebGL runtime not mounted' };
+        }
+        return controlsApiRef.current.loadSplatUrl(url, label);
+      },
+      resetSplatScene: async () => {
+        await controlsApiRef.current?.resetSplatScene();
+      },
       loadPanoramaUrl: (url) => {
         controlsApiRef.current?.loadPanoramaUrl(url);
       },
@@ -668,6 +514,18 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       },
       setSplatBudget: (budget) => {
         controlsApiRef.current?.setSplatBudget(budget);
+      },
+      setSplatScale: (scale) => {
+        controlsApiRef.current?.setSplatScale(scale);
+      },
+      setPointCloudMode: (enabled) => {
+        controlsApiRef.current?.setPointCloudMode(enabled);
+      },
+      setSplatAntialiasing: (aa) => {
+        controlsApiRef.current?.setSplatAntialiasing(aa);
+      },
+      resetSceneAll: () => {
+        controlsApiRef.current?.resetSceneAll();
       },
       zoomBy: (factor) => {
         controlsApiRef.current?.zoomBy(factor);
@@ -1257,19 +1115,49 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         cameraRig.add(hand);
       });
 
-      // Multi-Format Ingestion Loaders (GLTF + Draco + KTX2 + 360° TextureLoader)
-      let gltfLoader: GLTFLoader | null = null;
-      let dracoLoader: DRACOLoader | null = null;
-      let ktx2Loader: KTX2Loader | null = null;
+      // Multi-Format Ingestion Loaders (.glb/.gltf/.usdz/.obj/.fbx + 360° TextureLoader + SparkJS 2.0 VizSplatEngine)
+      const multiModelLoader = new MultiFormatSpatialModelLoader(renderer);
       const textureLoader = new THREE.TextureLoader();
       textureLoader.setCrossOrigin('anonymous');
       let vrPanoramaTex: THREE.Texture | null = null;
       let loadedPanoramaUrl = '';
       let panoramaReady = false;
       let importedModelLabel: string | null = null;
+      let importedSplatLabel: string | null = null;
+      let assetLoadProgress: number | null = null;
+      let currentFinishVariant: ArchitecturalFinishVariant = 'travertine';
 
-      // Lazy-created VizSplat 3D Gaussian Splatting Rig
-      let splatRig: GaussianSplatRig | null = null;
+      // Invisible metric floor collider paired with imported GLB/GLTF/OBJ/FBX/USDZ and Gaussian Splats (.spz/.ply/.splat/.sog/.ksplat)
+      const invisibleFloorColliderGeo = new THREE.PlaneGeometry(40, 40);
+      const invisibleFloorColliderMat = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        colorWrite: false,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const invisibleFloorCollider = new THREE.Mesh(invisibleFloorColliderGeo, invisibleFloorColliderMat);
+      invisibleFloorCollider.rotation.x = -Math.PI / 2;
+      invisibleFloorCollider.position.y = 0.005;
+      invisibleFloorCollider.name = 'viztr-invisible-floor-collider';
+      scene.add(invisibleFloorCollider);
+      baseTeleportableFloors.push(invisibleFloorCollider);
+      teleportableFloors.push(invisibleFloorCollider);
+
+      // True 3D Gaussian Splatting Engine (SparkJS 2.0 LoD + krpano tuning + covariance fallback)
+      const splatEngine = new VizSplatEngine(renderer, isSoftwareGl, {
+        onDirty: () => requestRender(),
+        onProgress: (pct) => {
+          assetLoadProgress = pct >= 100 ? null : pct;
+          emitTelemetry(isSoftwareGl ? 30 : 60);
+        },
+      });
+      scene.add(splatEngine.rootGroup);
+
+      // IWSDK Grabbable Architectural Interior Props (Lounge Chair, Travertine Coffee Table, Lighting Probe Sphere)
+      const grabbableManager = new SpatialGrabbableManager(() => requestRender());
+      pavilion.add(grabbableManager.propsGroup);
+
       let currentRenderMode: SpatialRenderMode = renderMode;
       let currentArScaleMode: ARScaleMode = arScaleMode;
       let currentLightingMode: SpatialLightingMode = initialMode;
@@ -1279,6 +1167,9 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       let currentGyroEnabled = gyroEnabled;
       let currentFloorY = 0.0;
       let activeSplatCount = splatBudget;
+      let currentSplatScale = splatScale;
+      let currentPointCloudMode = pointCloudMode;
+      let currentSplatAntialiasing = splatAntialiasing;
       let vrHeadsetSupported = false;
       let vrSessionActive = false;
       let arSupported = false;
@@ -1289,15 +1180,6 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       let arHitTestSource: WebXRHitTestSourceLike | null = null;
 
       const getEyeHeightOffset = () => (currentVrEyeLevel === 'standing' ? 1.6 : 1.15);
-
-      const ensureSplatRig = () => {
-        if (!splatRig) {
-          splatRig = createGaussianSplatRig(isSoftwareGl, pixelRatio);
-          scene.add(splatRig.points);
-          activeSplatCount = splatRig.setDrawBudget(activeSplatCount, isSoftwareGl);
-        }
-        return splatRig;
-      };
 
       let frameId = 0;
       let renderBusy = false;
@@ -1321,19 +1203,23 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       };
 
       const emitTelemetry = (fpsVal: number) => {
+        const engineCount = splatEngine.splatCount;
         onTelemetryRef.current?.({
           fps: fpsVal,
           frameTimeMs: Number(lastFrameMs.toFixed(1)),
           webgl2,
           webgpuSupported,
           isSoftwareGl,
-          activeSplatCount,
-          assetsLoaded: true,
+          activeSplatCount: engineCount > 0 ? engineCount : activeSplatCount,
+          assetsLoaded: assetLoadProgress === null,
+          assetLoadProgress,
           vrHeadsetSupported,
           vrSessionActive,
           vrLayerMode: currentVrLayerMode,
+          finishVariant: currentFinishVariant,
           cameraYawDeg: computeCameraYawDeg(),
           importedModelLabel,
+          importedSplatLabel,
           panoramaReady,
           arSupported,
           arSessionActive,
@@ -1341,6 +1227,45 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           arModelPlaced,
         });
       };
+
+      const applyFinishVariant = (variant: ArchitecturalFinishVariant) => {
+        currentFinishVariant = variant;
+        grabbableManager.switchFinish(variant);
+        if (variant === 'travertine') {
+          concreteMat.color.set('#C6C2B9');
+          timberMat.color.set('#8C6A4A');
+          timberMat.roughness = 0.64;
+        } else {
+          concreteMat.color.set('#9E9689');
+          timberMat.color.set('#442818');
+          timberMat.roughness = 0.44;
+        }
+        spatialHud.setState({ finishVariant: variant });
+        onFinishChangeRef.current?.(variant);
+        emitTelemetry(isSoftwareGl ? 30 : 60);
+        requestRender();
+      };
+
+      const spatialHud = new SpatialArchitecturalHud(renderer, {
+        onToggleLighting: () => {
+          const nextLight: SpatialLightingMode =
+            currentLightingMode === 'twilight'
+              ? 'golden'
+              : currentLightingMode === 'golden'
+              ? 'clay'
+              : 'twilight';
+          applyLightingMode(nextLight);
+          onLightingCycleRef.current?.(nextLight);
+        },
+        onSwitchFinish: () => {
+          applyFinishVariant(currentFinishVariant === 'travertine' ? 'walnut' : 'travertine');
+        },
+        onResetScene: () => {
+          resetSceneAll();
+        },
+        onRequestRender: () => requestRender(),
+      });
+      scene.add(spatialHud.group);
 
       // Load and cleanly swap 360° equirectangular panorama texture onto VR Photo Sphere
       const loadPanoramaUrl = (url: string) => {
@@ -1372,7 +1297,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         );
       };
 
-      // Dispose any previously imported .glb/.gltf model cleanly to prevent WebGL leaks
+      // Dispose any previously imported .glb/.gltf/.usdz/.obj/.fbx model cleanly to prevent WebGL leaks
       const disposeImportedModel = () => {
         importedModelGroup.traverse((obj) => {
           if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
@@ -1405,24 +1330,15 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         label?: string
       ): Promise<{ ok: boolean; triangles: number; error?: string }> => {
         try {
-          if (!gltfLoader) {
-            gltfLoader = new GLTFLoader();
-            dracoLoader = new DRACOLoader();
-            dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
-            gltfLoader.setDRACOLoader(dracoLoader);
-
-            ktx2Loader = new KTX2Loader();
-            ktx2Loader.setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/');
-            ktx2Loader.detectSupport(renderer);
-            gltfLoader.setKTX2Loader(ktx2Loader);
-          }
-
-          const gltf = await gltfLoader.loadAsync(url);
+          assetLoadProgress = 5;
+          emitTelemetry(isSoftwareGl ? 30 : 60);
+          const { root } = await multiModelLoader.load(url, label, (pct) => {
+            assetLoadProgress = pct >= 100 ? null : pct;
+            emitTelemetry(isSoftwareGl ? 30 : 60);
+          });
           if (!hardwareProbeMounted) return { ok: false, triangles: 0, error: 'Unmounted' };
 
           disposeImportedModel();
-
-          const root = gltf.scene;
           root.updateMatrixWorld(true);
 
           // Enforce strict 1:1 metric scale (1 unit = 1 meter); only normalize obvious mm/cm exports (>250m)
@@ -1467,7 +1383,9 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
               // Wireframe edge overlay for Clay & Hybrid VR modes
               const edges = new THREE.EdgesGeometry(geom, 24);
               const wire = new THREE.LineSegments(edges, wireframeMat);
-              wire.visible = currentLightingMode === 'clay' || (currentRenderMode === 'vr' && currentVrLayerMode === 'hybrid-overlay');
+              wire.visible =
+                currentLightingMode === 'clay' ||
+                (currentRenderMode === 'vr' && currentVrLayerMode === 'hybrid-overlay');
               child.add(wire);
               importedWireframeOverlays.push(wire);
             }
@@ -1476,7 +1394,9 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           importedModelGroup.add(root);
           importedModelGroup.visible = true;
           proceduralPavilionGroup.visible = false;
+          grabbableManager.propsGroup.visible = false;
           importedModelLabel = label || 'Imported 1:1 Metric 3D Asset';
+          assetLoadProgress = null;
           applyLightingMode(currentLightingMode);
           if (currentRenderMode === 'vr') {
             applyVrLayerMode(currentVrLayerMode);
@@ -1485,6 +1405,8 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           requestRender();
           return { ok: true, triangles };
         } catch (err) {
+          assetLoadProgress = null;
+          emitTelemetry(isSoftwareGl ? 30 : 60);
           return {
             ok: false,
             triangles: 0,
@@ -1497,11 +1419,60 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         disposeImportedModel();
         importedModelGroup.visible = false;
         proceduralPavilionGroup.visible = true;
+        grabbableManager.propsGroup.visible = true;
         importedModelLabel = null;
         applyLightingMode(currentLightingMode);
         if (currentRenderMode === 'vr') {
           applyVrLayerMode(currentVrLayerMode);
         }
+        emitTelemetry(isSoftwareGl ? 30 : 60);
+        requestRender();
+      };
+
+      const loadSplatUrl = async (
+        url: string,
+        label?: string
+      ): Promise<{ ok: boolean; splatCount: number; format: string; error?: string }> => {
+        await splatEngine.setVisible(true);
+        const res = await splatEngine.loadSplatUrl(url, label);
+        if (res.ok) {
+          importedSplatLabel = label || url;
+          activeSplatCount = res.splatCount;
+          splatEngine.applyTuning({
+            splatScale: currentSplatScale,
+            pointCloudMode: currentPointCloudMode,
+            antialiasing: currentSplatAntialiasing,
+            budget: activeSplatCount,
+          });
+
+          // Auto-center the camera on the loaded splat's bounding sphere so the
+          // capture is framed on first load regardless of its world-space origin.
+          try {
+            const mesh = splatEngine.splatMesh;
+            if (mesh && typeof mesh.getBoundingBox === 'function') {
+              const box = mesh.getBoundingBox(true);
+              const size = box.getSize(new THREE.Vector3());
+              if (size.lengthSq() > 0.001) {
+                const center = box.getCenter(new THREE.Vector3());
+                controls.target.copy(center);
+                camera.position.set(center.x + 8, center.y + 4, center.z + 12);
+                controls.update();
+              }
+            }
+          } catch {
+            // Bounds may compute lazily for streaming LoD splats; skip recentering.
+          }
+        }
+        assetLoadProgress = null;
+        emitTelemetry(isSoftwareGl ? 30 : 60);
+        requestRender();
+        return res;
+      };
+
+      const resetSplatScene = async () => {
+        await splatEngine.mountBuiltInArchitecturalSplat();
+        importedSplatLabel = null;
+        activeSplatCount = splatEngine.splatCount || splatBudget;
         emitTelemetry(isSoftwareGl ? 30 : 60);
         requestRender();
       };
@@ -1614,6 +1585,39 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           interiorWarmLight.intensity = 0;
           salonFillLight.intensity = 0;
           renderer.toneMappingExposure = 1.05;
+        }
+        spatialHud.setState({ lightingMode: mode });
+        requestRender();
+      };
+
+      const anchorSpatialHud = () => {
+        if (vrSessionActive) {
+          cameraRig.getWorldDirection(_moveForward);
+          spatialHud.anchorInFrontOf(cameraRig.position, _moveForward, currentFloorY);
+        } else {
+          camera.getWorldDirection(_moveForward);
+          spatialHud.anchorInFrontOf(camera.position, _moveForward, currentFloorY);
+        }
+      };
+
+      const resetSceneAll = () => {
+        applyLightingMode('twilight');
+        onLightingCycleRef.current?.('twilight');
+        applyFinishVariant('travertine');
+        grabbableManager.resetAll();
+        if (importedModelLabel) {
+          resetToProceduralModel();
+        }
+        if (currentRenderMode === 'vr') {
+          teleportToWaypoint('salon');
+        } else {
+          _targetPos.set(...CAMERA_PRESETS.hero.pos);
+          _targetLook.set(...CAMERA_PRESETS.hero.target);
+          transitionActive = !isSoftwareGl;
+          if (isSoftwareGl) {
+            camera.position.copy(_targetPos);
+            controls.target.copy(_targetLook);
+          }
         }
         requestRender();
       };
@@ -1797,22 +1801,34 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         const isAr = nextMode === 'ar-sim';
         const isVr = nextMode === 'vr';
 
+        // When entering VizSplat mode with no imported splat yet, fall back to the
+        // validated local .spz asset instead of an unbundled / remote .sog file.
+        if (isSplat && !importedSplatLabel) {
+          void loadSplatUrl(DEFAULT_SPLAT_URL, 'Pavilion Site (.spz)');
+        }
+
         pavilion.visible = !isSplat;
         arOverlay.visible = isAr && !arSessionActive;
         vrWaypointOverlay.visible = isVr;
+        spatialHud.group.visible = isVr || vrSessionActive;
         orbitOverlay.visible = showOrbitLines && !isVr && !isAr;
         if (!isVr) {
           teleportArcLine.visible = false;
           cursorReticleGroup.visible = false;
         }
 
-        if (isSplat) {
-          const rig = ensureSplatRig();
-          rig.points.visible = true;
-          rig.sortByCamera(camera.position);
-        } else if (splatRig) {
-          splatRig.points.visible = false;
-        }
+        void splatEngine.setVisible(isSplat).then(() => {
+          if (isSplat) {
+            splatEngine.applyTuning({
+              splatScale: currentSplatScale,
+              pointCloudMode: currentPointCloudMode,
+              antialiasing: currentSplatAntialiasing,
+              budget: activeSplatCount,
+            });
+            emitTelemetry(isSoftwareGl ? 30 : 60);
+            requestRender();
+          }
+        });
 
         if (isAr) {
           applyArScaleMode(currentArScaleMode, prevMode !== 'ar-sim' || force);
@@ -1837,6 +1853,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
                 : 'salon';
               teleportToWaypoint(targetNode);
             }
+            window.setTimeout(() => anchorSpatialHud(), 40);
           } else {
             vrPanoramaSphere.visible = false;
             skyDome.mesh.visible = true;
@@ -1985,8 +2002,18 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
             vrPanoramaSphere.position.copy(camera.position);
           }
 
-          if (currentRenderMode === 'splat' && splatRig) {
-            splatRig.sortByCamera(camera.position);
+          if (grabbableManager.tick(dt)) {
+            renderDirty = true;
+          }
+
+          if (spatialHud.group.visible) {
+            spatialHud.tick(dt * 1000);
+          }
+
+          if (currentRenderMode === 'splat') {
+            if (splatEngine.tick(camera, false)) {
+              renderDirty = true;
+            }
           }
 
           renderer.render(scene, camera);
@@ -2076,7 +2103,50 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         cursorReticleGroup.visible = true;
       };
 
+      const updatePointerRay = (e: PointerEvent) => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(_pointerNdc, camera);
+      };
+
       const handlePointerMove = (e: PointerEvent) => {
+        updatePointerRay(e);
+
+        // Active desktop Grabbable drag on constrained horizontal floor slab
+        if (grabbableManager.isGrabbing()) {
+          grabbableManager.updateGrab(raycaster);
+          requestRender();
+          return;
+        }
+
+        if (e.buttons === 0) {
+          // Hover feedback on IWSDK 3D Spatial HUD buttons
+          const hudTargets = spatialHud.getRaycastTargets();
+          if (hudTargets.length > 0) {
+            const hudHits = raycaster.intersectObjects(hudTargets, false);
+            if (hudHits.length > 0) {
+              const actionId = hudHits[0].object.userData.hudActionId as
+                | 'toggle-lighting'
+                | 'switch-finish'
+                | 'reset-scene'
+                | undefined;
+              spatialHud.setHoveredAction(actionId ?? null);
+            } else {
+              spatialHud.setHoveredAction(null);
+            }
+          } else {
+            spatialHud.setHoveredAction(null);
+          }
+
+          // Hover feedback on IWSDK Grabbable architectural props (cyan bounding wireframe)
+          if (pavilion.visible && proceduralPavilionGroup.visible) {
+            grabbableManager.updateHoverFromRaycaster(raycaster);
+          } else {
+            grabbableManager.clearHover();
+          }
+        }
+
         if (currentRenderMode !== 'vr' || currentVrNavMode !== 'teleport' || e.buttons !== 0) {
           if (teleportArcLine.visible || cursorReticleGroup.visible) {
             teleportArcLine.visible = false;
@@ -2085,10 +2155,6 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           }
           return;
         }
-        const rect = renderer.domElement.getBoundingClientRect();
-        _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera(_pointerNdc, camera);
         const hits = raycaster.intersectObjects(teleportableFloors, false);
         if (hits.length > 0 && hits[0].distance < 24) {
           updateTeleportArc(hits[0].point);
@@ -2101,6 +2167,12 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       };
 
       const handlePointerLeave = () => {
+        spatialHud.setHoveredAction(null);
+        grabbableManager.clearHover();
+        if (grabbableManager.isGrabbing()) {
+          grabbableManager.endGrab();
+          controls.enabled = true;
+        }
         if (teleportArcLine.visible || cursorReticleGroup.visible) {
           teleportArcLine.visible = false;
           cursorReticleGroup.visible = false;
@@ -2110,17 +2182,41 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
 
       const handlePointerDown = (e: PointerEvent) => {
         pointerDownPos = { x: e.clientX, y: e.clientY };
+        if (e.button !== 0 || vrSessionActive || arSessionActive) return;
+
+        updatePointerRay(e);
+
+        // Priority 1: In-world IWSDK Spatial HUD buttons
+        const hudTargets = spatialHud.getRaycastTargets();
+        if (hudTargets.length > 0) {
+          const hudHits = raycaster.intersectObjects(hudTargets, false);
+          if (hudHits.length > 0 && spatialHud.handleHit(hudHits[0].object)) {
+            return;
+          }
+        }
+
+        // Priority 2: Desktop fallback grab on IWSDK Grabbable props (left-click + drag on floor plane)
+        if (pavilion.visible && proceduralPavilionGroup.visible) {
+          if (grabbableManager.beginGrab(raycaster)) {
+            controls.enabled = false;
+            transitionActive = false;
+            requestRender();
+          }
+        }
       };
 
       const handlePointerUp = (e: PointerEvent) => {
+        if (grabbableManager.isGrabbing()) {
+          grabbableManager.endGrab();
+          controls.enabled = true;
+          requestRender();
+          return;
+        }
         if (currentRenderMode !== 'vr') return;
         const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
         if (dist > 8) return;
 
-        const rect = renderer.domElement.getBoundingClientRect();
-        _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera(_pointerNdc, camera);
+        updatePointerRay(e);
 
         // Priority 1: Named spatial tour node / landmark teleport rings (single click or tap)
         const wpHits = raycaster.intersectObjects(vrHitTargets, false);
@@ -2236,6 +2332,11 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           let xrTeleportAiming = false;
           let xrHasTeleportHit = false;
           let snapTurnLatched = false;
+          let activeGrabController: THREE.Object3D | null = null;
+          let xrLastLoopTime = performance.now();
+
+          spatialHud.group.visible = true;
+          anchorSpatialHud();
 
           const castControllerRay = (ctrl: THREE.Object3D) => {
             _xrTempMatrix.identity().extractRotation(ctrl.matrixWorld);
@@ -2244,9 +2345,34 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
             raycaster.set(_xrRayOrigin, _xrRayDir);
           };
 
-          // Trigger pull or Vision Pro / Quest Hand-Tracking Pinch -> interact with tour POI pins or teleport
-          const handleControllerSelect = (event: { target: THREE.Object3D }) => {
+          const getControllerYaw = (ctrl: THREE.Object3D) => {
+            _hitEuler.setFromQuaternion(ctrl.getWorldQuaternion(_hitQuat), 'YXZ');
+            return _hitEuler.y;
+          };
+
+          // Trigger pull or Vision Pro / Quest Hand-Tracking Pinch -> HUD, Grabbable pinch-drag, tour pins, or teleport
+          const handleControllerSelect = (event: { target: THREE.Object3D; data?: XRInputSource }) => {
             castControllerRay(event.target);
+
+            // 1. In-world IWSDK Spatial HUD buttons
+            const hudTargets = spatialHud.getRaycastTargets();
+            if (hudTargets.length > 0) {
+              const hudHits = raycaster.intersectObjects(hudTargets, false);
+              if (hudHits.length > 0 && spatialHud.handleHit(hudHits[0].object)) {
+                return;
+              }
+            }
+
+            // 2. Vision Pro / Quest Hand Tracking direct pinch-and-drag via transient-pointer raycast
+            const isHandPinch = Boolean(event.data?.hand || event.data?.targetRayMode === 'transient-pointer');
+            if (isHandPinch && pavilion.visible && proceduralPavilionGroup.visible) {
+              if (grabbableManager.beginGrab(raycaster, getControllerYaw(event.target))) {
+                activeGrabController = event.target;
+                return;
+              }
+            }
+
+            // 3. Tour POI waypoint rings
             const wpHits = raycaster.intersectObjects(vrHitTargets, false);
             if (wpHits.length > 0) {
               const wpId = wpHits[0].object.userData.waypointId as string | undefined;
@@ -2255,16 +2381,33 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
                 return;
               }
             }
+
+            // 4. Floor collider teleportation (works for both GLB meshes & Gaussian Splats)
             const floorHits = raycaster.intersectObjects(teleportableFloors, false);
             if (floorHits.length > 0 && floorHits[0].distance < 24) {
               const pt = floorHits[0].point;
               currentFloorY = pt.y;
               cameraRig.position.set(pt.x, pt.y, pt.z);
+              anchorSpatialHud();
             }
           };
 
-          // Grip button -> cycle architectural material / lighting variants inside headset
-          const handleControllerSqueeze = () => {
+          const handleControllerSelectEnd = (event: { target: THREE.Object3D }) => {
+            if (activeGrabController === event.target && grabbableManager.isGrabbing()) {
+              grabbableManager.endGrab();
+              activeGrabController = null;
+            }
+          };
+
+          // VR Controller Squeeze Grip -> Grab & reposition architectural props, or cycle lighting if empty
+          const handleControllerSqueeze = (event: { target: THREE.Object3D }) => {
+            castControllerRay(event.target);
+            if (pavilion.visible && proceduralPavilionGroup.visible) {
+              if (grabbableManager.beginGrab(raycaster, getControllerYaw(event.target))) {
+                activeGrabController = event.target;
+                return;
+              }
+            }
             const nextLight: SpatialLightingMode =
               currentLightingMode === 'twilight'
                 ? 'golden'
@@ -2275,14 +2418,55 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
             onLightingCycleRef.current?.(nextLight);
           };
 
+          const handleControllerSqueezeEnd = (event: { target: THREE.Object3D }) => {
+            if (activeGrabController === event.target && grabbableManager.isGrabbing()) {
+              grabbableManager.endGrab();
+              activeGrabController = null;
+            }
+          };
+
           xrControllers.forEach((ctrl) => {
             ctrl.addEventListener('selectstart', handleControllerSelect as unknown as () => void);
-            ctrl.addEventListener('squeezestart', handleControllerSqueeze);
+            ctrl.addEventListener('selectend', handleControllerSelectEnd as unknown as () => void);
+            ctrl.addEventListener('squeezestart', handleControllerSqueeze as unknown as () => void);
+            ctrl.addEventListener('squeezeend', handleControllerSqueezeEnd as unknown as () => void);
           });
 
           emitTelemetry(90);
 
           renderer.setAnimationLoop(() => {
+            const now = performance.now();
+            const dt = Math.min((now - xrLastLoopTime) / 1000, 0.05);
+            xrLastLoopTime = now;
+
+            if (activeGrabController && grabbableManager.isGrabbing()) {
+              castControllerRay(activeGrabController);
+              grabbableManager.updateGrab(raycaster, getControllerYaw(activeGrabController));
+            } else if (xrControllers[0]) {
+              castControllerRay(xrControllers[0]);
+              const hudTargets = spatialHud.getRaycastTargets();
+              const hudHits = hudTargets.length > 0 ? raycaster.intersectObjects(hudTargets, false) : [];
+              if (hudHits.length > 0) {
+                const actionId = hudHits[0].object.userData.hudActionId as
+                  | 'toggle-lighting'
+                  | 'switch-finish'
+                  | 'reset-scene'
+                  | undefined;
+                spatialHud.setHoveredAction(actionId ?? null);
+              } else {
+                spatialHud.setHoveredAction(null);
+              }
+              if (pavilion.visible && proceduralPavilionGroup.visible) {
+                grabbableManager.updateHoverFromRaycaster(raycaster);
+              }
+            }
+
+            grabbableManager.tick(dt);
+            spatialHud.tick(dt * 1000);
+            if (currentRenderMode === 'splat') {
+              splatEngine.tick(camera, true);
+            }
+
             const xrSession = renderer.xr.getSession();
             if (xrSession) {
               let stickForward = 0;
@@ -2356,6 +2540,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
                 if (xrHasTeleportHit) {
                   currentFloorY = _xrTeleportTarget.y;
                   cameraRig.position.set(_xrTeleportTarget.x, _xrTeleportTarget.y, _xrTeleportTarget.z);
+                  anchorSpatialHud();
                 }
                 xrTeleportAiming = false;
                 xrHasTeleportHit = false;
@@ -2373,10 +2558,17 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           session.addEventListener('end', () => {
             xrControllers.forEach((ctrl) => {
               ctrl.removeEventListener('selectstart', handleControllerSelect as unknown as () => void);
-              ctrl.removeEventListener('squeezestart', handleControllerSqueeze);
+              ctrl.removeEventListener('selectend', handleControllerSelectEnd as unknown as () => void);
+              ctrl.removeEventListener('squeezestart', handleControllerSqueeze as unknown as () => void);
+              ctrl.removeEventListener('squeezeend', handleControllerSqueezeEnd as unknown as () => void);
             });
+            if (grabbableManager.isGrabbing()) {
+              grabbableManager.endGrab();
+            }
+            activeGrabController = null;
             teleportArcLine.visible = false;
             cursorReticleGroup.visible = false;
+            spatialHud.group.visible = currentRenderMode === 'vr';
             renderer.setAnimationLoop(null);
             renderer.xr.enabled = false;
             activeXrSession = null;
@@ -2547,6 +2739,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
 
       controlsApiRef.current = {
         setMode: applyLightingMode,
+        setFinishVariant: applyFinishVariant,
         setRenderMode: applyRenderMode,
         setArScaleMode: (nextScale: ARScaleMode) => {
           applyArScaleMode(nextScale, true);
@@ -2559,6 +2752,8 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         },
         loadModelUrl,
         resetToProceduralModel,
+        loadSplatUrl,
+        resetSplatScene,
         loadPanoramaUrl,
         setVrNavMode: (nextNav: VRNavMode) => {
           currentVrNavMode = nextNav;
@@ -2624,15 +2819,22 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         endWebXRARSession: endWebXRSession,
         setSplatBudget: (budget: number) => {
           activeSplatCount = budget;
-          if (splatRig) {
-            activeSplatCount = splatRig.setDrawBudget(budget, isSoftwareGl);
-            if (currentRenderMode === 'splat') {
-              splatRig.sortByCamera(camera.position);
-              requestRender();
-            }
-          }
+          splatEngine.applyTuning({ budget });
           emitTelemetry(isSoftwareGl ? 30 : 60);
         },
+        setSplatScale: (scale: number) => {
+          currentSplatScale = scale;
+          splatEngine.applyTuning({ splatScale: scale });
+        },
+        setPointCloudMode: (enabled: boolean) => {
+          currentPointCloudMode = enabled;
+          splatEngine.applyTuning({ pointCloudMode: enabled });
+        },
+        setSplatAntialiasing: (aa: number) => {
+          currentSplatAntialiasing = aa;
+          splatEngine.applyTuning({ antialiasing: aa });
+        },
+        resetSceneAll,
         zoomBy: (factor: number) => {
           transitionActive = false;
           _zoomDir.copy(camera.position).sub(controls.target);
@@ -2685,8 +2887,12 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
         disposeImportedModel();
-        dracoLoader?.dispose();
-        ktx2Loader?.dispose();
+        multiModelLoader.dispose();
+        splatEngine.dispose();
+        spatialHud.dispose();
+        grabbableManager.dispose();
+        invisibleFloorColliderGeo.dispose();
+        invisibleFloorColliderMat.dispose();
         vrPanoramaTex?.dispose();
 
         scene.traverse((obj) => {
@@ -2730,9 +2936,6 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           skyDome.material,
           ...humanScaleRef.materials,
         ].forEach((m) => m.dispose());
-        if (splatRig) {
-          splatRig.material.dispose();
-        }
         concreteTex.dispose();
         contactTex.dispose();
         envTex.dispose();
@@ -2782,6 +2985,18 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
     useEffect(() => {
       controlsApiRef.current?.setSplatBudget(splatBudget);
     }, [splatBudget]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setSplatScale(splatScale);
+    }, [splatScale]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setPointCloudMode(pointCloudMode);
+    }, [pointCloudMode]);
+
+    useEffect(() => {
+      controlsApiRef.current?.setSplatAntialiasing(splatAntialiasing);
+    }, [splatAntialiasing]);
 
     const handleModeChange = (mode: SpatialLightingMode) => {
       setLightingMode(mode);

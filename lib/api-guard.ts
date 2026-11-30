@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
+import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
 import { getNextAuthSecret } from '@/lib/security/crypto';
 import {
   checkRateLimit,
@@ -202,6 +203,57 @@ async function resolveSessionFromRequest(
     }
   } catch {
     return null;
+  }
+
+  // 3. Check @supabase/ssr cookie session (e.g., OAuth / Magic Link / PKCE callback)
+  try {
+    const supabase = await createServerSupabaseClient();
+    if (supabase) {
+      const { data: userData, error: userErr } = await supabase.auth.getUser();
+      if (!userErr && userData?.user) {
+        let role: CanonicalRole =
+          typeof userData.user.app_metadata?.role === 'string'
+            ? normalizeUserRole(userData.user.app_metadata.role)
+            : 'client';
+        if (role === 'public') role = 'client';
+        let name =
+          userData.user.user_metadata?.full_name ||
+          userData.user.user_metadata?.name ||
+          userData.user.email?.split('@')[0];
+
+        if (isSupabaseAdminConfigured()) {
+          const admin = getSupabaseAdmin();
+          const { data: profile } = await admin
+            .from('profiles')
+            .select('role, full_name, status')
+            .eq('id', userData.user.id)
+            .maybeSingle();
+
+          if (profile?.status && profile.status !== 'active') {
+            return null;
+          }
+          if (profile?.role) {
+            role = normalizeUserRole(profile.role);
+          }
+          if (profile?.full_name) {
+            name = profile.full_name;
+          }
+        }
+
+        const { data: sessionData } = await supabase.auth.getSession();
+        return {
+          user: {
+            id: userData.user.id,
+            email: userData.user.email || '',
+            name,
+            role,
+          },
+          supabaseAccessToken: sessionData?.session?.access_token,
+        };
+      }
+    }
+  } catch {
+    // Request may run outside Next.js cookies() context (e.g., unit tests); fail closed.
   }
 
   return null;

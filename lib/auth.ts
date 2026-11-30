@@ -134,8 +134,15 @@ export const authOptions: NextAuthOptions = {
             return null;
           }
 
-          let role: ViztrRole = 'viewer';
-          let fullName = data.user.user_metadata?.full_name || email.split('@')[0];
+          let role: ViztrRole =
+            typeof data.user.app_metadata?.role === 'string'
+              ? normalizeUserRole(data.user.app_metadata.role)
+              : 'client';
+          if (role === 'public') role = 'client';
+          let fullName =
+            data.user.user_metadata?.full_name ||
+            data.user.user_metadata?.name ||
+            email.split('@')[0];
 
           if (isSupabaseAdminConfigured()) {
             const admin = getSupabaseAdmin();
@@ -150,9 +157,27 @@ export const authOptions: NextAuthOptions = {
             }
             if (profile?.role) {
               role = normalizeUserRole(profile.role);
+            } else {
+              await admin.from('profiles').upsert(
+                {
+                  id: data.user.id,
+                  email: data.user.email || email,
+                  full_name: fullName,
+                  role,
+                  status: 'active',
+                  last_login_at: new Date().toISOString(),
+                },
+                { onConflict: 'id' }
+              );
             }
             if (profile?.full_name) {
               fullName = profile.full_name;
+            }
+            if (profile) {
+              void admin
+                .from('profiles')
+                .update({ last_login_at: new Date().toISOString() })
+                .eq('id', data.user.id);
             }
           }
 
