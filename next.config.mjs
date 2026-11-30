@@ -3,7 +3,7 @@ import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
 
 const isProd = process.env.NODE_ENV === 'production';
 
-const BASELINE_CSP = [
+const BASELINE_CSP_COMMON = [
   "default-src 'self'",
   isProd
     ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com"
@@ -20,9 +20,18 @@ const BASELINE_CSP = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
+];
+
+const BASELINE_CSP = [
+  ...BASELINE_CSP_COMMON,
   isProd
     ? "frame-ancestors 'self'"
     : "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.usercontent.goog https://localhost.corp.google.com:26001",
+].join('; ');
+
+const EXPERIENCE_EMBED_CSP = [
+  ...BASELINE_CSP_COMMON,
+  'frame-ancestors *',
 ].join('; ');
 
 const SECURITY_HEADERS = [
@@ -30,6 +39,16 @@ const SECURITY_HEADERS = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'Permissions-Policy', value: 'camera=(self), xr-spatial-tracking=(self), microphone=(), geolocation=()' },
+  ...(isProd
+    ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' }]
+    : []),
+];
+
+const EXPERIENCE_EMBED_HEADERS = [
+  { key: 'Content-Security-Policy', value: EXPERIENCE_EMBED_CSP },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(self), xr-spatial-tracking=*, accelerometer=*, gyroscope=*, fullscreen=*, microphone=(), geolocation=()' },
   ...(isProd
     ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' }]
     : []),
@@ -55,6 +74,11 @@ export default function nextConfig(phase) {
     turbopack: {
       resolveAlias: {
         three: './node_modules/three',
+        'three/addons': './node_modules/three/examples/jsm/Addons.js',
+        'three/addons/*': './node_modules/three/examples/jsm/*',
+        'three/examples/jsm/*': './node_modules/three/examples/jsm/*',
+        'three/webgpu': './node_modules/three/build/three.webgpu.js',
+        'three/tsl': './node_modules/three/build/three.tsl.js',
       },
     },
     webpack(config) {
@@ -64,6 +88,7 @@ export default function nextConfig(phase) {
         ...(config.resolve.alias || {}),
         'three/addons$': path.join(threeDir, 'examples/jsm/Addons.js'),
         'three/addons': path.join(threeDir, 'examples/jsm'),
+        'three/examples/jsm': path.join(threeDir, 'examples/jsm'),
         'three/webgpu$': path.join(threeDir, 'build/three.webgpu.js'),
         'three/tsl$': path.join(threeDir, 'build/three.tsl.js'),
         three: threeDir,
@@ -141,6 +166,10 @@ export default function nextConfig(phase) {
         {
           source: '/(.*)',
           headers: SECURITY_HEADERS,
+        },
+        {
+          source: '/experience/:path*',
+          headers: EXPERIENCE_EMBED_HEADERS,
         },
       ];
     },

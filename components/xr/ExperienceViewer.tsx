@@ -152,7 +152,7 @@ function ExperienceViewerInner({
             key={viewerKey}
             experienceId={config.experienceId || experience.id}
             config={config}
-            mode={xrMode}
+            mode={xrMode === 'immersive-ar' || xrMode === 'immersive-vr' ? xrMode : null}
             xrSession={xrSession}
             settings={settings}
           />

@@ -6,25 +6,33 @@ import {
   ArrowLeft,
   Box,
   Check,
+  Code2,
   Compass,
+  Copy,
   Crosshair,
   Download,
   ExternalLink,
+  Globe,
   Image as ImageIcon,
   Layers,
+  Link2,
   Loader2,
+  Lock,
   MapPin,
   Plus,
   Save,
+  Share2,
   Sparkles,
   Tag,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   type SphrSpaceConfig,
   type SphrSplatItem,
   type SphrNodeItem,
+  type SphrNodeLink,
   type SphrTagItem,
   CANONICAL_SPHR_SPACES,
 } from '@/lib/bootstrap';
@@ -36,6 +44,7 @@ import {
   type SpaceAssetLayer,
   type SpaceAssetUploadResult,
 } from '@/lib/supabase/storage-upload';
+import { generatePasscodeSalt, hashSpacePasscode } from '@/lib/xr/passcode';
 
 export interface SphrSpaceEditorProps {
   initialConfig?: SphrSpaceConfig;
@@ -200,29 +209,49 @@ export default function SphrSpaceEditor({
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
   const [pendingFocusTagId, setPendingFocusTagId] = useState<string | null>(null);
   const tagTitleInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const tagCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // Multi-node link composer drafts keyed by source node uuid
+  const [nodeLinkDrafts, setNodeLinkDrafts] = useState<
+    Record<string, { targetUuid: string; label: string; bidirectional: boolean }>
+  >({});
+
+  // Share & Embed modal state
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareOrigin, setShareOrigin] = useState('');
+  const [embedCopied, setEmbedCopied] = useState(false);
+  const [passcodeDraft, setPasscodeDraft] = useState('');
+  const [passcodeSaving, setPasscodeSaving] = useState(false);
+  const [passcodeFeedback, setPasscodeFeedback] = useState<string | null>(null);
 
   const space = config.space;
   const spaceData = space.space_data;
   const spaceId = space.id || slug || 'nordic-pavilion';
+  const targetSlug = (slug || config.space.id || 'nordic-pavilion')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-');
+  const isPublished = space.sharing?.isPublished !== false;
+  const isPasswordProtected = Boolean(space.sharing?.passwordProtected);
+  const hasPasscodeHash = Boolean(space.sharing?.passwordHash && space.sharing?.passwordSalt);
 
-  // Escape exits Drop Pin mode cleanly
   useEffect(() => {
-    if (!dropPinMode) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setDropPinMode(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dropPinMode]);
+    if (typeof window !== 'undefined' && window.location.origin) {
+      setShareOrigin(window.location.origin);
+    }
+  }, []);
 
-  // Focus newly created tag's title input once the tags drawer renders
+  const embedUrl = `${shareOrigin || 'https://viztr.app'}/experience/${targetSlug}?embed=true`;
+  const embedSnippet = `<iframe src="${embedUrl}" width="100%" height="600" frameborder="0" allow="xr-spatial-tracking; accelerometer; gyroscope; fullscreen" allowfullscreen></iframe>`;
+
+  // Scroll to and focus newly created or clicked tag card once the Tags drawer renders
   useEffect(() => {
     if (!pendingFocusTagId || activeTab !== 'tags') return;
+    const card = tagCardRefs.current[pendingFocusTagId];
     const input = tagTitleInputRefs.current[pendingFocusTagId];
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
     if (input) {
-      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
       input.focus();
       input.select();
       setPendingFocusTagId(null);
@@ -363,8 +392,14 @@ export default function SphrSpaceEditor({
 
   const handleRemoveNode = (idx: number) => {
     setConfig((prev) => {
-      const copy = [...(prev.space.space_data.nodes || [])];
-      copy.splice(idx, 1);
+      const existing = prev.space.space_data.nodes || [];
+      const removedUuid = existing[idx]?.uuid;
+      const copy = existing
+        .filter((_, i) => i !== idx)
+        .map((n) => ({
+          ...n,
+          links: (n.links || []).filter((lnk) => lnk.targetUuid !== removedUuid),
+        }));
       return {
         ...prev,
         space: {
@@ -378,16 +413,124 @@ export default function SphrSpaceEditor({
     });
   };
 
+  const handleUpdateNodePosition = useCallback(
+    (idx: number, axis: 'x' | 'y' | 'z', value: number) => {
+      setConfig((prev) => {
+        const copy = [...(prev.space.space_data.nodes || [])];
+        const target = copy[idx];
+        if (!target) return prev;
+        const currentPos = target.position || { x: 0, y: 1.6, z: 0 };
+        copy[idx] = {
+          ...target,
+          position: {
+            ...currentPos,
+            [axis]: Number.isFinite(value) ? value : 0,
+          },
+        };
+        return {
+          ...prev,
+          space: {
+            ...prev.space,
+            space_data: {
+              ...prev.space.space_data,
+              nodes: copy,
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const handleAddNodeLink = useCallback(
+    (sourceUuid: string, targetUuid: string, label: string, bidirectional: boolean) => {
+      if (!targetUuid || sourceUuid === targetUuid) return;
+      setConfig((prev) => {
+        const nodes = [...(prev.space.space_data.nodes || [])];
+        const sourceIdx = nodes.findIndex((n) => n.uuid === sourceUuid);
+        const targetIdx = nodes.findIndex((n) => n.uuid === targetUuid);
+        if (sourceIdx === -1 || targetIdx === -1) return prev;
+
+        const sourceNode = nodes[sourceIdx];
+        const targetNode = nodes[targetIdx];
+        const existingSourceLinks = sourceNode.links || [];
+
+        if (!existingSourceLinks.some((lnk) => lnk.targetUuid === targetUuid)) {
+          const forwardLink: SphrNodeLink = {
+            id: `link-${sourceUuid}-${targetUuid}-${Date.now().toString(36)}`,
+            targetUuid,
+            label: label.trim() || `To ${targetNode.title || targetNode.uuid}`,
+          };
+          nodes[sourceIdx] = {
+            ...sourceNode,
+            links: [...existingSourceLinks, forwardLink],
+          };
+        }
+
+        if (bidirectional) {
+          const existingTargetLinks = targetNode.links || [];
+          if (!existingTargetLinks.some((lnk) => lnk.targetUuid === sourceUuid)) {
+            const reverseLink: SphrNodeLink = {
+              id: `link-${targetUuid}-${sourceUuid}-${Date.now().toString(36)}`,
+              targetUuid: sourceUuid,
+              label: `Back to ${sourceNode.title || sourceNode.uuid}`,
+            };
+            nodes[targetIdx] = {
+              ...targetNode,
+              links: [...existingTargetLinks, reverseLink],
+            };
+          }
+        }
+
+        return {
+          ...prev,
+          space: {
+            ...prev.space,
+            space_data: {
+              ...prev.space.space_data,
+              nodes,
+            },
+          },
+        };
+      });
+      setStatusMessage('Linked room viewpoints for smooth transition');
+    },
+    []
+  );
+
+  const handleRemoveNodeLink = useCallback((sourceUuid: string, linkId: string) => {
+    setConfig((prev) => {
+      const nodes = (prev.space.space_data.nodes || []).map((node) => {
+        if (node.uuid !== sourceUuid) return node;
+        return {
+          ...node,
+          links: (node.links || []).filter((lnk) => lnk.id !== linkId),
+        };
+      });
+      return {
+        ...prev,
+        space: {
+          ...prev.space,
+          space_data: {
+            ...prev.space.space_data,
+            nodes,
+          },
+        },
+      };
+    });
+  }, []);
+
   const createAndFocusTag = useCallback(
-    (coords: [number, number, number], discipline: string, defaultTitle?: string) => {
-      const id = `tag-${Date.now().toString(36)}`;
+    (coords: [number, number, number], discipline: string, defaultTitle = 'New Tag') => {
+      const id = `tag-${Date.now()}`;
       setConfig((prev) => {
         const existing = prev.space.space_data.tags || [];
         const newTag: SphrTagItem = {
           id,
           position: coords,
-          title: defaultTitle || `Mattertag #${existing.length + 1}`,
+          title: defaultTitle,
           text: '',
+          linkUrl: '',
           mediaUrl: '',
           discipline,
         };
@@ -453,7 +596,7 @@ export default function SphrSpaceEditor({
     });
   }, []);
 
-  const handleRemoveTag = (tagId: string) => {
+  const handleRemoveTag = useCallback((tagId: string) => {
     setConfig((prev) => ({
       ...prev,
       space: {
@@ -464,8 +607,110 @@ export default function SphrSpaceEditor({
         },
       },
     }));
-    if (selectedTagId === tagId) {
-      setSelectedTagId(null);
+    setSelectedTagId((prev) => (prev === tagId ? null : prev));
+    setStatusMessage('Deleted Mattertag from scene');
+    setSaveStatus('idle');
+  }, []);
+
+  // Keyboard hotkeys: Escape closes modal / exits Pin Hotspot mode; Delete removes selected Mattertag
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (shareModalOpen) {
+          setShareModalOpen(false);
+          return;
+        }
+        if (dropPinMode) {
+          setDropPinMode(false);
+        }
+        return;
+      }
+
+      if (e.key === 'Delete' && selectedTagId && !shareModalOpen) {
+        const active = document.activeElement as HTMLElement | null;
+        const tagName = active?.tagName?.toLowerCase();
+        const isEditable =
+          tagName === 'input' ||
+          tagName === 'textarea' ||
+          tagName === 'select' ||
+          Boolean(active?.isContentEditable);
+        if (!isEditable) {
+          e.preventDefault();
+          handleRemoveTag(selectedTagId);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dropPinMode, shareModalOpen, selectedTagId, handleRemoveTag]);
+
+  const handleTogglePublished = (nextPublished: boolean) => {
+    setConfig((prev) => ({
+      ...prev,
+      space: {
+        ...prev.space,
+        sharing: {
+          ...prev.space.sharing,
+          isPublished: nextPublished,
+        },
+      },
+    }));
+  };
+
+  const handleTogglePasswordProtection = (nextProtected: boolean) => {
+    setPasscodeFeedback(null);
+    setConfig((prev) => ({
+      ...prev,
+      space: {
+        ...prev.space,
+        sharing: {
+          ...prev.space.sharing,
+          passwordProtected: nextProtected,
+          ...(nextProtected ? {} : { passwordSalt: undefined, passwordHash: undefined }),
+        },
+      },
+    }));
+  };
+
+  const handleApplyPasscode = async () => {
+    const trimmed = passcodeDraft.trim();
+    if (trimmed.length < 4) {
+      setPasscodeFeedback('Passcode must be at least 4 characters.');
+      return;
+    }
+    setPasscodeSaving(true);
+    setPasscodeFeedback(null);
+    try {
+      const salt = generatePasscodeSalt();
+      const hash = await hashSpacePasscode(trimmed, salt);
+      setConfig((prev) => ({
+        ...prev,
+        space: {
+          ...prev.space,
+          sharing: {
+            ...prev.space.sharing,
+            passwordProtected: true,
+            passwordSalt: salt,
+            passwordHash: hash,
+          },
+        },
+      }));
+      setPasscodeDraft('');
+      setPasscodeFeedback('Passcode protected (salted SHA-256 hash stored). Click Save & Sync to publish.');
+    } catch {
+      setPasscodeFeedback('Unable to hash passcode in this browser.');
+    } finally {
+      setPasscodeSaving(false);
+    }
+  };
+
+  const handleCopyEmbedSnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(embedSnippet);
+      setEmbedCopied(true);
+      setTimeout(() => setEmbedCopied(false), 2200);
+    } catch {
+      setStatusMessage('Copy failed — select the embed code manually.');
     }
   };
 
@@ -476,15 +721,25 @@ export default function SphrSpaceEditor({
       setStatusMessage('Publishing SPHR Space & Mattertags to Supabase…');
       const supabase = createClient();
 
-      const targetSlug = (slug || config.space.id || 'nordic-pavilion')
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, '-');
+      const publishFlag = config.space.sharing?.isPublished !== false;
 
       // Sanitize empty optional strings before persisting
       const cleanedConfig: SphrSpaceConfig = {
         ...config,
         space: {
           ...config.space,
+          sharing: {
+            isPublished: publishFlag,
+            passwordProtected: Boolean(config.space.sharing?.passwordProtected),
+            ...(config.space.sharing?.passwordProtected &&
+            config.space.sharing?.passwordSalt &&
+            config.space.sharing?.passwordHash
+              ? {
+                  passwordSalt: config.space.sharing.passwordSalt,
+                  passwordHash: config.space.sharing.passwordHash,
+                }
+              : {}),
+          },
           space_data: {
             ...config.space.space_data,
             tags: (config.space.space_data.tags || []).map((t) => ({
@@ -498,37 +753,61 @@ export default function SphrSpaceEditor({
         },
       };
 
-      const upsertPayload: Record<string, unknown> = {
+      const basePayload: Record<string, unknown> = {
         ...(experienceId ? { id: experienceId } : {}),
         slug: targetSlug,
         title: cleanedConfig.space.title,
-        status: 'published',
-        published_at: new Date().toISOString(),
+        status: publishFlag ? 'published' : 'draft',
+        published_at: publishFlag ? new Date().toISOString() : null,
         service_slug: 'webxr',
         metadata: {
           sphr: cleanedConfig,
           config: cleanedConfig,
           title: cleanedConfig.space.title,
+          is_published: publishFlag,
+          password_protected: Boolean(cleanedConfig.space.sharing?.passwordProtected),
           tagsCount: cleanedConfig.space.space_data.tags?.length || 0,
         },
       };
 
-      const { data: exp, error: expErr } = await supabase
+      // Write both `config` JSONB column and `metadata` when present; fallback if schema omits `config`
+      let { data: exp, error: expErr } = await supabase
         .from('experiences')
-        .upsert(upsertPayload, { onConflict: 'slug' })
+        .upsert({ ...basePayload, config: cleanedConfig }, { onConflict: 'slug' })
         .select('id')
         .single();
+
+      if (expErr && /column.*config|PGRST204|42703/i.test(`${expErr.code || ''} ${expErr.message || ''}`)) {
+        const retry = await supabase
+          .from('experiences')
+          .upsert(basePayload, { onConflict: 'slug' })
+          .select('id')
+          .single();
+        exp = retry.data;
+        expErr = retry.error;
+      }
 
       if (expErr) throw expErr;
 
       if (exp?.id) {
-        const { error: cfgErr } = await supabase.from('experience_configs').upsert(
+        let { error: cfgErr } = await supabase.from('experience_configs').upsert(
           {
             experience_id: exp.id,
             config: cleanedConfig,
           },
           { onConflict: 'experience_id' }
         );
+        if (cfgErr && /column.*config|PGRST204|42703/i.test(`${cfgErr.code || ''} ${cfgErr.message || ''}`)) {
+          const retryCfg = await supabase.from('experience_configs').upsert(
+            {
+              experience_id: exp.id,
+              scene_config: cleanedConfig,
+              hotspots: cleanedConfig.space.space_data.tags || [],
+            },
+            { onConflict: 'experience_id' }
+          );
+          cfgErr = retryCfg.error;
+        }
         if (cfgErr) throw cfgErr;
       }
 
@@ -605,7 +884,16 @@ export default function SphrSpaceEditor({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-xs font-mono text-white transition-colors cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>bootstrap.json</span>
+            <span className="hidden lg:inline">bootstrap.json</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShareModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-xs font-mono text-white transition-colors cursor-pointer"
+          >
+            <Share2 className="w-3.5 h-3.5 text-[#63D7E8]" />
+            <span>Share &amp; Embed</span>
           </button>
 
           <button
@@ -619,7 +907,7 @@ export default function SphrSpaceEditor({
           </button>
 
           <Link
-            href={`/experience/${slug || config.space.id}`}
+            href={`/experience/${targetSlug}`}
             target="_blank"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#63D7E8]/40 bg-[#63D7E8]/10 hover:bg-[#63D7E8]/20 text-[#63D7E8] text-xs font-mono transition-colors"
           >
@@ -763,15 +1051,13 @@ export default function SphrSpaceEditor({
                   spaceId={spaceId}
                   layer="splat"
                   accept=".spz,.ply,.splat,.ksplat,.sog"
-                  title="Drop Gaussian Splat (.spz, .ply)"
-                  subtitle={`Chunked upload to '${SPACES_ASSETS_BUCKET}' with immutable caching`}
+                  title="Drop Gaussian Splat (.spz, .ply, .sog)"
+                  subtitle={`Uploads to '${SPACES_ASSETS_BUCKET}' & appends to space splats`}
                   onUploaded={(res) => {
-                    if (spaceData.splats && spaceData.splats.length > 0) {
-                      handleReplaceSplatUrl(0, res.publicUrl, res.fileType);
-                    } else {
-                      handleAddSplat(res.publicUrl, res.fileType);
-                    }
-                    setStatusMessage(`Splat uploaded (${res.uploadMode}): ${res.fileName}`);
+                    handleAddSplat(res.publicUrl, res.fileType);
+                    setStatusMessage(
+                      `Splat appended (${res.uploadMode}): ${res.fileName}`
+                    );
                   }}
                 />
 
@@ -847,67 +1133,215 @@ export default function SphrSpaceEditor({
                   }}
                 />
 
-                {spaceData.nodes?.map((node, idx) => (
-                  <div
-                    key={node.uuid || idx}
-                    className="p-3 rounded-lg bg-white/[0.03] border border-white/10 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-white font-semibold text-[11px]">
-                        {node.title || node.uuid}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveNode(idx)}
-                        className="text-neutral-500 hover:text-rose-400 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-neutral-400 block mb-1">Title</label>
-                      <input
-                        type="text"
-                        value={node.title || ''}
-                        onChange={(e) => {
-                          const copy = [...(spaceData.nodes || [])];
-                          copy[idx] = { ...copy[idx], title: e.target.value };
-                          setConfig((prev) => ({
-                            ...prev,
-                            space: {
-                              ...prev.space,
-                              space_data: { ...prev.space.space_data, nodes: copy },
-                            },
-                          }));
+                {spaceData.nodes?.map((node, idx) => {
+                  const otherNodes = (spaceData.nodes || []).filter((n) => n.uuid !== node.uuid);
+                  const draft = nodeLinkDrafts[node.uuid] || {
+                    targetUuid: otherNodes[0]?.uuid || '',
+                    label: '',
+                    bidirectional: true,
+                  };
+                  const effectiveTargetUuid =
+                    otherNodes.some((n) => n.uuid === draft.targetUuid)
+                      ? draft.targetUuid
+                      : otherNodes[0]?.uuid || '';
+
+                  return (
+                    <div
+                      key={node.uuid || idx}
+                      className="p-3 rounded-lg bg-white/[0.03] border border-white/10 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-white font-semibold text-[11px]">
+                          {node.title || node.uuid}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveNode(idx)}
+                          className="text-neutral-500 hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-neutral-400 block mb-1">Title</label>
+                        <input
+                          type="text"
+                          value={node.title || ''}
+                          onChange={(e) => {
+                            const copy = [...(spaceData.nodes || [])];
+                            copy[idx] = { ...copy[idx], title: e.target.value };
+                            setConfig((prev) => ({
+                              ...prev,
+                              space: {
+                                ...prev.space,
+                                space_data: { ...prev.space.space_data, nodes: copy },
+                              },
+                            }));
+                          }}
+                          className="w-full px-2 py-1.5 rounded bg-black/40 border border-white/10 text-white text-[11px]"
+                        />
+                      </div>
+
+                      {/* Node Camera Position [X, Y, Z] */}
+                      <div>
+                        <label className="text-[10px] text-neutral-400 block mb-1">
+                          Camera Position [X, Y, Z] (meters)
+                        </label>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(['x', 'y', 'z'] as const).map((axis) => (
+                            <div key={axis} className="relative">
+                              <span className="absolute left-2 top-1.5 text-[10px] text-neutral-500 uppercase">
+                                {axis}
+                              </span>
+                              <input
+                                type="number"
+                                step="0.25"
+                                value={node.position?.[axis] ?? (axis === 'y' ? 1.6 : 0)}
+                                onChange={(e) =>
+                                  handleUpdateNodePosition(idx, axis, Number.parseFloat(e.target.value))
+                                }
+                                className="w-full pl-5 pr-1.5 py-1 rounded bg-black/50 border border-white/10 text-white text-[11px]"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-neutral-400 block mb-1">
+                          Panorama Image URL
+                        </label>
+                        <input
+                          type="text"
+                          value={node.image || ''}
+                          onChange={(e) => handleReplaceNodeImage(idx, e.target.value)}
+                          className="w-full px-2 py-1.5 rounded bg-black/40 border border-white/10 text-white text-[11px]"
+                        />
+                      </div>
+                      <AssetUploadDropzone
+                        compact
+                        spaceId={spaceId}
+                        layer="panorama"
+                        accept=".webp,.jpg,.jpeg,.png"
+                        title="Replace Panorama Image"
+                        subtitle="Drop .webp or .jpg for this node"
+                        onUploaded={(res) => {
+                          handleReplaceNodeImage(idx, res.publicUrl);
+                          setStatusMessage(`Updated panorama for ${node.title || node.uuid}`);
                         }}
-                        className="w-full px-2 py-1.5 rounded bg-black/40 border border-white/10 text-white text-[11px]"
                       />
+
+                      {/* Multi-Node Tour Links (Room A -> Room B) */}
+                      <div className="pt-2 border-t border-white/10 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-[#63D7E8] uppercase tracking-wider flex items-center gap-1 font-semibold">
+                            <Link2 className="w-3 h-3" />
+                            Linked Rooms ({node.links?.length || 0})
+                          </span>
+                        </div>
+
+                        {node.links && node.links.length > 0 && (
+                          <div className="space-y-1">
+                            {node.links.map((lnk) => {
+                              const dest = (spaceData.nodes || []).find((n) => n.uuid === lnk.targetUuid);
+                              return (
+                                <div
+                                  key={lnk.id}
+                                  className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-black/40 border border-white/10 text-[10px]"
+                                >
+                                  <span className="truncate text-neutral-200">
+                                    → {lnk.label || dest?.title || lnk.targetUuid}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveNodeLink(node.uuid, lnk.id)}
+                                    className="text-neutral-500 hover:text-rose-400 cursor-pointer shrink-0"
+                                    aria-label="Remove room link"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {otherNodes.length > 0 ? (
+                          <div className="space-y-1.5 bg-black/30 p-2 rounded-lg border border-white/10">
+                            <select
+                              value={effectiveTargetUuid}
+                              onChange={(e) =>
+                                setNodeLinkDrafts((prev) => ({
+                                  ...prev,
+                                  [node.uuid]: { ...draft, targetUuid: e.target.value },
+                                }))
+                              }
+                              className="w-full px-2 py-1 rounded bg-[#141922] border border-white/10 text-white text-[10px]"
+                            >
+                              {otherNodes.map((target) => (
+                                <option key={target.uuid} value={target.uuid}>
+                                  Link to: {target.title || target.uuid}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              value={draft.label}
+                              onChange={(e) =>
+                                setNodeLinkDrafts((prev) => ({
+                                  ...prev,
+                                  [node.uuid]: { ...draft, label: e.target.value },
+                                }))
+                              }
+                              placeholder="Optional portal label (e.g. Enter Salon)"
+                              className="w-full px-2 py-1 rounded bg-black/50 border border-white/10 text-white text-[10px]"
+                            />
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-1.5 text-[10px] text-neutral-400 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draft.bidirectional}
+                                  onChange={(e) =>
+                                    setNodeLinkDrafts((prev) => ({
+                                      ...prev,
+                                      [node.uuid]: { ...draft, bidirectional: e.target.checked },
+                                    }))
+                                  }
+                                  className="accent-[#63D7E8]"
+                                />
+                                <span>Two-way path</span>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!effectiveTargetUuid) return;
+                                  handleAddNodeLink(
+                                    node.uuid,
+                                    effectiveTargetUuid,
+                                    draft.label,
+                                    draft.bidirectional
+                                  );
+                                  setNodeLinkDrafts((prev) => ({
+                                    ...prev,
+                                    [node.uuid]: { ...draft, label: '' },
+                                  }));
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#63D7E8]/15 hover:bg-[#63D7E8]/25 border border-[#63D7E8]/40 text-[#63D7E8] text-[10px] font-semibold cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>Add Link</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-[10px] text-neutral-500">
+                            Add another 360° node to define room-to-room sweep transitions.
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <label className="text-[10px] text-neutral-400 block mb-1">
-                        Panorama Image URL
-                      </label>
-                      <input
-                        type="text"
-                        value={node.image || ''}
-                        onChange={(e) => handleReplaceNodeImage(idx, e.target.value)}
-                        className="w-full px-2 py-1.5 rounded bg-black/40 border border-white/10 text-white text-[11px]"
-                      />
-                    </div>
-                    <AssetUploadDropzone
-                      compact
-                      spaceId={spaceId}
-                      layer="panorama"
-                      accept=".webp,.jpg,.jpeg,.png"
-                      title="Replace Panorama Image"
-                      subtitle="Drop .webp or .jpg for this node"
-                      onUploaded={(res) => {
-                        handleReplaceNodeImage(idx, res.publicUrl);
-                        setStatusMessage(`Updated panorama for ${node.title || node.uuid}`);
-                      }}
-                    />
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -927,7 +1361,7 @@ export default function SphrSpaceEditor({
                       }`}
                     >
                       <MapPin className="w-3 h-3" />
-                      <span>{dropPinMode ? 'Dropping…' : 'Drop Pin'}</span>
+                      <span>{dropPinMode ? 'Pinning…' : 'Pin Hotspot'}</span>
                     </button>
                     <button
                       type="button"
@@ -943,7 +1377,7 @@ export default function SphrSpaceEditor({
                   <div className="p-4 rounded-xl border border-dashed border-white/15 bg-black/30 text-center space-y-1.5">
                     <p className="text-white text-[11px] font-semibold">No Mattertags placed yet</p>
                     <p className="text-neutral-400 text-[10px]">
-                      Toggle Drop Pin in the viewport toolbar and click any architectural mesh or 360° surface.
+                      Toggle Pin Hotspot in the viewport toolbar and click any architectural mesh or 360° surface.
                     </p>
                   </div>
                 )}
@@ -953,6 +1387,9 @@ export default function SphrSpaceEditor({
                   return (
                     <div
                       key={tag.id || idx}
+                      ref={(el) => {
+                        tagCardRefs.current[tag.id] = el;
+                      }}
                       onClick={() => setSelectedTagId(tag.id)}
                       className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
                         isSelected
@@ -1007,6 +1444,17 @@ export default function SphrSpaceEditor({
                           rows={2}
                           onChange={(e) => handleUpdateTag(tag.id, { text: e.target.value })}
                           placeholder="Architectural specification, finish note, or spatial detail…"
+                          className="w-full px-2.5 py-1.5 rounded bg-black/50 border border-white/15 focus:border-[#63D7E8] focus:outline-none text-white text-[11px]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-neutral-400 block mb-1">Link URL</label>
+                        <input
+                          type="url"
+                          value={tag.linkUrl || ''}
+                          onChange={(e) => handleUpdateTag(tag.id, { linkUrl: e.target.value })}
+                          placeholder="https://… (optional external spec sheet)"
                           className="w-full px-2.5 py-1.5 rounded bg-black/50 border border-white/15 focus:border-[#63D7E8] focus:outline-none text-white text-[11px]"
                         />
                       </div>
@@ -1079,6 +1527,21 @@ export default function SphrSpaceEditor({
                           <option value="webar">webar</option>
                         </select>
                       </div>
+
+                      <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-neutral-500 truncate">ID: {tag.id}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveTag(tag.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete Tag</span>
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1122,7 +1585,7 @@ export default function SphrSpaceEditor({
                 ) : (
                   <MapPin className="w-3.5 h-3.5 text-[#63D7E8]" />
                 )}
-                <span>{dropPinMode ? 'Drop Pin: Active' : 'Drop Pin'}</span>
+                <span>{dropPinMode ? 'Pin Hotspot: Active' : 'Pin Hotspot'}</span>
               </button>
             </div>
 
@@ -1141,10 +1604,204 @@ export default function SphrSpaceEditor({
               selectedTagId={selectedTagId}
               onPlaceTag={handleViewportPlaceTag}
               onSelectTag={handleViewportSelectTag}
+              onDeleteTag={handleRemoveTag}
             />
           </div>
         </section>
       </div>
+
+      {/* Client White-Labeling & Embed Generator Modal */}
+      {shareModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Share and Embed Space"
+          onClick={() => setShareModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl bg-[#10141A] border border-white/15 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#63D7E8]/15 border border-[#63D7E8]/30 flex items-center justify-center text-[#63D7E8]">
+                  <Share2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-mono font-bold text-white">
+                    Share &amp; White-Label Embed
+                  </h2>
+                  <p className="text-[11px] font-mono text-neutral-400">
+                    /experience/{targetSlug}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5 font-mono text-xs">
+              {/* Public Status Toggle (is_published) */}
+              <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 flex items-center justify-between gap-4">
+                <div className="flex items-start gap-2.5">
+                  <Globe className="w-4 h-4 text-[#63D7E8] mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-white font-semibold">Public Delivery (is_published)</div>
+                    <div className="text-[11px] text-neutral-400">
+                      {isPublished
+                        ? 'Live and accessible to clients via public URL and iframe embeds.'
+                        : 'Draft mode — public route and embeds are gated until published.'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isPublished}
+                  onClick={() => handleTogglePublished(!isPublished)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    isPublished
+                      ? 'bg-[#63D7E8] border-[#63D7E8]'
+                      : 'bg-white/10 border-white/20'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-[#0A0D10] transition-transform ${
+                      isPublished ? 'translate-x-5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Optional Password Protection */}
+              <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-start gap-2.5">
+                    <Lock className="w-4 h-4 text-[#63D7E8] mt-0.5 shrink-0" />
+                    <div>
+                      <div className="text-white font-semibold">Client Passcode Protection</div>
+                      <div className="text-[11px] text-neutral-400">
+                        Require a salted SHA-256 client passcode before revealing the 3D space.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isPasswordProtected}
+                    onClick={() => handleTogglePasswordProtection(!isPasswordProtected)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                      isPasswordProtected
+                        ? 'bg-[#63D7E8] border-[#63D7E8]'
+                        : 'bg-white/10 border-white/20'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-[#0A0D10] transition-transform ${
+                        isPasswordProtected ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {isPasswordProtected && (
+                  <div className="space-y-2 pt-2 border-t border-white/10">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="password"
+                        value={passcodeDraft}
+                        onChange={(e) => setPasscodeDraft(e.target.value)}
+                        placeholder={
+                          hasPasscodeHash
+                            ? 'Enter new passcode to rotate…'
+                            : 'Set client passcode (min 4 chars)…'
+                        }
+                        className="flex-1 px-3 py-2 rounded-lg bg-[#0A0D10] border border-white/15 focus:border-[#63D7E8] focus:outline-none text-white text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleApplyPasscode}
+                        disabled={passcodeSaving || passcodeDraft.trim().length < 4}
+                        className="px-3 py-2 rounded-lg bg-[#63D7E8]/20 hover:bg-[#63D7E8]/30 disabled:opacity-45 border border-[#63D7E8]/40 text-[#63D7E8] text-xs font-semibold cursor-pointer shrink-0"
+                      >
+                        {passcodeSaving ? 'Hashing…' : hasPasscodeHash ? 'Update' : 'Set Passcode'}
+                      </button>
+                    </div>
+                    {hasPasscodeHash && !passcodeFeedback && (
+                      <p className="text-[10px] text-emerald-400">
+                        Active passcode hash configured (plaintext is never stored).
+                      </p>
+                    )}
+                    {passcodeFeedback && (
+                      <p className="text-[10px] text-[#63D7E8]">{passcodeFeedback}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Embed Snippet Generator */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-neutral-300 font-semibold flex items-center gap-1.5">
+                    <Code2 className="w-3.5 h-3.5 text-[#63D7E8]" />
+                    <span>White-Label Embed Snippet (?embed=true)</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyEmbedSnippet}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#63D7E8]/15 hover:bg-[#63D7E8]/25 border border-[#63D7E8]/40 text-[#63D7E8] text-[11px] font-semibold cursor-pointer"
+                  >
+                    {embedCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{embedCopied ? 'Copied!' : 'Copy Snippet'}</span>
+                  </button>
+                </div>
+                <pre className="p-3 rounded-xl bg-[#070A0D] border border-white/10 text-[11px] text-cyan-200 overflow-x-auto whitespace-pre-wrap break-all select-all">
+                  {embedSnippet}
+                </pre>
+                <p className="text-[10px] text-neutral-400">
+                  Embeds mount cleanly without outer navigation chrome and support full WebXR spatial tracking.
+                </p>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-white/10 bg-[#0C1016] flex items-center justify-between gap-3">
+              <Link
+                href={`/experience/${targetSlug}?embed=true`}
+                target="_blank"
+                className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#63D7E8] hover:underline"
+              >
+                <span>Open Clean Embed Preview</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShareModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg border border-white/15 text-xs font-mono text-neutral-300 hover:text-white cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveToSupabase()}
+                  disabled={saveStatus === 'saving'}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#63D7E8] hover:bg-[#82E2F0] disabled:opacity-60 text-[#0A0D10] text-xs font-mono font-bold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{saveStatus === 'saving' ? 'Syncing…' : 'Save & Sync Settings'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

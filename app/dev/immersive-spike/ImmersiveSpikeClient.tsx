@@ -243,7 +243,7 @@ export function ImmersiveSpikeClient() {
       sparkRenderer.renderOrder = -10;
       world.scene.add(sparkRenderer);
       (world as any).__spark = sparkRenderer;
-      addLog(`SparkRenderer added to IWSDK scene. outsideFoveate=${sparkRenderer.outsideFoveate}`);
+      addLog(`SparkRenderer added to IWSDK scene. outsideFoveate=${(sparkRenderer as any).outsideFoveate ?? 'default'}`);
       updateResult('SparkRenderer Initialization (with LoD)', 'passed', 'LoD renderer attached to IWSDK scene', undefined, performance.now() - t9);
     } catch (e: any) {
       addLog(`SparkRenderer init FAILED: ${e.message}`);
@@ -263,7 +263,7 @@ export function ImmersiveSpikeClient() {
         new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Load timeout 30s')), 30000)),
       ]);
       const loadMs = performance.now() - loadStart;
-      const count = (splat.geometry as any)?.attributes?.position?.count ?? 'unknown';
+      const count = ((splat as any).geometry?.attributes?.position?.count ?? (splat as any).numSplats ?? 'unknown');
       splat.position.set(0, 1.4, -1.0);
       splat.scale.setScalar(0.6);
       world.scene.add(splat);

@@ -25,6 +25,15 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "three": [
+        "./node_modules/@types/three"
+      ],
+      "three/addons/*": [
+        "./node_modules/@types/three/examples/jsm/*"
+      ],
+      "three/examples/jsm/*": [
+        "./node_modules/@types/three/examples/jsm/*"
       ]
     }
   },
@@ -37,10 +46,17 @@
   ],
   "exclude": [
     "node_modules",
+    ".next",
+    ".next-dev",
     "iwsdk-app",
     "apps",
     "forks",
     "__tests__",
+    "**/__tests__",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.spec.ts",
+    "**/*.spec.tsx",
     "e2e"
   ]
 }

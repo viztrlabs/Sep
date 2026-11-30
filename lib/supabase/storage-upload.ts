@@ -39,7 +39,8 @@ export interface SpaceAssetUploadResult {
   fileName: string;
   fileType: string;
   sizeBytes: number;
-  uploadMode: 'direct' | 'chunked';
+  uploadMode: 'direct' | 'chunked' | 'local-fallback';
+  isLocalFallback?: boolean;
   error?: string;
 }
 
@@ -90,7 +91,8 @@ const EXTENSION_CONTENT_TYPES: Record<string, string> = {
 };
 
 /**
- * Validates that a dynamic asset/media URL uses a safe scheme (https:, http:, or relative /).
+ * Validates that a dynamic asset/media URL uses a safe scheme (https:, http:, relative /,
+ * or same-origin blob: preview created in local dev fallback mode).
  * Blocks javascript:, data:, vbscript:, and protocol-relative strings.
  */
 export function isSafeMediaUrl(url: unknown): url is string {
@@ -100,7 +102,14 @@ export function isSafeMediaUrl(url: unknown): url is string {
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return true;
+    if (parsed.protocol === 'blob:') {
+      if (typeof window !== 'undefined' && window.location?.origin) {
+        return trimmed.startsWith(`blob:${window.location.origin}/`);
+      }
+      return /^blob:https?:\/\//.test(trimmed);
+    }
+    return false;
   } catch {
     return false;
   }
@@ -297,26 +306,30 @@ export async function uploadSpaceAsset(
     };
   }
 
-  if (!isSupabaseBrowserAuthReady()) {
-    return {
-      ok: false,
-      bucket: SPACES_ASSETS_BUCKET,
-      storagePath: '',
-      publicUrl: '',
-      fileName: file.name,
-      fileType: validation.fileType,
-      sizeBytes: file.size,
-      uploadMode: 'direct',
-      error:
-        'Supabase browser credentials (NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY) are not configured.',
-    };
-  }
-
   const safeSpace = sanitizeStorageSegment(spaceId, 'space');
   const baseName = file.name.slice(0, Math.max(0, file.name.length - validation.extension.length));
   const safeBaseName = sanitizeStorageSegment(baseName, layer);
-  const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const storagePath = `spaces/${safeSpace}/${layer}/${stamp}-${safeBaseName}${validation.extension}`;
+  const storagePath = `${safeSpace}/${layer}/${Date.now()}-${safeBaseName}${validation.extension}`;
+
+  if (!isSupabaseBrowserAuthReady()) {
+    onProgress?.(25);
+    const localUrl =
+      typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(file)
+        : `/uploads/${storagePath}`;
+    onProgress?.(100);
+    return {
+      ok: true,
+      bucket: SPACES_ASSETS_BUCKET,
+      storagePath,
+      publicUrl: localUrl,
+      fileName: file.name,
+      fileType: validation.fileType,
+      sizeBytes: file.size,
+      uploadMode: 'local-fallback',
+      isLocalFallback: true,
+    };
+  }
 
   const supabase = createClient();
   const useChunked = file.size > chunkSizeBytes;

@@ -22,7 +22,7 @@ async function loadInitialSpace(slug: string): Promise<{ config: SphrSpaceConfig
 
     const { data: exp } = await supabase
       .from('experiences')
-      .select('id, metadata')
+      .select('*')
       .eq('slug', slug)
       .maybeSingle();
 
@@ -30,12 +30,14 @@ async function loadInitialSpace(slug: string): Promise<{ config: SphrSpaceConfig
 
     const { data: cfgRow } = await supabase
       .from('experience_configs')
-      .select('config')
+      .select('*')
       .eq('experience_id', exp.id)
       .maybeSingle();
 
     const rawCandidate =
       (cfgRow?.config as Record<string, unknown> | undefined) ||
+      (cfgRow?.scene_config as Record<string, unknown> | undefined) ||
+      (exp.config as Record<string, unknown> | undefined) ||
       (exp.metadata?.sphr as Record<string, unknown> | undefined) ||
       (exp.metadata?.config as Record<string, unknown> | undefined);
 

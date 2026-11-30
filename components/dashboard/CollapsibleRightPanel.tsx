@@ -1,18 +1,32 @@
 'use client';
 
-import { useState } from 'react';
-import { CollapsibleLeftFilterPanel } from '@/components/dashboard/CollapsibleLeftFilterPanel';
-import { CollapsibleRightInspectorPanel } from '@/components/dashboard/CollapsibleRightInspectorPanel';
+import React, { useState } from 'react';
+import CollapsibleLeftFilterPanel from '@/components/dashboard/CollapsibleLeftFilterPanel';
+import CollapsibleRightInspectorPanel from '@/components/dashboard/CollapsibleRightInspectorPanel';
 
-export default function CollapsibleRightPanel({ isOpen }: { isOpen: boolean }) {
-  const [open, setOpen] = useState(isOpen);
+type LeftProps = React.ComponentProps<typeof CollapsibleLeftFilterPanel>;
+type RightProps = React.ComponentProps<typeof CollapsibleRightInspectorPanel>;
+
+export default function CollapsibleRightPanel({
+  isOpen,
+  leftProps,
+  rightProps,
+  children,
+}: {
+  isOpen: boolean;
+  leftProps?: LeftProps;
+  rightProps?: RightProps;
+  children?: React.ReactNode;
+}) {
+  const [open] = useState(isOpen);
 
   return (
     <div className="right-panel">
       {open && (
         <>
-          <CollapsibleLeftFilterPanel />
-          <CollapsibleRightInspectorPanel />
+          {leftProps && <CollapsibleLeftFilterPanel {...leftProps} />}
+          {rightProps && <CollapsibleRightInspectorPanel {...rightProps} />}
+          {children}
         </>
       )}
     </div>

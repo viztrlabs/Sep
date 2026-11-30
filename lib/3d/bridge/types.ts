@@ -35,6 +35,7 @@ export interface CameraPose {
 }
 
 export interface SpatialAlignment {
+  version?: number;
   position: Vector3D;
   rotation: { x: number; y: number; z: number; w: number };
   eulerDegrees?: Vector3D;
@@ -61,6 +62,7 @@ export interface SceneEntity {
   rotation: EulerRotation;
   scale: Vector3D;
   visible: boolean;
+  materialId?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -71,6 +73,7 @@ export interface PBRMaterialData {
   roughness?: number;
   metalness?: number;
   opacity?: number;
+  wireframe?: boolean;
 }
 
 export interface HotspotData {
@@ -86,6 +89,7 @@ export interface HotspotData {
 
 export interface RaycastHit {
   entityId?: string;
+  hotspotId?: string;
   point: Vector3D;
   distance: number;
   normal?: Vector3D;
@@ -102,6 +106,7 @@ export interface SceneSnapshot {
   materials?: PBRMaterialData[];
   hotspots?: HotspotData[];
   spatialAlignment?: SpatialAlignment;
+  settings?: Record<string, unknown>;
   timestamp?: number;
   updatedAt?: string;
   metadata?: Record<string, unknown>;
@@ -122,6 +127,7 @@ export interface TelemetryMetrics {
   drawCalls: number;
   triangles: number;
   splatCount?: number;
+  memoryUsageMb?: number;
   webglContextState?: 'active' | 'lost' | 'restoring';
   lodTier?: 'coarse-base' | 'refining' | 'high-res-patch';
   lodRenderScale?: number;

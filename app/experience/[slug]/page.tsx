@@ -1,11 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import SphrApp from '@/components/SphrApp';
-import {
-  type SphrSpaceConfig,
-  parseSphrBootstrapJson,
-  CANONICAL_SPHR_SPACES,
-} from '@/lib/bootstrap';
+import { CANONICAL_SPHR_SPACES } from '@/lib/bootstrap';
 import { createClient } from '@/lib/supabase/server';
 import { getServiceClient } from '@/lib/services/client';
 import { findLocalPublishedExperienceBySlug } from '@/lib/backend/local-workspace-store';
@@ -18,6 +14,7 @@ export const dynamic = 'force-dynamic';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ embed?: string }>;
 }
 
 async function resolvePublicExperience(slug: string) {
@@ -36,15 +33,16 @@ async function resolvePublicExperience(slug: string) {
     if (experience) {
       const { data: configRow } = await supabase
         .from('experience_configs')
-        .select('config')
+        .select('*')
         .eq('experience_id', experience.id)
         .maybeSingle();
 
       const rawConfig =
         (configRow?.config as Record<string, unknown>) ||
+        (configRow?.scene_config as Record<string, unknown>) ||
+        (experience.config as Record<string, unknown>) ||
         (experience.metadata?.sphr as Record<string, unknown>) ||
         (experience.metadata?.config as Record<string, unknown>) ||
-        experience.config ||
         {};
       return {
         source: 'supabase' as const,
@@ -67,7 +65,7 @@ async function resolvePublicExperience(slug: string) {
     if (!error && experience) {
       const { data: configRow } = await svc
         .from('experience_configs')
-        .select('config')
+        .select('*')
         .eq('experience_id', experience.id)
         .maybeSingle();
 
@@ -76,9 +74,10 @@ async function resolvePublicExperience(slug: string) {
         experience,
         config:
           (configRow?.config as Record<string, unknown>) ||
+          (configRow?.scene_config as Record<string, unknown>) ||
+          (experience.config as Record<string, unknown>) ||
           (experience.metadata?.sphr as Record<string, unknown>) ||
           (experience.metadata?.config as Record<string, unknown>) ||
-          experience.config ||
           {},
       };
     }
@@ -184,36 +183,52 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function PublicExperienceSlugPage({ params }: PageProps) {
+export default async function PublicExperienceSlugPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
+  const resolvedSearch = searchParams ? await searchParams : undefined;
+  const isEmbed = resolvedSearch?.embed === 'true' || resolvedSearch?.embed === '1';
   const resolved = await resolvePublicExperience(slug);
 
-  if (!resolved) {
+  const sharingIsPublished = (
+    resolved?.config as { space?: { sharing?: { isPublished?: boolean } } } | undefined
+  )?.space?.sharing?.isPublished;
+  const isUnpublishedDraft =
+    resolved && (resolved.experience.status === 'draft' || sharingIsPublished === false);
+
+  if (!resolved || isUnpublishedDraft) {
     return (
       <main className="min-h-screen bg-[#101316] text-[#F4F6F8] flex items-center justify-center px-6 py-16">
         <div className="max-w-lg w-full rounded-2xl bg-[#161A1E] border border-white/10 p-8 text-center space-y-5">
           <p className="text-xs font-mono text-[#63D7E8]">VizTR Experience Dashboard</p>
-          <h1 className="text-2xl font-display font-semibold">Experience Not Found</h1>
+          <h1 className="text-2xl font-display font-semibold">
+            {isUnpublishedDraft ? 'Space Currently Unpublished' : 'Experience Not Found'}
+          </h1>
           <p className="text-sm text-neutral-400">
-            This experience slug is either unpublished or does not exist. Explore one of our published SPHR XR World showcases below.
+            {isUnpublishedDraft
+              ? 'This spatial experience is currently saved as a private draft. Ask the project administrator to enable publishing in Share & Embed.'
+              : 'This experience slug is either unpublished or does not exist. Explore one of our published SPHR XR World showcases below.'}
           </p>
-          <div className="grid gap-2 pt-2 text-left">
-            {CANONICAL_EXPERIENCES.map((exp) => (
-              <Link
-                key={exp.slug}
-                href={`/experience/${exp.slug}`}
-                className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 hover:border-[#63D7E8]/60 text-xs font-mono transition-colors"
-              >
-                <span className="truncate">{exp.title}</span>
-                <span className="text-[#63D7E8] shrink-0 ml-3">Launch SPHR</span>
-              </Link>
-            ))}
-          </div>
-          <div className="pt-2">
-            <Link href="/xr-world" className="text-xs font-mono text-neutral-400 hover:text-white">
-              Return to XR World Hub
-            </Link>
-          </div>
+          {!isEmbed && (
+            <>
+              <div className="grid gap-2 pt-2 text-left">
+                {CANONICAL_EXPERIENCES.map((exp) => (
+                  <Link
+                    key={exp.slug}
+                    href={`/experience/${exp.slug}`}
+                    className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 hover:border-[#63D7E8]/60 text-xs font-mono transition-colors"
+                  >
+                    <span className="truncate">{exp.title}</span>
+                    <span className="text-[#63D7E8] shrink-0 ml-3">Launch SPHR</span>
+                  </Link>
+                ))}
+              </div>
+              <div className="pt-2">
+                <Link href="/xr-world" className="text-xs font-mono text-neutral-400 hover:text-white">
+                  Return to XR World Hub
+                </Link>
+              </div>
+            </>
+          )}
         </div>
       </main>
     );
@@ -224,6 +239,7 @@ export default async function PublicExperienceSlugPage({ params }: PageProps) {
     <SphrApp
       config={resolved.config}
       experience={resolved.experience}
+      embedMode={isEmbed}
     />
   );
 }

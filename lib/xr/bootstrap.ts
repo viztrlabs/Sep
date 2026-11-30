@@ -22,6 +22,12 @@ export interface SphrSplatItem {
   lod?: boolean;
 }
 
+export interface SphrNodeLink {
+  id: string;
+  targetUuid: string;
+  label?: string;
+}
+
 export interface SphrNodeItem {
   uuid: string;
   image?: string;
@@ -29,6 +35,7 @@ export interface SphrNodeItem {
   title?: string;
   lookAt?: { x: number; y: number; z: number };
   floorY?: number;
+  links?: SphrNodeLink[];
 }
 
 export interface SphrSceneGraphItem {
@@ -52,6 +59,13 @@ export interface SphrTagItem {
   linkUrl?: string;
 }
 
+export interface SphrSharingConfig {
+  isPublished?: boolean;
+  passwordProtected?: boolean;
+  passwordSalt?: string;
+  passwordHash?: string;
+}
+
 /**
  * Unified Space Configuration Schema from SPHR (bootstrap.json)
  */
@@ -61,6 +75,7 @@ export interface SphrSpaceConfig {
     title: string;
     type: 'splat' | 'spaces' | 'model' | 'hybrid';
     mesh?: string; // Optional dollhouse proxy mesh or floor collider (.glb)
+    sharing?: SphrSharingConfig;
     space_data: {
       initialPosition?: { x: number; y: number; z: number };
       initialRotation?: { azimuth: number; polar: number };
@@ -102,6 +117,9 @@ export const CANONICAL_SPHR_SPACES: Record<string, SphrSpaceConfig> = {
             position: { x: 0.4, y: 1.6, z: 9.6 },
             lookAt: { x: 0.4, y: 2.2, z: 0.2 },
             floorY: 0.0,
+            links: [
+              { id: 'link-forecourt-salon', targetUuid: 'salon-interior', label: 'Enter Cantilever Salon' },
+            ],
           },
           {
             uuid: 'salon-interior',
@@ -110,6 +128,9 @@ export const CANONICAL_SPHR_SPACES: Record<string, SphrSpaceConfig> = {
             position: { x: 0.0, y: 2.0, z: 2.5 },
             lookAt: { x: 0.0, y: 2.0, z: -4.0 },
             floorY: 0.0,
+            links: [
+              { id: 'link-salon-forecourt', targetUuid: 'forecourt', label: 'Return to Forecourt' },
+            ],
           },
         ],
         sceneGraph: [
@@ -233,6 +254,15 @@ export function parseSphrBootstrapJson(
           .map((n: any, idx: number) => {
             const pos = n.position || {};
             const look = n.lookAt || {};
+            const links: SphrNodeLink[] = Array.isArray(n.links)
+              ? n.links
+                  .filter((l: any) => l && typeof l.targetUuid === 'string' && l.targetUuid.trim())
+                  .map((l: any, lIdx: number) => ({
+                    id: String(l.id || `link-${idx}-${lIdx}`),
+                    targetUuid: String(l.targetUuid).trim(),
+                    label: typeof l.label === 'string' && l.label.trim() ? l.label.trim() : undefined,
+                  }))
+              : [];
             return {
               uuid: String(n.uuid || n.id || `node-${idx}`),
               image: n.image || n.panorama || n.url || undefined,
@@ -248,6 +278,7 @@ export function parseSphrBootstrapJson(
                 z: typeof look.z === 'number' ? look.z : -1,
               },
               floorY: typeof n.floorY === 'number' ? n.floorY : 0.0,
+              ...(links.length > 0 ? { links } : {}),
             };
           })
       : [];
@@ -281,12 +312,23 @@ export function parseSphrBootstrapJson(
           }))
       : [];
 
+    const rawSharing = space.sharing && typeof space.sharing === 'object' ? space.sharing : undefined;
+    const sharing: SphrSharingConfig | undefined = rawSharing
+      ? {
+          isPublished: rawSharing.isPublished !== false,
+          passwordProtected: Boolean(rawSharing.passwordProtected),
+          passwordSalt: typeof rawSharing.passwordSalt === 'string' ? rawSharing.passwordSalt : undefined,
+          passwordHash: typeof rawSharing.passwordHash === 'string' ? rawSharing.passwordHash : undefined,
+        }
+      : undefined;
+
     const config: SphrSpaceConfig = {
       space: {
         id,
         title,
         type,
         mesh: space.mesh || (sceneGraph[0]?.file ? sceneGraph[0].file : undefined),
+        ...(sharing ? { sharing } : {}),
         space_data: {
           initialPosition: spaceData.initialPosition || { x: 0, y: 1.6, z: 6.5 },
           initialRotation: spaceData.initialRotation || { azimuth: 0, polar: Math.PI / 2.2 },

@@ -42,7 +42,10 @@ export default function SceneGalaxy({ open, scenes, links, currentId, onSelect, 
 
   const nodes = useMemo(() => (w && h ? layoutGalaxyNodes(scenes, w, h) : []), [scenes, w, h]);
   const edges = useMemo(() => layoutGalaxyEdges(nodes, links), [nodes, links]);
-  const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n] as const)), [nodes]);
+  const byId = useMemo(
+    () => new Map<string, { id: string; x: number; y: number; name?: string }>(nodes.map((n: any) => [n.id, n] as const)),
+    [nodes],
+  );
 
   if (!open) return null;
 

@@ -714,8 +714,8 @@ export function ModelViewer() {
   const handleLaunchAR = () => {
     setXrError(null);
     if (xrSession) { endXR(); return; }
-    if (usdzUrl && isQuickLookSupported()) { if (launchQuickLook(usdzUrl)) return; }
-    if (canRequestXR() && arSupported) {
+    if (usdzUrl && isQuickLookSupported()) { launchQuickLook(usdzUrl); return; }
+    if (typeof navigator !== 'undefined' && 'xr' in navigator && arSupported) {
       requestARSession(hudRef.current)
         .then((s) => { setXrSession(s); })
         .catch((e: any) => { const m = e?.message || 'Failed to start the live AR camera.'; setXrError(m); showToast(m, 'error'); });
@@ -728,7 +728,7 @@ export function ModelViewer() {
   const handleLaunchVR = () => {
     setXrError(null);
     if (xrSession) { endXR(); return; }
-    if (canRequestXR() && vrSupported) {
+    if (typeof navigator !== 'undefined' && 'xr' in navigator && vrSupported) {
       requestVRSession()
         .then((s) => { setXrSession(s); })
         .catch((e: any) => { const m = e?.message || 'Failed to start VR.'; setXrError(m); showToast(m, 'error'); });

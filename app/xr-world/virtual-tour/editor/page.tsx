@@ -118,7 +118,7 @@ type HotspotCategory =
   | 'portal'
   | 'custom';
 
-interface Hotspot {
+export interface Hotspot {
   id: string;
   xPercent: number;
   yPercent: number;
@@ -138,7 +138,7 @@ interface Hotspot {
   audioUrl?: string;
 }
 
-interface TourRoom {
+export interface TourRoom {
   id: string;
   name: string;
   subtitle: string;

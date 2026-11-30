@@ -11,14 +11,16 @@ import type { PreviewRole } from '@/lib/frontend/types';
 
 const JWT_THREE_SEGMENT_RE = /^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$/;
 
-function buildCspHeader(): string {
+function buildCspHeader(allowEmbed = false): string {
   const isProd = process.env.NODE_ENV === 'production';
   const scriptSrc = isProd
     ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com"
     : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com";
-  const frameAncestors = isProd
-    ? "frame-ancestors 'self'"
-    : "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.usercontent.goog https://localhost.corp.google.com:26001";
+  const frameAncestors = allowEmbed
+    ? 'frame-ancestors *'
+    : isProd
+      ? "frame-ancestors 'self'"
+      : "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.usercontent.goog https://localhost.corp.google.com:26001";
   const frameSrc = "frame-src 'self' http://localhost:3487 http://localhost:3002 https: blob: data:";
 
   return [
@@ -38,11 +40,16 @@ function buildCspHeader(): string {
   ].join('; ');
 }
 
-function applySecurityHeaders(response: NextResponse): NextResponse {
-  response.headers.set('Content-Security-Policy', buildCspHeader());
+function applySecurityHeaders(response: NextResponse, allowEmbed = false): NextResponse {
+  response.headers.set('Content-Security-Policy', buildCspHeader(allowEmbed));
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set('Permissions-Policy', 'camera=(self), xr-spatial-tracking=(self), microphone=(), geolocation=()');
+  response.headers.set(
+    'Permissions-Policy',
+    allowEmbed
+      ? 'camera=(self), xr-spatial-tracking=*, accelerometer=*, gyroscope=*, fullscreen=*, microphone=(), geolocation=()'
+      : 'camera=(self), xr-spatial-tracking=(self), microphone=(), geolocation=()'
+  );
   if (process.env.NODE_ENV === 'production') {
     response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
   }
@@ -199,7 +206,8 @@ export async function middleware(req: NextRequest) {
 
   // Refresh any @supabase/ssr session cookie and inspect verified claims
   const sbSession = await updateSupabaseSession(req);
-  const nextWithSupabase = () => applySecurityHeaders(sbSession.response);
+  const allowPublicEmbed = pathname.startsWith('/experience/');
+  const nextWithSupabase = () => applySecurityHeaders(sbSession.response, allowPublicEmbed);
 
   // 2. Fail-closed edge guard for privileged /api/admin/* endpoints
   // Removes the legacy unverified 28-char Bearer passthrough.

@@ -8,6 +8,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
+  ArrowRight,
   Box,
   Camera,
   Check,
@@ -16,10 +17,13 @@ import {
   ExternalLink,
   Headset,
   Info,
+  Lock,
+  Map as MapIcon,
   MapPin,
   QrCode,
   RotateCcw,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -34,6 +38,7 @@ import { MultiFormatSpatialModelLoader } from '@/lib/xr/spatial-model-loader';
 import { VizSplatEngine } from '@/lib/xr/gaussian-splat-engine';
 import { detectCapabilities, type DeviceCapabilities } from '@/lib/xr/capabilities';
 import { isSafeMediaUrl } from '@/lib/supabase/storage-upload';
+import { verifySpacePasscode } from '@/lib/xr/passcode';
 
 export interface SphrAppProps {
   config: SphrSpaceConfig | Record<string, any>;
@@ -48,6 +53,8 @@ export interface SphrAppProps {
   className?: string;
   /** Compact embedded mode for /admin/spaces editor */
   editorMode?: boolean;
+  /** White-label embed mode (?embed=true) hiding outer navigation chrome */
+  embedMode?: boolean;
   /** When true, clicking scene meshes or the 360 panorama sphere drops a new Mattertag */
   dropPinMode?: boolean;
   /** Controlled selected tag ID for syncing editor left pane <-> 3D billboard highlights */
@@ -56,13 +63,55 @@ export interface SphrAppProps {
   onPlaceTag?: (coords: [number, number, number], surfaceType: 'mesh' | 'panorama') => void;
   /** Callback invoked when an existing 3D billboard marker is clicked */
   onSelectTag?: (tag: SphrTagItem | null) => void;
+  /** Callback invoked when deleting a selected Mattertag directly from the 3D viewport */
+  onDeleteTag?: (tagId: string) => void;
 }
 
 const _tmpVec = new THREE.Vector3();
+const _tmpForward = new THREE.Vector3();
 const _tmpNormal = new THREE.Vector3();
 const _tmpNormalMatrix = new THREE.Matrix3();
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
+
+function easeOutBounce(x: number): number {
+  const n1 = 7.5625;
+  const d1 = 2.75;
+  if (x < 1 / d1) return n1 * x * x;
+  if (x < 2 / d1) {
+    const t = x - 1.5 / d1;
+    return n1 * t * t + 0.75;
+  }
+  if (x < 2.5 / d1) {
+    const t = x - 2.25 / d1;
+    return n1 * t * t + 0.9375;
+  }
+  const t = x - 2.625 / d1;
+  return n1 * t * t + 0.984375;
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+interface NodeTransitionState {
+  startTime: number;
+  duration: number;
+  startPos: THREE.Vector3;
+  endPos: THREE.Vector3;
+  startTarget: THREE.Vector3;
+  endTarget: THREE.Vector3;
+  targetNode: SphrNodeItem;
+  preloadedTexture: THREE.Texture | null;
+  swappedTexture: boolean;
+  arcLift: number;
+}
+
+interface PinDropAnimState {
+  targetY: number;
+  startTime: number;
+  duration: number;
+}
 
 function detectSoftwareWebGL(): boolean {
   if (typeof document === 'undefined') return false;
@@ -184,10 +233,12 @@ export default function SphrApp({
   experience,
   className = 'w-full h-full',
   editorMode = false,
+  embedMode = false,
   dropPinMode = false,
   selectedTagId,
   onPlaceTag,
   onSelectTag,
+  onDeleteTag,
 }: SphrAppProps) {
   // Normalize input into a valid SphrSpaceConfig
   const sphrConfig: SphrSpaceConfig = useMemo(() => {
@@ -203,6 +254,68 @@ export default function SphrApp({
 
   const layers = useMemo(() => extractSphrDisciplineLayers(sphrConfig), [sphrConfig]);
   const tagsList = useMemo(() => sphrConfig.space.space_data.tags || [], [sphrConfig]);
+  const nodesList = useMemo(() => sphrConfig.space.space_data.nodes || [], [sphrConfig]);
+
+  // Detect ?embed=true client-side as well as via SSR prop
+  const [clientEmbedMode, setClientEmbedMode] = useState(embedMode);
+  useEffect(() => {
+    if (embedMode) {
+      setClientEmbedMode(true);
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('embed') === 'true' || params.get('embed') === '1') {
+        setClientEmbedMode(true);
+      }
+    }
+  }, [embedMode]);
+
+  const isEmbedded = embedMode || clientEmbedMode;
+
+  // Optional password gate for protected client links (never active inside /admin/spaces editor)
+  const sharingConfig = sphrConfig.space.sharing;
+  const requiresPasscode = Boolean(
+    !editorMode && sharingConfig?.passwordProtected && sharingConfig?.passwordHash
+  );
+  const [passcodeUnlocked, setPasscodeUnlocked] = useState(false);
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [passcodeError, setPasscodeError] = useState<string | null>(null);
+  const [verifyingPasscode, setVerifyingPasscode] = useState(false);
+
+  useEffect(() => {
+    if (!requiresPasscode) {
+      setPasscodeUnlocked(true);
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      const key = `viztr-space-unlock:${sphrConfig.space.id}:${sharingConfig?.passwordHash?.slice(0, 12)}`;
+      if (window.sessionStorage.getItem(key) === '1') {
+        setPasscodeUnlocked(true);
+      }
+    }
+  }, [requiresPasscode, sphrConfig.space.id, sharingConfig?.passwordHash]);
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasscodeError(null);
+    setVerifyingPasscode(true);
+    const ok = await verifySpacePasscode(
+      passcodeInput,
+      sharingConfig?.passwordSalt,
+      sharingConfig?.passwordHash
+    );
+    setVerifyingPasscode(false);
+    if (ok) {
+      setPasscodeUnlocked(true);
+      if (typeof window !== 'undefined') {
+        const key = `viztr-space-unlock:${sphrConfig.space.id}:${sharingConfig?.passwordHash?.slice(0, 12)}`;
+        window.sessionStorage.setItem(key, '1');
+      }
+    } else {
+      setPasscodeError('Incorrect access passcode. Please try again.');
+    }
+  };
 
   // HUD & Visibility state
   const [visibleLayers, setVisibleLayers] = useState<{
@@ -220,13 +333,14 @@ export default function SphrApp({
   const [activeNodeUuid, setActiveNodeUuid] = useState<string | null>(
     sphrConfig.space.space_data.nodes?.[0]?.uuid || null
   );
+  const [isTransitioningNode, setIsTransitioningNode] = useState(false);
+  const [showMinimap, setShowMinimap] = useState(true);
   const [internalSelectedTagId, setInternalSelectedTagId] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [copied, setCopied] = useState(false);
   const [caps, setCaps] = useState<DeviceCapabilities | null>(null);
   const [autoRotate, setAutoRotate] = useState(false);
-  const [fps, setFps] = useState(60);
   const [activeSplatCount, setActiveSplatCount] = useState(0);
   const [sceneReadyTick, setSceneReadyTick] = useState(0);
 
@@ -236,8 +350,72 @@ export default function SphrApp({
     return tagsList.find((t) => t.id === effectiveSelectedTagId) || null;
   }, [effectiveSelectedTagId, tagsList]);
 
+  const activeNode: SphrNodeItem | null = useMemo(() => {
+    if (nodesList.length === 0) return null;
+    return nodesList.find((n) => n.uuid === activeNodeUuid) || nodesList[0];
+  }, [nodesList, activeNodeUuid]);
+
+  const activeNodeLinks = useMemo(() => {
+    if (!activeNode?.links || activeNode.links.length === 0) return [];
+    return activeNode.links
+      .map((lnk) => {
+        const target = nodesList.find((n) => n.uuid === lnk.targetUuid);
+        if (!target) return null;
+        return { link: lnk, target };
+      })
+      .filter((item): item is { link: NonNullable<SphrNodeItem['links']>[number]; target: SphrNodeItem } =>
+        Boolean(item)
+      );
+  }, [activeNode, nodesList]);
+
+  // 2D Minimap XZ bounding box -> SVG 180x180 projection
+  const minimapBounds = useMemo(() => {
+    const xs: number[] = [];
+    const zs: number[] = [];
+    const init = sphrConfig.space.space_data.initialPosition;
+    if (init) {
+      xs.push(init.x);
+      zs.push(init.z);
+    }
+    nodesList.forEach((n) => {
+      xs.push(n.position.x);
+      zs.push(n.position.z);
+    });
+    tagsList.forEach((t) => {
+      xs.push(t.position[0]);
+      zs.push(t.position[2]);
+    });
+    if (xs.length === 0) {
+      xs.push(-6, 6);
+      zs.push(-6, 6);
+    }
+    let minX = Math.min(...xs);
+    let maxX = Math.max(...xs);
+    let minZ = Math.min(...zs);
+    let maxZ = Math.max(...zs);
+    const span = Math.max(maxX - minX, maxZ - minZ, 12);
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const half = span * 0.65;
+    minX = cx - half;
+    maxX = cx + half;
+    minZ = cz - half;
+    maxZ = cz + half;
+    const size = 180;
+    const pad = 22;
+    const usable = size - pad * 2;
+    const toSvg = (wx: number, wz: number) => ({
+      x: THREE.MathUtils.clamp(pad + ((wx - minX) / (maxX - minX || 1)) * usable, 12, size - 12),
+      y: THREE.MathUtils.clamp(pad + ((wz - minZ) / (maxZ - minZ || 1)) * usable, 12, size - 12),
+    });
+    return { size, minX, maxX, minZ, maxZ, toSvg };
+  }, [sphrConfig.space.space_data.initialPosition, nodesList, tagsList]);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement>(null);
+  const minimapRadarRef = useRef<SVGGElement | null>(null);
+  const minimapHeadingRef = useRef<HTMLSpanElement | null>(null);
+  const minimapBoundsRef = useRef(minimapBounds);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -245,15 +423,27 @@ export default function SphrApp({
   const meshGroupRef = useRef<THREE.Group | null>(null);
   const splatEngineRef = useRef<VizSplatEngine | null>(null);
   const tagsGroupRef = useRef<THREE.Group | null>(null);
+  const portalsGroupRef = useRef<THREE.Group | null>(null);
   const panoMeshRef = useRef<THREE.Mesh | null>(null);
   const modelLoaderRef = useRef<MultiFormatSpatialModelLoader | null>(null);
+
+  // Pin drop animation & smooth multi-node transition refs (60fps render-loop driven)
+  const knownTagIdsRef = useRef<Set<string>>(new Set());
+  const tagsInitializedRef = useRef(false);
+  const pinDropAnimsRef = useRef<Map<string, PinDropAnimState>>(new Map());
+  const nodeTransitionRef = useRef<NodeTransitionState | null>(null);
 
   // Stable refs for interactive callbacks so WebGL never tears down on React state changes
   const autoRotateRef = useRef(autoRotate);
   const dropPinModeRef = useRef(dropPinMode);
   const onPlaceTagRef = useRef(onPlaceTag);
   const onSelectTagRef = useRef(onSelectTag);
+  const onNavigateNodeRef = useRef<((node: SphrNodeItem) => void) | null>(null);
   const initialPosRef = useRef(sphrConfig.space.space_data.initialPosition || { x: 0, y: 1.6, z: 6.5 });
+
+  useEffect(() => {
+    minimapBoundsRef.current = minimapBounds;
+  }, [minimapBounds]);
 
   useEffect(() => {
     autoRotateRef.current = autoRotate;
@@ -272,10 +462,8 @@ export default function SphrApp({
   }, [onSelectTag]);
 
   const activeNodePanoramaUrl = useMemo(() => {
-    const nodes = sphrConfig.space.space_data.nodes || [];
-    const active = nodes.find((n) => n.uuid === activeNodeUuid) || nodes[0];
-    return active?.image || layers.virtualTour.entryPanoramaUrl || null;
-  }, [sphrConfig.space.space_data.nodes, activeNodeUuid, layers.virtualTour.entryPanoramaUrl]);
+    return activeNode?.image || layers.virtualTour.entryPanoramaUrl || null;
+  }, [activeNode, layers.virtualTour.entryPanoramaUrl]);
 
   const shareUrl = useMemo(() => {
     if (typeof window !== 'undefined') {
@@ -375,6 +563,11 @@ export default function SphrApp({
     tagsGroupRef.current = tagsGroup;
     scene.add(tagsGroup);
 
+    const portalsGroup = new THREE.Group();
+    portalsGroup.name = 'sphr-node-portals-layer';
+    portalsGroupRef.current = portalsGroup;
+    scene.add(portalsGroup);
+
     const modelLoader = new MultiFormatSpatialModelLoader(renderer);
     modelLoaderRef.current = modelLoader;
 
@@ -464,6 +657,21 @@ export default function SphrApp({
           }
         }
       }
+
+      // C. Click 3D Room-Link Floor Portal hotspots to trigger smooth camera sweep to linked room
+      if (portalsGroup.visible && portalsGroup.children.length > 0) {
+        const portalHits = _raycaster.intersectObjects(portalsGroup.children, true);
+        if (portalHits.length > 0) {
+          let target: THREE.Object3D | null = portalHits[0].object;
+          while (target && !target.userData?.targetNode && target.parent) {
+            target = target.parent;
+          }
+          if (target?.userData?.targetNode && onNavigateNodeRef.current) {
+            onNavigateNodeRef.current(target.userData.targetNode as SphrNodeItem);
+            return;
+          }
+        }
+      }
     };
 
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
@@ -473,8 +681,6 @@ export default function SphrApp({
     let animId = 0;
     let timeoutId = 0;
     let disposed = false;
-    let lastTime = performance.now();
-    let frames = 0;
 
     const afterSoftwareDraw = (cb: () => void) => {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -503,22 +709,94 @@ export default function SphrApp({
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
-      frames++;
-      if (now - lastTime >= 1000) {
-        setFps(Math.round((frames * 1000) / (now - lastTime)));
-        frames = 0;
-        lastTime = now;
+
+      controls.autoRotate = !isSoftwareGl && autoRotateRef.current && !nodeTransitionRef.current;
+      controls.autoRotateSpeed = 0.8;
+
+      // 3-phase smooth multi-node camera sweep & equirectangular sphere cross-fade
+      const tr = nodeTransitionRef.current;
+      if (tr) {
+        const rawT = Math.min(1, (now - tr.startTime) / tr.duration);
+        const panoMatLocal = panoMesh.material as THREE.MeshBasicMaterial;
+
+        // Phase 1: Fade out current 360 sphere (0.0 -> 0.25)
+        if (rawT < 0.25) {
+          panoMatLocal.opacity = THREE.MathUtils.lerp(0.92, 0.0, rawT / 0.25);
+        } else if (rawT < 0.72) {
+          panoMatLocal.opacity = 0.0;
+        } else {
+          // Phase 3: Fade in target 360 photosphere (0.72 -> 1.0)
+          panoMatLocal.opacity = THREE.MathUtils.lerp(0.0, 0.92, (rawT - 0.72) / 0.28);
+        }
+
+        // Phase 2: Dollhouse proxy camera path sweep (0.18 -> 0.82)
+        if (rawT >= 0.18) {
+          const moveT = Math.min(1, (rawT - 0.18) / 0.64);
+          const eased = easeInOutCubic(moveT);
+          camera.position.lerpVectors(tr.startPos, tr.endPos, eased);
+          camera.position.y += Math.sin(eased * Math.PI) * tr.arcLift;
+          controls.target.lerpVectors(tr.startTarget, tr.endTarget, eased);
+        }
+
+        // Swap texture cleanly at midpoint while 360 sphere is faded out
+        if (rawT >= 0.5 && !tr.swappedTexture) {
+          tr.swappedTexture = true;
+          panoMesh.position.set(tr.endPos.x, tr.endPos.y, tr.endPos.z);
+          if (tr.preloadedTexture) {
+            if (panoMatLocal.map && panoMatLocal.map !== tr.preloadedTexture) {
+              panoMatLocal.map.dispose();
+            }
+            panoMatLocal.map = tr.preloadedTexture;
+            panoMatLocal.color.setHex(0xffffff);
+            panoMatLocal.needsUpdate = true;
+          }
+        }
+
+        if (rawT >= 1) {
+          panoMatLocal.opacity = 0.92;
+          camera.position.copy(tr.endPos);
+          controls.target.copy(tr.endTarget);
+          nodeTransitionRef.current = null;
+          setIsTransitioningNode(false);
+        }
       }
 
-      controls.autoRotate = !isSoftwareGl && autoRotateRef.current;
-      controls.autoRotateSpeed = 0.8;
       controls.update();
 
       splatEngine.tick(camera, false);
 
-      // Keep Mattertag billboard sprites crisp and consistently readable across mesh & 360 sphere distances
+      // Update 2D minimap SVG radar gaze cone & position pip directly at 60fps (zero React re-renders)
+      if (minimapRadarRef.current) {
+        const pt = minimapBoundsRef.current.toSvg(camera.position.x, camera.position.z);
+        camera.getWorldDirection(_tmpForward);
+        const yawDeg = THREE.MathUtils.radToDeg(Math.atan2(_tmpForward.x, -_tmpForward.z));
+        minimapRadarRef.current.setAttribute(
+          'transform',
+          `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}) rotate(${yawDeg.toFixed(1)})`
+        );
+        if (minimapHeadingRef.current) {
+          const compass = ((Math.round(yawDeg) % 360) + 360) % 360;
+          minimapHeadingRef.current.textContent = `${compass}°`;
+        }
+      }
+
+      // Animate newly dropped pins (y + 0.8 -> targetY with bounce landing) & scale Mattertag billboards
       for (let i = 0; i < tagsGroup.children.length; i++) {
         const tg = tagsGroup.children[i];
+        const tagObj = tg.userData.tag as SphrTagItem | undefined;
+        if (tagObj) {
+          const dropAnim = pinDropAnimsRef.current.get(tagObj.id);
+          if (dropAnim) {
+            const elapsed = Math.min(1, (now - dropAnim.startTime) / dropAnim.duration);
+            const bounce = easeOutBounce(elapsed);
+            tg.position.y = THREE.MathUtils.lerp(dropAnim.targetY + 0.8, dropAnim.targetY, bounce);
+            if (elapsed >= 1) {
+              tg.position.y = dropAnim.targetY;
+              pinDropAnimsRef.current.delete(tagObj.id);
+            }
+          }
+        }
+
         const dist = camera.position.distanceTo(tg.position);
         const sprite = tg.userData.billboardSprite as THREE.Sprite | undefined;
         if (sprite) {
@@ -558,6 +836,7 @@ export default function SphrApp({
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       disposeObject3DTree(meshGroup);
       disposeObject3DTree(tagsGroup);
+      disposeObject3DTree(portalsGroup);
       panoGeo.dispose();
       panoMat.map?.dispose();
       panoMat.dispose();
@@ -575,6 +854,7 @@ export default function SphrApp({
       meshGroupRef.current = null;
       splatEngineRef.current = null;
       tagsGroupRef.current = null;
+      portalsGroupRef.current = null;
       panoMeshRef.current = null;
       modelLoaderRef.current = null;
     };
@@ -640,10 +920,10 @@ export default function SphrApp({
     };
   }, [layers.vizsplat.primarySplatUrl, sceneReadyTick]);
 
-  // 4. Sync 360° Equirectangular Panorama Texture on Sphere
+  // 4. Sync 360° Equirectangular Panorama Texture on Sphere (skipped mid-transition so cross-fade controls swap)
   useEffect(() => {
     const panoMesh = panoMeshRef.current;
-    if (!panoMesh) return;
+    if (!panoMesh || nodeTransitionRef.current) return;
 
     let cancelled = false;
     const mat = panoMesh.material as THREE.MeshBasicMaterial;
@@ -682,11 +962,26 @@ export default function SphrApp({
     };
   }, [activeNodePanoramaUrl, sceneReadyTick]);
 
-  // 5. Sync Interactive 3D Mattertag Billboard Markers (zero camera reset!)
+  // 5. Sync Interactive 3D Mattertag Billboard Markers (zero camera reset + elastic drop animation on new pins)
   useEffect(() => {
     const tagsGroup = tagsGroupRef.current;
     const renderer = rendererRef.current;
     if (!tagsGroup || !renderer) return;
+
+    // On first sync, seed knownTagIds so initial pre-existing tags sit immediately at rest
+    if (!tagsInitializedRef.current) {
+      tagsList.forEach((t) => knownTagIdsRef.current.add(t.id));
+      tagsInitializedRef.current = true;
+    }
+
+    // Prune deleted tag IDs from known/anim tracking
+    const currentIdSet = new Set(tagsList.map((t) => t.id));
+    Array.from(knownTagIdsRef.current).forEach((id) => {
+      if (!currentIdSet.has(id)) {
+        knownTagIdsRef.current.delete(id);
+        pinDropAnimsRef.current.delete(id);
+      }
+    });
 
     // Dispose previous markers cleanly
     while (tagsGroup.children.length > 0) {
@@ -696,11 +991,34 @@ export default function SphrApp({
     }
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const now = performance.now();
 
     tagsList.forEach((tag, idx) => {
       const isSelected = tag.id === effectiveSelectedTagId;
+      const isNewPin = !knownTagIdsRef.current.has(tag.id);
+      if (isNewPin) {
+        knownTagIdsRef.current.add(tag.id);
+        pinDropAnimsRef.current.set(tag.id, {
+          targetY: tag.position[1],
+          startTime: now,
+          duration: 680,
+        });
+      }
+
+      const activeAnim = pinDropAnimsRef.current.get(tag.id);
+      let startY = tag.position[1];
+      if (activeAnim) {
+        activeAnim.targetY = tag.position[1];
+        const elapsed = Math.min(1, (now - activeAnim.startTime) / activeAnim.duration);
+        if (elapsed >= 1) {
+          pinDropAnimsRef.current.delete(tag.id);
+        } else {
+          startY = THREE.MathUtils.lerp(activeAnim.targetY + 0.8, activeAnim.targetY, easeOutBounce(elapsed));
+        }
+      }
+
       const tagGroup = new THREE.Group();
-      tagGroup.position.set(tag.position[0], tag.position[1], tag.position[2]);
+      tagGroup.position.set(tag.position[0], startY, tag.position[2]);
       tagGroup.userData = { tag };
 
       // Anchor core sphere at exact [x, y, z]
@@ -749,6 +1067,56 @@ export default function SphrApp({
     });
   }, [tagsList, effectiveSelectedTagId, sceneReadyTick]);
 
+  // 5b. Sync 3D Floor Portal Markers for Active Node's Linked Rooms (click-to-sweep in scene)
+  useEffect(() => {
+    const portalsGroup = portalsGroupRef.current;
+    if (!portalsGroup) return;
+
+    while (portalsGroup.children.length > 0) {
+      const child = portalsGroup.children[0];
+      portalsGroup.remove(child);
+      disposeObject3DTree(child);
+    }
+
+    activeNodeLinks.forEach(({ target }) => {
+      const portalGroup = new THREE.Group();
+      const yPos = (target.floorY ?? 0) + 0.04;
+      portalGroup.position.set(target.position.x, yPos, target.position.z);
+      portalGroup.userData = { targetNode: target };
+
+      const outerRingGeo = new THREE.RingGeometry(0.28, 0.36, 36);
+      const outerRingMat = new THREE.MeshBasicMaterial({
+        color: 0x63d7e8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.88,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
+      outerRing.rotation.x = -Math.PI / 2;
+      outerRing.userData = { targetNode: target };
+      portalGroup.add(outerRing);
+
+      const innerDiscGeo = new THREE.CircleGeometry(0.22, 32);
+      const innerDiscMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      });
+      const innerDisc = new THREE.Mesh(innerDiscGeo, innerDiscMat);
+      innerDisc.rotation.x = -Math.PI / 2;
+      innerDisc.position.y = 0.005;
+      innerDisc.userData = { targetNode: target };
+      portalGroup.add(innerDisc);
+
+      portalsGroup.add(portalGroup);
+    });
+  }, [activeNodeLinks, sceneReadyTick]);
+
   // 6. Synchronize Layer Visibility
   useEffect(() => {
     if (meshGroupRef.current) meshGroupRef.current.visible = visibleLayers.mesh;
@@ -756,24 +1124,68 @@ export default function SphrApp({
       void splatEngineRef.current.setVisible(visibleLayers.splats && Boolean(layers.vizsplat.primarySplatUrl));
     }
     if (panoMeshRef.current) panoMeshRef.current.visible = visibleLayers.nodes;
+    if (portalsGroupRef.current) portalsGroupRef.current.visible = visibleLayers.nodes;
     if (tagsGroupRef.current) tagsGroupRef.current.visible = visibleLayers.tags;
   }, [visibleLayers, layers.vizsplat.primarySplatUrl]);
 
-  // Teleport camera to Node
+  // Smooth multi-node camera sweep: fade out 360 sphere -> tween through dollhouse proxy -> fade in target photosphere
   const handleSelectNode = useCallback((node: SphrNodeItem) => {
     setActiveNodeUuid(node.uuid);
-    if (!cameraRef.current || !controlsRef.current) return;
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
 
-    cam.position.set(node.position.x, node.position.y, node.position.z);
-    if (node.lookAt) {
-      ctrl.target.set(node.lookAt.x, node.lookAt.y, node.lookAt.z);
-    } else {
-      ctrl.target.set(node.position.x, node.position.y, node.position.z - 2);
+    const startPos = cam.position.clone();
+    const endPos = new THREE.Vector3(node.position.x, node.position.y, node.position.z);
+    const startTarget = ctrl.target.clone();
+    const endTarget = node.lookAt
+      ? new THREE.Vector3(node.lookAt.x, node.lookAt.y, node.lookAt.z)
+      : new THREE.Vector3(node.position.x, node.position.y, node.position.z - 2);
+
+    const dist = startPos.distanceTo(endPos);
+    const transition: NodeTransitionState = {
+      startTime: performance.now(),
+      duration: dist > 0.25 ? 1050 : 480,
+      startPos,
+      endPos,
+      startTarget,
+      endTarget,
+      targetNode: node,
+      preloadedTexture: null,
+      swappedTexture: false,
+      arcLift: dist > 2 ? Math.min(0.6, dist * 0.06) : 0,
+    };
+
+    // Preload destination equirectangular panorama texture immediately while fading out
+    if (node.image) {
+      const loader = new THREE.TextureLoader();
+      loader.setCrossOrigin('anonymous');
+      loader.load(
+        node.image,
+        (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          transition.preloadedTexture = tex;
+          // If transition already passed midpoint, apply immediately
+          if (transition.swappedTexture && panoMeshRef.current) {
+            const mat = panoMeshRef.current.material as THREE.MeshBasicMaterial;
+            if (mat.map && mat.map !== tex) mat.map.dispose();
+            mat.map = tex;
+            mat.color.setHex(0xffffff);
+            mat.needsUpdate = true;
+          }
+        },
+        undefined,
+        () => {}
+      );
     }
-    ctrl.update();
+
+    nodeTransitionRef.current = transition;
+    setIsTransitioningNode(true);
   }, []);
+
+  useEffect(() => {
+    onNavigateNodeRef.current = handleSelectNode;
+  }, [handleSelectNode]);
 
   // QR Code Rendering
   useEffect(() => {
@@ -800,8 +1212,54 @@ export default function SphrApp({
         className={`absolute inset-0 z-0 touch-none ${dropPinMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
       />
 
-      {/* Top Floating HUD: Space Header & Action Pills (hidden in compact editorMode) */}
-      {!editorMode && (
+      {/* Optional Passcode Gate for Password-Protected Client Experiences */}
+      {requiresPasscode && !passcodeUnlocked && (
+        <div className="absolute inset-0 z-50 bg-[#0A0D10]/96 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleUnlockSubmit}
+            className="max-w-sm w-full rounded-2xl bg-[#10141A] border border-white/15 p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#63D7E8]/15 border border-[#63D7E8]/35 flex items-center justify-center text-[#63D7E8]">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-mono text-[#63D7E8] uppercase tracking-wider">
+                  Protected Client Space
+                </p>
+                <h2 className="text-sm font-semibold text-white truncate">{sphrConfig.space.title}</h2>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-mono text-neutral-400 block">Access Passcode</label>
+              <input
+                type="password"
+                value={passcodeInput}
+                onChange={(e) => setPasscodeInput(e.target.value)}
+                placeholder="Enter passcode to view space"
+                autoFocus
+                required
+                className="w-full px-3 py-2 rounded-lg bg-black/60 border border-white/15 focus:border-[#63D7E8] focus:outline-none text-sm text-white font-mono"
+              />
+              {passcodeError && (
+                <p className="text-[11px] font-mono text-rose-400">{passcodeError}</p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={verifyingPasscode}
+              className="w-full py-2.5 rounded-xl bg-[#63D7E8] hover:bg-[#82E2F0] disabled:opacity-60 text-[#0A0D10] text-xs font-mono font-bold transition-colors cursor-pointer"
+            >
+              {verifyingPasscode ? 'Verifying…' : 'Unlock Space'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Top Floating HUD: Space Header & Action Pills (hidden in compact editorMode & ?embed=true) */}
+      {!editorMode && !isEmbedded && (
         <header className="absolute top-0 inset-x-0 z-20 pointer-events-none p-4 sm:p-5">
           <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-4">
             {/* Project Title & Breadcrumb */}
@@ -817,8 +1275,6 @@ export default function SphrApp({
                 <div className="flex items-center gap-2 text-xs font-mono text-[#63D7E8] truncate">
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span>SPHR World · {sphrConfig.space.type.toUpperCase()}</span>
-                  <span className="text-white/30">·</span>
-                  <span className="text-neutral-400">{fps} FPS</span>
                 </div>
                 <h1 className="text-sm sm:text-base font-display font-semibold text-white truncate">
                   {sphrConfig.space.title}
@@ -874,9 +1330,41 @@ export default function SphrApp({
         </header>
       )}
 
-      {/* Selected 3D Mattertag Popover Card */}
+      {/* Editor Viewport Floating Badge for Selected Pin with Direct Delete */}
+      {editorMode && selectedTag && (
+        <div className="absolute top-14 left-3 z-30 flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#10141A]/96 border border-[#63D7E8]/50 shadow-2xl max-w-sm">
+          <div className="min-w-0">
+            <div className="text-[10px] font-mono text-[#63D7E8] uppercase tracking-wider">
+              Selected Pin · [{selectedTag.position.map((v) => v.toFixed(2)).join(', ')}]
+            </div>
+            <div className="text-xs font-semibold text-white truncate">
+              {selectedTag.title || 'New Tag'}
+            </div>
+          </div>
+          {onDeleteTag && (
+            <button
+              type="button"
+              onClick={() => onDeleteTag(selectedTag.id)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/50 text-rose-300 text-[11px] font-mono font-semibold transition-colors cursor-pointer shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCloseTagCard}
+            aria-label="Clear pin selection"
+            className="p-1 rounded text-neutral-400 hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Selected 3D Mattertag Popover Card (Public & Embed Viewer) */}
       {selectedTag && !editorMode && (
-        <div className="absolute top-24 left-4 z-30 max-w-xs w-full p-4 rounded-xl bg-[#10141A]/96 border border-[#63D7E8]/40 shadow-2xl space-y-2.5">
+        <div className={`absolute ${isEmbedded ? 'top-4' : 'top-24'} left-4 z-30 max-w-xs w-full p-4 rounded-xl bg-[#10141A]/96 border border-[#63D7E8]/40 shadow-2xl space-y-2.5`}>
           <div className="flex items-start justify-between gap-2">
             <span className="text-[10px] font-mono text-[#63D7E8] uppercase tracking-wider">
               {selectedTag.discipline || '3D Mattertag'}
@@ -930,98 +1418,289 @@ export default function SphrApp({
         </div>
       )}
 
+      {/* Interactive Architectural 2D Minimap & 60fps Radar Gaze Cone */}
+      <aside
+        aria-label="2D Architectural Minimap"
+        className={`absolute z-20 ${
+          editorMode
+            ? 'bottom-16 right-3'
+            : isEmbedded
+              ? 'top-3 right-3'
+              : 'top-20 right-4'
+        }`}
+      >
+        {showMinimap ? (
+          <div className="w-[200px] rounded-xl bg-[#0D1218]/94 border border-white/15 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/10 bg-[#10141A]">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#63D7E8] font-semibold">
+                <MapIcon className="w-3 h-3" />
+                <span>FLOOR RADAR</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span
+                  ref={minimapHeadingRef}
+                  className="text-[10px] font-mono text-neutral-400 tabular-nums"
+                >
+                  0°
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowMinimap(false)}
+                  aria-label="Collapse minimap"
+                  className="text-neutral-500 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-2 relative">
+              <svg
+                viewBox={`0 0 ${minimapBounds.size} ${minimapBounds.size}`}
+                className="w-full h-[170px] rounded-lg bg-[#080B0F] border border-white/10 block"
+              >
+                <defs>
+                  <radialGradient id="sphr-radar-cone" cx="50%" cy="100%" r="100%">
+                    <stop offset="0%" stopColor="#63D7E8" stopOpacity="0.58" />
+                    <stop offset="100%" stopColor="#63D7E8" stopOpacity="0.04" />
+                  </radialGradient>
+                </defs>
+
+                {/* Architectural grid */}
+                {[36, 72, 108, 144].map((pos) => (
+                  <g key={pos} stroke="rgba(255,255,255,0.06)" strokeWidth="0.75">
+                    <line x1={pos} y1="0" x2={pos} y2={minimapBounds.size} />
+                    <line x1="0" y1={pos} x2={minimapBounds.size} y2={pos} />
+                  </g>
+                ))}
+
+                {/* Compass North marker */}
+                <text
+                  x={minimapBounds.size / 2}
+                  y="11"
+                  textAnchor="middle"
+                  fill="rgba(99,215,232,0.55)"
+                  fontSize="8"
+                  fontFamily="ui-monospace, monospace"
+                >
+                  N
+                </text>
+
+                {/* Room-to-room authored link corridors */}
+                {nodesList.map((node) => {
+                  const fromPt = minimapBounds.toSvg(node.position.x, node.position.z);
+                  return (node.links || []).map((lnk) => {
+                    const target = nodesList.find((n) => n.uuid === lnk.targetUuid);
+                    if (!target) return null;
+                    const toPt = minimapBounds.toSvg(target.position.x, target.position.z);
+                    return (
+                      <line
+                        key={`${node.uuid}-${lnk.id}`}
+                        x1={fromPt.x}
+                        y1={fromPt.y}
+                        x2={toPt.x}
+                        y2={toPt.y}
+                        stroke="rgba(99,215,232,0.4)"
+                        strokeWidth="1.4"
+                        strokeDasharray="3 3"
+                      />
+                    );
+                  });
+                })}
+
+                {/* Mattertag micro-markers */}
+                {tagsList.map((tag) => {
+                  const pt = minimapBounds.toSvg(tag.position[0], tag.position[2]);
+                  const isSel = tag.id === effectiveSelectedTagId;
+                  return (
+                    <circle
+                      key={tag.id}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={isSel ? 3.6 : 2.4}
+                      fill={isSel ? '#FFFFFF' : '#F59E0B'}
+                      opacity={0.9}
+                      onClick={() => {
+                        setInternalSelectedTagId(tag.id);
+                        onSelectTag?.(tag);
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <title>{tag.title}</title>
+                    </circle>
+                  );
+                })}
+
+                {/* Dynamic 60fps Camera Radar Gaze Cone + Position Pip */}
+                <g ref={minimapRadarRef} transform="translate(90, 90) rotate(0)" pointerEvents="none">
+                  <path
+                    d="M 0 0 L -21 -44 A 49 49 0 0 1 21 -44 Z"
+                    fill="url(#sphr-radar-cone)"
+                  />
+                  <line x1="0" y1="0" x2="0" y2="-36" stroke="#63D7E8" strokeWidth="1" strokeOpacity="0.7" />
+                  <circle cx="0" cy="0" r="4.5" fill="#63D7E8" stroke="#0A0D10" strokeWidth="1.6" />
+                </g>
+
+                {/* Clickable Tour Node Pins */}
+                {nodesList.map((node) => {
+                  const pt = minimapBounds.toSvg(node.position.x, node.position.z);
+                  const isActive = node.uuid === activeNode?.uuid;
+                  return (
+                    <g
+                      key={node.uuid}
+                      onClick={() => handleSelectNode(node)}
+                      className="cursor-pointer"
+                    >
+                      <title>{`Navigate to ${node.title || node.uuid}`}</title>
+                      <circle
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={isActive ? 7.5 : 5.5}
+                        fill={isActive ? 'rgba(99,215,232,0.22)' : 'rgba(255,255,255,0.08)'}
+                        stroke={isActive ? '#63D7E8' : 'rgba(255,255,255,0.5)'}
+                        strokeWidth={isActive ? 1.6 : 1.1}
+                      />
+                      <circle
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={isActive ? 3 : 2.3}
+                        fill={isActive ? '#FFFFFF' : '#63D7E8'}
+                      />
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {isTransitioningNode && (
+                <div className="mt-1.5 text-[10px] font-mono text-[#63D7E8] text-center truncate">
+                  Sweeping to {activeNode?.title || 'Node'}…
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowMinimap(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#0D1218]/92 border border-white/15 hover:border-[#63D7E8]/60 text-[11px] font-mono text-[#63D7E8] cursor-pointer"
+          >
+            <MapIcon className="w-3.5 h-3.5" />
+            <span>Radar</span>
+          </button>
+        )}
+      </aside>
+
       {/* Bottom Floating Control Dock */}
       <footer className="absolute bottom-4 inset-x-0 z-20 pointer-events-none px-4">
-        <div className="max-w-[1200px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
-          {/* Waypoint / Node Navigator */}
-          {sphrConfig.space.space_data.nodes && sphrConfig.space.space_data.nodes.length > 0 && (
-            <nav
-              aria-label="Space viewpoints"
-              className="pointer-events-auto flex items-center gap-1.5 p-1 rounded-xl bg-[#0D1218]/92 border border-white/10 overflow-x-auto max-w-full"
-            >
-              <div className="px-2 text-[10px] font-mono text-[#63D7E8] uppercase">Nodes</div>
-              {sphrConfig.space.space_data.nodes.map((node) => {
-                const isActive = node.uuid === activeNodeUuid;
-                return (
-                  <button
-                    key={node.uuid}
-                    type="button"
-                    onClick={() => handleSelectNode(node)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors whitespace-nowrap cursor-pointer ${
-                      isActive
-                        ? 'bg-[#63D7E8] text-[#0A0D10] font-semibold'
-                        : 'text-neutral-300 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    {node.title || node.uuid}
-                  </button>
-                );
-              })}
-            </nav>
+        <div className="max-w-[1200px] mx-auto flex flex-col gap-2">
+          {/* Linked-Room Quick Portals for Active Node */}
+          {activeNodeLinks.length > 0 && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {activeNodeLinks.map(({ link, target }) => (
+                <button
+                  key={link.id}
+                  type="button"
+                  onClick={() => handleSelectNode(target)}
+                  className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10141A]/94 border border-[#63D7E8]/45 hover:bg-[#63D7E8] hover:text-[#0A0D10] text-[#63D7E8] text-[11px] font-mono font-semibold transition-colors cursor-pointer"
+                >
+                  <span>{link.label || target.title || target.uuid}</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              ))}
+            </div>
           )}
 
-          {/* Layer Visibility & Camera Controls */}
-          <div className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D1218]/92 border border-white/10">
-            <button
-              type="button"
-              onClick={() => setVisibleLayers((p) => ({ ...p, mesh: !p.mesh }))}
-              title="Toggle Mesh Dollhouse"
-              className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                visibleLayers.mesh ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-              }`}
-            >
-              <Box className="w-4 h-4" />
-            </button>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+            {/* Waypoint / Node Navigator */}
+            {nodesList.length > 0 && (
+              <nav
+                aria-label="Space viewpoints"
+                className="pointer-events-auto flex items-center gap-1.5 p-1 rounded-xl bg-[#0D1218]/92 border border-white/10 overflow-x-auto max-w-full"
+              >
+                <div className="px-2 text-[10px] font-mono text-[#63D7E8] uppercase">Nodes</div>
+                {nodesList.map((node) => {
+                  const isActive = node.uuid === activeNode?.uuid;
+                  return (
+                    <button
+                      key={node.uuid}
+                      type="button"
+                      onClick={() => handleSelectNode(node)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors whitespace-nowrap cursor-pointer ${
+                        isActive
+                          ? 'bg-[#63D7E8] text-[#0A0D10] font-semibold'
+                          : 'text-neutral-300 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      {node.title || node.uuid}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setVisibleLayers((p) => ({ ...p, splats: !p.splats }))}
-              title="Toggle Gaussian Splats"
-              className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                visibleLayers.splats ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-            </button>
+            {/* Layer Visibility & Camera Controls */}
+            <div className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D1218]/92 border border-white/10">
+              <button
+                type="button"
+                onClick={() => setVisibleLayers((p) => ({ ...p, mesh: !p.mesh }))}
+                title="Toggle Mesh Dollhouse"
+                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                  visibleLayers.mesh ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                }`}
+              >
+                <Box className="w-4 h-4" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setVisibleLayers((p) => ({ ...p, nodes: !p.nodes }))}
-              title="Toggle 360 Panorama Sphere"
-              className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                visibleLayers.nodes ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-              }`}
-            >
-              <Compass className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setVisibleLayers((p) => ({ ...p, splats: !p.splats }))}
+                title="Toggle Gaussian Splats"
+                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                  visibleLayers.splats ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-4 h-4" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setVisibleLayers((p) => ({ ...p, tags: !p.tags }))}
-              title="Toggle 3D Mattertags"
-              className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                visibleLayers.tags ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-              }`}
-            >
-              <MapPin className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setVisibleLayers((p) => ({ ...p, nodes: !p.nodes }))}
+                title="Toggle 360 Panorama Sphere"
+                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                  visibleLayers.nodes ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                }`}
+              >
+                <Compass className="w-4 h-4" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setAutoRotate((p) => !p)}
-              title="Toggle Auto Orbit"
-              className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                autoRotate ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-              }`}
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setVisibleLayers((p) => ({ ...p, tags: !p.tags }))}
+                title="Toggle 3D Mattertags"
+                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                  visibleLayers.tags ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                }`}
+              >
+                <MapPin className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAutoRotate((p) => !p)}
+                title="Toggle Auto Orbit"
+                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                  autoRotate ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                }`}
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </footer>
 
       {/* Slide-Over Spec & SPHR Layer Drawer */}
-      {showDetails && !editorMode && (
+      {showDetails && !editorMode && !isEmbedded && (
         <aside className="absolute top-20 right-4 bottom-20 z-30 w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#10141A]/96 border border-white/10 p-5 overflow-y-auto flex flex-col justify-between gap-5">
           <div className="space-y-5">
             <div className="flex items-start justify-between gap-3">
