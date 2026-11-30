@@ -6,8 +6,8 @@ const isProd = process.env.NODE_ENV === 'production';
 const BASELINE_CSP = [
   "default-src 'self'",
   isProd
-    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com",
+    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com https://www.googletagmanager.com"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com https://www.googletagmanager.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://picsum.photos https:",
   "media-src 'self' data: blob: https://*.supabase.co https:",
@@ -16,6 +16,7 @@ const BASELINE_CSP = [
     : "connect-src 'self' blob: data: ws: wss: http: https:",
   "worker-src 'self' blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
+  "frame-src 'self' http://localhost:3487 http://localhost:3002 https: blob: data:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -76,6 +77,18 @@ export default function nextConfig(phase) {
         { source: '/v2', destination: '/', permanent: true },
         { source: '/app/login', destination: '/login', permanent: true },
         { source: '/app/register', destination: '/signup', permanent: true },
+      ];
+    },
+    async rewrites() {
+      return [
+        {
+          source: '/editor-embed/:path*',
+          destination: 'http://localhost:3487/:path*',
+        },
+        {
+          source: '/splat-embed/:path*',
+          destination: 'http://localhost:3002/:path*',
+        },
       ];
     },
     async headers() {

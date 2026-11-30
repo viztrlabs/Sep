@@ -68,11 +68,12 @@ export default function EditorDashboardLauncherPage() {
 
         const projectData = await projectRes.json();
         const servicesData = await servicesRes.json();
+        const proj = projectData.project || projectData;
 
         setProject({
-          id: projectData.id ?? projectId,
-          name: projectData.name ?? 'Untitled Project',
-          status: projectData.status,
+          id: proj.id ?? projectId,
+          name: proj.name ?? 'Untitled Project',
+          status: proj.status,
         });
 
         const available = (servicesData.projectServices ?? [])

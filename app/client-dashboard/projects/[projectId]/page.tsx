@@ -1,7 +1,6 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getServerSession } from '@/lib/auth';
 import ProjectDetailClient from './ProjectDetailClient';
 import { INITIAL_MANAGED_PROJECTS } from '@/lib/projects-data';
 import {
@@ -24,7 +23,7 @@ export async function generateMetadata({ params }: PageProps) {
 
 export default async function ProjectDetailPage({ params }: PageProps) {
   const { projectId } = await params;
-  const session = await getServerSession(authOptions);
+  const session = await getServerSession();
   const cookieStore = await cookies();
   const previewRoleCookie = isFrontendPreviewEnabled()
     ? cookieStore.get(PREVIEW_ROLE_COOKIE)?.value

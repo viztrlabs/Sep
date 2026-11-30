@@ -9,6 +9,7 @@ import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFa
 import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
 import { RotateCcw, Sun, Moon, Layers, ChevronDown, ChevronUp, Move3d } from 'lucide-react';
 import { UNIFIED_SPATIAL_NODES, type VRSceneLayerMode } from '@/lib/spatial-assets';
+import { type SphrSpaceConfig, extractSphrDisciplineLayers } from '@/lib/xr/bootstrap';
 import { VizSplatEngine } from '@/lib/xr/gaussian-splat-engine';
 import {
   SpatialArchitecturalHud,
@@ -88,6 +89,9 @@ export interface SpatialViewportHandle {
   ) => Promise<{ ok: boolean; splatCount: number; format: string; error?: string }>;
   resetSplatScene: () => Promise<void>;
   loadPanoramaUrl: (url: string) => void;
+  loadSphrSpace: (
+    config: SphrSpaceConfig
+  ) => Promise<{ ok: boolean; loadedLayers: string[]; error?: string }>;
   launchWebXRSession: () => Promise<'started' | 'unsupported' | 'error'>;
   endWebXRSession: () => Promise<void>;
   launchWebXRARSession: (overlayRoot?: HTMLElement | null) => Promise<'started' | 'unsupported' | 'error'>;
@@ -436,6 +440,9 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       ) => Promise<{ ok: boolean; splatCount: number; format: string; error?: string }>;
       resetSplatScene: () => Promise<void>;
       loadPanoramaUrl: (url: string) => void;
+      loadSphrSpace: (
+        config: SphrSpaceConfig
+      ) => Promise<{ ok: boolean; loadedLayers: string[]; error?: string }>;
       setOrbitVisible: (visible: boolean) => void;
       goToPreset: (preset: CameraPresetKey) => void;
       teleportToWaypoint: (waypointId: string) => void;
@@ -497,6 +504,10 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       },
       loadPanoramaUrl: (url) => {
         controlsApiRef.current?.loadPanoramaUrl(url);
+      },
+      loadSphrSpace: async (sphrConfig) => {
+        if (!controlsApiRef.current) return { ok: false, loadedLayers: [], error: 'WebGL runtime not mounted' };
+        return controlsApiRef.current.loadSphrSpace(sphrConfig);
       },
       launchWebXRSession: async () => {
         if (!controlsApiRef.current) return 'unsupported';
@@ -2755,6 +2766,39 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         loadSplatUrl,
         resetSplatScene,
         loadPanoramaUrl,
+        loadSphrSpace: async (sphrConfig: SphrSpaceConfig) => {
+          const layers = extractSphrDisciplineLayers(sphrConfig);
+          const loadedLayers: string[] = [];
+
+          if (layers.webxr.meshUrl) {
+            const res = await loadModelUrl(layers.webxr.meshUrl, sphrConfig.space.title);
+            if (res.ok) loadedLayers.push('model');
+          }
+
+          if (layers.vizsplat.primarySplatUrl) {
+            const res = await loadSplatUrl(layers.vizsplat.primarySplatUrl, sphrConfig.space.title);
+            if (res.ok) loadedLayers.push('splat');
+          }
+
+          if (layers.virtualTour.entryPanoramaUrl) {
+            loadPanoramaUrl(layers.virtualTour.entryPanoramaUrl);
+            loadedLayers.push('panorama');
+          }
+
+          if (sphrConfig.space.space_data.initialPosition) {
+            const pos = sphrConfig.space.space_data.initialPosition;
+            camera.position.set(pos.x, pos.y, pos.z);
+            controls.target.set(0, pos.y, 0);
+            controls.update();
+          }
+
+          if (layers.tags.length > 0) {
+            loadedLayers.push('tags');
+          }
+
+          requestRender();
+          return { ok: loadedLayers.length > 0, loadedLayers };
+        },
         setVrNavMode: (nextNav: VRNavMode) => {
           currentVrNavMode = nextNav;
           if (nextNav === 'free-fly') {

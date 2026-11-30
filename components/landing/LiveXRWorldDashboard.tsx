@@ -76,6 +76,13 @@ import {
   requestGyroscopePermission,
   type SpatialDisciplineKey,
 } from '@/lib/spatial-assets';
+import {
+  parseSphrBootstrapJson,
+  extractSphrDisciplineLayers,
+  resolvePrimaryDisciplineFromSphr,
+  buildSphrBootstrapConfig,
+  type SphrSpaceConfig,
+} from '@/lib/xr/bootstrap';
 import { decodeHdrOrExrToDataUrl } from '@/lib/xr/spatial-model-loader';
 
 const ArchitecturalSpatialCanvas = dynamic(
@@ -645,6 +652,50 @@ export default function LiveXRWorldDashboard({
         } catch (err) {
           setIsLoadingAsset(false);
           setImportError(err instanceof Error ? err.message : 'Failed to parse XML tour manifest');
+        }
+        return;
+      }
+
+      // SPHR Unified Space Manifest (.json / bootstrap.json)
+      if (kind === 'sphr-bootstrap') {
+        try {
+          setIsLoadingAsset(true);
+          setImportProgress(30);
+          const jsonText = options?.rawFile
+            ? await options.rawFile.text()
+            : await fetch(sanitizedUrl).then((r) => {
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.text();
+              });
+          const parsed = parseSphrBootstrapJson(jsonText);
+          if (!parsed.valid || !parsed.config) {
+            throw new Error(parsed.error || 'Invalid SPHR bootstrap configuration schema.');
+          }
+          const layers = extractSphrDisciplineLayers(parsed.config);
+          const primaryDiscipline = resolvePrimaryDisciplineFromSphr(parsed.config);
+
+          setInViewport(true);
+          onSelectService(primaryDiscipline);
+
+          if (canvasRef.current) {
+            await canvasRef.current.loadSphrSpace(parsed.config);
+          }
+          if (layers.virtualTour.entryPanoramaUrl) {
+            setCustomPanoramaUrl(layers.virtualTour.entryPanoramaUrl);
+          }
+          if (layers.webar.modelUrl?.endsWith('.usdz')) {
+            setCustomUsdzUrl(layers.webar.modelUrl);
+          }
+
+          setIsLoadingAsset(false);
+          setImportProgress(100);
+          setIngestedAssetNotice(
+            `Loaded SPHR Space "${parsed.config.space.title}" · Calibrated 5 disciplines (${parsed.config.space.type})`
+          );
+          setImportModalOpen(false);
+        } catch (err: any) {
+          setIsLoadingAsset(false);
+          setImportError(err?.message || 'Failed to parse SPHR bootstrap JSON');
         }
         return;
       }

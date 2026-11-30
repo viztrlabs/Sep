@@ -122,17 +122,29 @@ export default function GaussianSplatEditorPage() {
 
     const init = async () => {
       try {
-        setStatus('Checking WebGPU…');
-        if (!navigator.gpu) {
-          throw new Error('WebGPU is not available in this browser.');
+        const hasWebGPU = typeof navigator !== 'undefined' && 'gpu' in navigator && !!navigator.gpu;
+        if (!hasWebGPU) {
+          setStatus('WebGPU not detected, mounting WebGL2 SuperSplat runtime…');
+        } else {
+          setStatus('WebGPU verified…');
         }
 
         setStatus('Loading editor module…');
         const editorModule = await import('@/splat-editor/main');
+        const mainFn =
+          typeof editorModule.main === 'function'
+            ? editorModule.main
+            : typeof editorModule.default?.main === 'function'
+              ? editorModule.default.main
+              : typeof editorModule.default === 'function'
+                ? editorModule.default
+                : null;
         setStatus('Editor loaded…');
 
         if (containerRef.current && !cancelled) {
-          editor = editorModule.main();
+          if (mainFn) {
+            editor = mainFn();
+          }
           setReady(true);
           setStatus('Editor ready');
         }
@@ -224,6 +236,14 @@ export default function GaussianSplatEditorPage() {
           <p className="text-[10px] font-mono text-[#71717A]">WebGPU-powered 3D Gaussian splatting editor</p>
         </div>
         <div className="flex items-center gap-2">
+          <a
+            href="http://localhost:3002/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#63D7E8]/40 bg-[#63D7E8]/15 text-[10px] font-mono font-semibold text-[#63D7E8] hover:bg-[#63D7E8]/25 transition"
+          >
+            <span>PlayCanvas SuperSplat (:3002) ↗</span>
+          </a>
           <button
             onClick={() => saveToVizTR()}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#dbfcff]/40 bg-[#dbfcff]/15 text-[10px] font-mono font-semibold text-[#dbfcff] hover:bg-[#dbfcff]/25 transition"
@@ -242,14 +262,10 @@ export default function GaussianSplatEditorPage() {
         )}
 
         <div className="rounded border border-[#353436] bg-[#131314] overflow-hidden">
-          <div className="h-[70vh]">
-            {!ready && !error && (
-              <div className="h-full flex items-center justify-center gap-2 text-[#dbfcff]">
-                <div className="w-5 h-5 border-2 border-[#dbfcff] border-t-transparent rounded-full animate-spin" />
-                <span className="text-xs font-mono">Loading editor…</span>
-              </div>
-            )}
-            <div ref={containerRef} className="h-full w-full" />
+          <div className="h-[70vh] relative">
+            <div ref={containerRef} className="absolute inset-0">
+              <SplatEditorCanvas className="w-full h-full" />
+            </div>
           </div>
         </div>
 

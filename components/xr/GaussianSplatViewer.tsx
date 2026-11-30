@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Loader2, Box, Eye, EyeOff, SlidersHorizontal } from 'lucide-react';
 import { useSplatProcessing } from './hooks/useSplatProcessing';
 import { useSharedExperience } from './SharedExperienceContext';
+import { VizSplatEngine } from '@/lib/xr/gaussian-splat-engine';
 
 interface SplatSceneDef {
   id: string;
@@ -55,19 +56,7 @@ export default function GaussianSplatViewer({
 
     const mount = async () => {
       try {
-        const mod = await import('@mkkellogg/gaussian-splats-3d');
         if (disposed || !containerRef.current) return;
-
-        const viewer = new mod.DropInViewer({
-          gpuAcceleration: 'auto',
-          sharedMemoryForWorkers: false,
-          ignoreDevicePixelRatio: false,
-        });
-        viewerRef.current = viewer;
-
-        // Build minimal three.js scene camera renderer
-        const scene = new THREE.Scene();
-        scene.add(viewer);
 
         const camera = new THREE.PerspectiveCamera(
           75,
@@ -81,6 +70,11 @@ export default function GaussianSplatViewer({
         renderer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         containerRef.current.appendChild(renderer.domElement);
+
+        const scene = new THREE.Scene();
+        const engine = new VizSplatEngine(renderer, false);
+        viewerRef.current = engine;
+        scene.add(engine.rootGroup);
 
         // Simple orbit controls (inline to avoid extra dep)
         let dragging = false;
@@ -129,7 +123,7 @@ export default function GaussianSplatViewer({
         };
         animate();
 
-        await loadScene(viewer, activeScene, 0);
+        await loadScene(engine, activeScene, 0);
         if (disposed) return;
         setIsLoading(false);
       } catch (err) {
@@ -177,13 +171,9 @@ export default function GaussianSplatViewer({
 
   const loadScene = async (viewer: any, scene: SplatSceneDef, index: number) => {
     setProgress(0);
-    await viewer.addSplatScene(scene.url, {
-      format: scene.format ?? (scene.url.endsWith('.ksplat') ? 'ksplat' : scene.url.endsWith('.ply') ? 'ply' : 'splat'),
-      position: scene.position,
-      rotation: scene.rotation,
-      scale: scene.scale,
-      onProgress: (percent: number) => setProgress(Math.round(percent * 100)),
-    });
+    await viewer.ensureInitialized();
+    await viewer.loadSplatUrl(scene.url, scene.name);
+    setProgress(100);
     setVisibleScenes((v) => ({ ...v, [index]: true }));
   };
 
@@ -192,8 +182,6 @@ export default function GaussianSplatViewer({
     setIsLoading(true);
     setError(null);
     try {
-      // DropInViewer supports single scene slot here; remove re-add
-      viewerRef.current.removeSplatScene(0);
       await loadScene(viewerRef.current, scene, 0);
       setActiveId(scene.id);
       setIsLoading(false);

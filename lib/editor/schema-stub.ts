@@ -10,4 +10,4 @@ function makeSafeProxy(fallback: any = {}): any {
   });
 }
 
-export const getEditorSchema: any = z.any();
+export const getEditorSchema = () => z.object({});

@@ -31,6 +31,7 @@ export async function loadEditorProjectAndScene(projectId: string): Promise<{
   scenes: EditorLoadedScene[];
 }> {
   const seed = createInitialFrontendState();
+  const isExactSeedMatch = seed.projects.some((item) => item.id === projectId || item.slug === projectId);
   const matchedProject =
     seed.projects.find((item) => item.id === projectId || item.slug === projectId) ??
     seed.projects[0];
@@ -40,10 +41,13 @@ export async function loadEditorProjectAndScene(projectId: string): Promise<{
   );
 
   const now = new Date().toISOString();
+  const resolvedName = isExactSeedMatch && matchedProject
+    ? matchedProject.title
+    : projectId.replace(/^proj_/, '').replace(/[_-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
   const project: EditorLoadedProject = {
     id: projectId || matchedProject.id,
-    name: matchedProject ? matchedProject.title : `VizTR Studio Scene (${projectId})`,
+    name: resolvedName,
     description:
       matchedProject?.summary ??
       'Architectural spatial visualization scene loaded in VizTR Frontend-First workspace mode.',

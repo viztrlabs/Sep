@@ -9,5 +9,5 @@ function makeSafeProxy(fallback: any = {}): any {
   });
 }
 
-export function notifyEditorSave(..._args: any[]): any { return Promise.resolve({ ok: true, data: null, items: [] }); }
-export function onEditorSave(..._args: any[]): any { return Promise.resolve({ ok: true, data: null, items: [] }); }
+export function notifyEditorSave(..._args: any[]): Promise<any> { return Promise.resolve({ ok: true, data: null, items: [] }); }
+export function onEditorSave(..._args: any[]): () => void { return () => {}; }

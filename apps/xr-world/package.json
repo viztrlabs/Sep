@@ -11,7 +11,6 @@
     "test:watch": "jest --watch"
   },
   "dependencies": {
-    "@mkkellogg/gaussian-splats-3d": "^0.4.7",
     "marzipano": "^0.10.2",
     "playcanvas": "^2.21.4",
     "react": "19.0.0",

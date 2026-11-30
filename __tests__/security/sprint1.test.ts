@@ -2,7 +2,7 @@
  * Phase 6 Sprint 1 — Security Regression Tests
  *
  * Unit-level verification of Sprint 1 security hardening.
- * Route-level and CORS tests excluded due to next-auth ESM
+ * Route-level and CORS tests are covered separately in middleware and auth integration tests.
  * transpile issue (pre-existing Jest config limitation).
  */
 

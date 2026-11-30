@@ -2,10 +2,9 @@
  * @jest-environment node
  */
 import { POST } from '@/app/api/editor-setup/route';
-import { getServerSession } from 'next-auth/next';
+import { getServerSession } from '@/lib/auth';
 
-jest.mock('next-auth/next', () => ({ getServerSession: jest.fn() }));
-jest.mock('@/lib/auth', () => ({ authOptions: {} }));
+jest.mock('@/lib/auth', () => ({ getServerSession: jest.fn() }));
 jest.mock('@/lib/supabase-admin', () => ({
   getSupabaseAdmin: jest.fn(() => ({
     rpc: jest.fn().mockResolvedValue({ error: { message: 'function exec_sql does not exist' } }),

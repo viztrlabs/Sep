@@ -106,9 +106,19 @@ export default function CanonicalExperienceHub({ experience, config }: Canonical
         ];
   const currentRoom = rooms[activeRoomIndex] || rooms[0];
 
-  const hotspots: Array<{ id: string; label: string; note: string }> = Array.isArray(config?.hotspots)
-    ? config.hotspots
-    : [];
+  const sphrTags: Array<{ id: string; label: string; note: string }> =
+    Array.isArray(config?.sphr?.space?.space_data?.tags)
+      ? config.sphr.space.space_data.tags.map((t: any) => ({
+          id: t.id,
+          label: t.title,
+          note: t.text,
+        }))
+      : [];
+
+  const hotspots: Array<{ id: string; label: string; note: string }> = [
+    ...(Array.isArray(config?.hotspots) ? config.hotspots : []),
+    ...sphrTags,
+  ];
 
   useEffect(() => {
     detectCapabilities().then(setCaps).catch(() => setCaps(null));

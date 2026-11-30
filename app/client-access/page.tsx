@@ -3,7 +3,7 @@
 import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { signIn } from 'next-auth/react';
+import { createClient as createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useAppStore } from '@/lib/store';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import { verifyClientAccessCodeRemote } from '@/lib/frontend/backend-bridge';
@@ -142,12 +142,12 @@ function ClientAccessInner() {
 
     if (!previewEnabled) {
       try {
-        const authRes = await signIn('credentials', {
+        const supabase = createSupabaseBrowserClient();
+        const authRes = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
-          redirect: false,
         });
-        if (authRes?.error) {
+        if (authRes.error || !authRes.data.user) {
           setLoading(false);
           setErrorMessage('Invalid email or password. Please verify your client credentials.');
           return;

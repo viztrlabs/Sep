@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getToken } from 'next-auth/jwt';
 import { normalizeUserRole, type CanonicalRole } from '@/lib/rbac';
 import { updateSupabaseSession, type SupabaseMiddlewareSession } from '@/lib/supabase/middleware';
 import {
@@ -8,21 +7,24 @@ import {
   mapPreviewRoleToRbac,
   PREVIEW_ROLE_COOKIE,
 } from '@/lib/frontend/preview-session';
+import type { PreviewRole } from '@/lib/frontend/types';
 
 const JWT_THREE_SEGMENT_RE = /^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$/;
 
 function buildCspHeader(): string {
   const isProd = process.env.NODE_ENV === 'production';
   const scriptSrc = isProd
-    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com";
+    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com https://www.googletagmanager.com"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://code.playcanvas.com https://www.googletagmanager.com";
   const frameAncestors = isProd
     ? "frame-ancestors 'self'"
     : "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.usercontent.goog https://localhost.corp.google.com:26001";
+  const frameSrc = "frame-src 'self' http://localhost:3487 http://localhost:3002 https: blob: data:";
 
   return [
     "default-src 'self'",
     scriptSrc,
+    frameSrc,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://picsum.photos",
     "media-src 'self' data: blob: https://*.supabase.co",
@@ -121,31 +123,23 @@ async function readSessionToken(
   req: NextRequest,
   sbSession?: SupabaseMiddlewareSession
 ): Promise<{ id: string; role: CanonicalRole } | null> {
-  try {
-    const token = await getToken({
-      req,
-      secret: process.env.NEXTAUTH_SECRET,
-    });
-    if (token) {
-      if ((token as any).authError === 'RefreshAccessTokenError') return null;
-      const id = String(token.sub || (token as any).id || '');
-      if (id) {
-        return {
-          id,
-          role: normalizeUserRole((token as any).role),
-        };
-      }
-    }
-  } catch {
-    // Fall through to @supabase/ssr session check
-  }
-
   if (sbSession?.userId) {
     const resolved = await resolveSupabaseProfileRole(sbSession.userId, sbSession.appRole);
     if (!resolved.active) return null;
     return {
       id: sbSession.userId,
       role: resolved.role,
+    };
+  }
+
+  if (process.env.NODE_ENV !== 'production' && isFrontendPreviewEnabled()) {
+    let previewCookie = req.cookies?.get?.(PREVIEW_ROLE_COOKIE)?.value;
+    if (!isValidPreviewRole(previewCookie)) {
+      previewCookie = 'admin';
+    }
+    return {
+      id: `preview-${previewCookie}`,
+      role: mapPreviewRoleToRbac(previewCookie as PreviewRole),
     };
   }
 
@@ -175,6 +169,11 @@ async function readPageSession(
 
 export async function middleware(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
+
+  // Allow unauthenticated access to the editor during development
+  if (process.env.NODE_ENV !== 'production' && pathname.startsWith('/editor')) {
+    return NextResponse.next();
+  }
 
   // 1. Decommissioned Pixel Streaming & legacy Studio routes redirect permanently (HTTP 308)
   if (pathname === '/xr-world/pixel-streaming' || pathname.startsWith('/xr-world/pixel-streaming/')) {

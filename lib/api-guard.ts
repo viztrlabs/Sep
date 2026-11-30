@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getToken } from 'next-auth/jwt';
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
 import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
-import { getNextAuthSecret } from '@/lib/security/crypto';
 import {
   checkRateLimit,
   checkRateLimitDistributed,
@@ -11,6 +9,13 @@ import {
 } from '@/lib/security/rate-limit';
 import { normalizeUserRole, ROLE_WEIGHT, type CanonicalRole } from '@/lib/rbac';
 import type { ViztrRole } from '@/lib/auth';
+import {
+  isFrontendPreviewEnabled,
+  isValidPreviewRole,
+  mapPreviewRoleToRbac,
+  PREVIEW_ROLE_COOKIE,
+} from '@/lib/frontend/preview-session';
+import type { PreviewRole } from '@/lib/frontend/types';
 
 export interface AuthenticatedUser {
   id: string;
@@ -142,70 +147,7 @@ async function resolveSessionFromRequest(
     }
   }
 
-  // 2. Check encrypted HttpOnly NextAuth JWT cookie (tokens decrypted server-side only)
-  try {
-    const token = await getToken({
-      req: req as NextRequest,
-      secret: getNextAuthSecret(),
-    });
-    if (token?.sub) {
-      // Fail closed if server-side Supabase refresh failed
-      if ((token as any).authError === 'RefreshAccessTokenError') {
-        return null;
-      }
-
-      let role: CanonicalRole = normalizeUserRole((token as any).role);
-      let name = typeof token.name === 'string' ? token.name : undefined;
-
-      // Re-verify active profile status & authoritative role from DB when Supabase is configured
-      if (isSupabaseAdminConfigured() && UUID_RE.test(token.sub)) {
-        try {
-          const admin = getSupabaseAdmin();
-          const { data: profile } = await admin
-            .from('profiles')
-            .select('role, full_name, status')
-            .eq('id', token.sub)
-            .maybeSingle();
-
-          if (profile) {
-            if (profile.status && profile.status !== 'active') {
-              return null;
-            }
-            if (profile.role) {
-              role = normalizeUserRole(profile.role);
-            }
-            if (profile.full_name) {
-              name = profile.full_name;
-            }
-          }
-        } catch {
-          // If DB lookup fails transiently, fail closed for privileged roles
-          if (role === 'super_admin' || role === 'admin') {
-            return null;
-          }
-        }
-      }
-
-      const supabaseAccessToken =
-        typeof (token as any).supabaseAccessToken === 'string'
-          ? ((token as any).supabaseAccessToken as string)
-          : undefined;
-
-      return {
-        user: {
-          id: token.sub,
-          email: typeof token.email === 'string' ? token.email : '',
-          name,
-          role,
-        },
-        supabaseAccessToken,
-      };
-    }
-  } catch {
-    return null;
-  }
-
-  // 3. Check @supabase/ssr cookie session (e.g., OAuth / Magic Link / PKCE callback)
+  // 2. Check @supabase/ssr cookie session (OAuth / password / Magic Link)
   try {
     const supabase = await createServerSupabaseClient();
     if (supabase) {
@@ -254,6 +196,26 @@ async function resolveSessionFromRequest(
     }
   } catch {
     // Request may run outside Next.js cookies() context (e.g., unit tests); fail closed.
+  }
+
+  // 3. In non-production preview mode, resolve from PREVIEW_ROLE_COOKIE or default to admin
+  if (process.env.NODE_ENV !== 'production' && isFrontendPreviewEnabled()) {
+    let previewValue: string | null = null;
+    const cookieHeader = typeof req?.headers?.get === 'function' ? req.headers.get('cookie') : '';
+    const match = cookieHeader?.split('; ')?.find((row: string) => row.startsWith(`${PREVIEW_ROLE_COOKIE}=`));
+    previewValue = match ? decodeURIComponent(match.split('=')[1] ?? '') : null;
+    if (!isValidPreviewRole(previewValue)) {
+      previewValue = 'admin';
+    }
+    const role = mapPreviewRoleToRbac(previewValue as PreviewRole);
+    return {
+      user: {
+        id: `preview-${previewValue}`,
+        email: `${previewValue}@viztr.preview`,
+        name: previewValue.toUpperCase(),
+        role,
+      },
+    };
   }
 
   return null;

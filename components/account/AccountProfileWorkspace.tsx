@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { signOut, useSession } from 'next-auth/react';
 import { useTheme } from '@/lib/theme-provider';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import { useAppStore } from '@/lib/store';
@@ -64,7 +63,6 @@ export default function AccountProfileWorkspace({
   roleOverride?: PreviewRole;
 }) {
   const router = useRouter();
-  const { data: session } = useSession();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const {
     state,
@@ -229,11 +227,7 @@ export default function AccountProfileWorkspace({
         // Best-effort browser session clear
       }
     }
-    if (session) {
-      void signOut({ callbackUrl: '/login' });
-    } else {
-      router.push('/login');
-    }
+    router.push('/login');
   };
 
   return (

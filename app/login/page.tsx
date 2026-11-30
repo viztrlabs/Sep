@@ -3,7 +3,6 @@
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { signIn } from 'next-auth/react';
 import { ArrowLeft, ArrowRight, Eye, Lock, ShieldCheck } from 'lucide-react';
 import { normalizeUserRole, getDefaultDashboard } from '@/lib/rbac';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
@@ -83,13 +82,13 @@ function LoginContent() {
     setBusy(true);
 
     try {
-      const result = await signIn('credentials', {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
-        redirect: false,
       });
 
-      if (result?.error) {
+      if (signInError || !data.user) {
         setBusy(false);
         setError('Invalid email or password (or email not yet confirmed).');
         return;
@@ -98,18 +97,22 @@ function LoginContent() {
       clearPreviewRoleCookie();
 
       let destination = '/app/dashboard';
+      let userRole = normalizeUserRole(
+        typeof data.user.app_metadata?.role === 'string'
+          ? data.user.app_metadata.role
+          : 'client'
+      );
       try {
-        const res = await fetch('/api/auth/session', { cache: 'no-store' });
-        if (res.ok) {
-          const data = await res.json();
-          const userRole = normalizeUserRole(data?.user?.role);
-          destination = isSafeRelativeCallback(callbackUrl)
-            ? callbackUrl
-            : getDefaultDashboard(userRole);
-        }
-      } catch {
-        destination = '/app/dashboard';
-      }
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', data.user.id)
+          .maybeSingle();
+        if (profile?.role) userRole = normalizeUserRole(profile.role);
+      } catch {}
+      destination = isSafeRelativeCallback(callbackUrl)
+        ? callbackUrl
+        : getDefaultDashboard(userRole);
 
       setBusy(false);
       window.location.assign(destination);

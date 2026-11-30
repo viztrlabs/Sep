@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import type { CSSProperties } from 'react';
 import './globals.css';
 import { ThemeProvider } from '@/lib/theme-provider';
-import NextAuthProvider from '@/components/providers/NextAuthProvider';
 import LayoutShell from '@/components/layout/LayoutShell';
 import GlobalViewers from '@/components/layout/GlobalViewers';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
@@ -89,15 +88,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         className="min-h-screen flex flex-col antialiased bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] selection:bg-[var(--vz-accent)] selection:text-[var(--vz-accent-fg)]"
         suppressHydrationWarning
       >
-        <NextAuthProvider>
-          <ThemeProvider>
-            <FrontendDataProvider>
-              <CMSRuntimeBridge />
-              <LayoutShell>{children}</LayoutShell>
-              <GlobalViewers />
-            </FrontendDataProvider>
-          </ThemeProvider>
-        </NextAuthProvider>
+        <ThemeProvider>
+          <FrontendDataProvider>
+            <CMSRuntimeBridge />
+            <LayoutShell>{children}</LayoutShell>
+            <GlobalViewers />
+          </FrontendDataProvider>
+        </ThemeProvider>
         <GoogleTagManager />
         {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
           <GoogleAnalytics measurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />

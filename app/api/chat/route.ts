@@ -2,8 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, sanitizeString, validateEnum } from '@/lib/api-guard';
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getServerSession } from '@/lib/auth';
 import { applyRateLimit } from '@/lib/rate-limit';
 import { getViztrAgentReply } from '@/lib/messaging/viztr-agent';
 import {
@@ -54,7 +53,7 @@ export async function POST(req: NextRequest) {
 
   let session: any = null;
   try {
-    session = await getServerSession(authOptions);
+    session = await getServerSession();
   } catch {
     // Session may not exist for visitors — continue as anonymous
   }

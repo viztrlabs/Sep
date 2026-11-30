@@ -26,7 +26,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { signOut } from 'next-auth/react';
+import { createClient as createSupabaseBrowserClient, isSupabaseBrowserAuthReady } from '@/lib/supabase/client';
 
 interface TourFeatureToggles {
   hotspots: boolean;
@@ -152,7 +152,10 @@ export default function VirtualTourAdminPanel() {
   };
 
   const handleSignOut = async () => {
-    await signOut({ callbackUrl: '/login' });
+    if (isSupabaseBrowserAuthReady()) {
+      await createSupabaseBrowserClient().auth.signOut();
+    }
+    window.location.assign('/login');
   };
   const persist = useCallback(
     async (next: TourSettings) => {

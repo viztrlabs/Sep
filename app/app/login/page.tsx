@@ -3,7 +3,6 @@
 import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { signIn } from 'next-auth/react';
 import { Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { normalizeUserRole, getDefaultDashboard } from '@/lib/rbac';
 import { clearPreviewRoleCookie } from '@/lib/frontend/preview-session';
@@ -33,13 +32,13 @@ function AppLoginContent() {
     setBusy(true);
 
     try {
-      const result = await signIn('credentials', {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
-        redirect: false,
       });
 
-      if (result?.error) {
+      if (signInError || !data.user) {
         setBusy(false);
         setError('Invalid email or password (or email not yet verified).');
         return;
@@ -47,16 +46,20 @@ function AppLoginContent() {
 
       clearPreviewRoleCookie();
       let destination = '/app/dashboard';
+      let role = normalizeUserRole(
+        typeof data.user.app_metadata?.role === 'string'
+          ? data.user.app_metadata.role
+          : 'client'
+      );
       try {
-        const res = await fetch('/api/auth/session', { cache: 'no-store' });
-        if (res.ok) {
-          const data = await res.json();
-          const role = normalizeUserRole(data?.user?.role);
-          destination = isSafeRelativeCallback(callbackUrl) ? callbackUrl : getDefaultDashboard(role);
-        }
-      } catch {
-        destination = '/app/dashboard';
-      }
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', data.user.id)
+          .maybeSingle();
+        if (profile?.role) role = normalizeUserRole(profile.role);
+      } catch {}
+      destination = isSafeRelativeCallback(callbackUrl) ? callbackUrl : getDefaultDashboard(role);
 
       setBusy(false);
       window.location.assign(destination);

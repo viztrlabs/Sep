@@ -3,12 +3,6 @@
  */
 import { GET } from '@/app/api/projects/client/route';
 import { NextRequest } from 'next/server';
-import { getServerSession } from 'next-auth';
-
-// This endpoint is auth-gated (admin/client roles). Mock the session so the
-// tests exercise the filtering logic instead of Next's request-scope headers().
-jest.mock('next-auth', () => ({ getServerSession: jest.fn() }));
-jest.mock('@/lib/auth', () => ({ authOptions: {} }));
 // Keep the demo fallback deterministic regardless of local env vars.
 jest.mock('@/lib/supabase/repositories', () => ({
   isSupabaseAdminReady: jest.fn(() => false),

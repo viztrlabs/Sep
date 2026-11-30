@@ -57,19 +57,18 @@ export default function ServiceEditorPage() {
         ]);
         if (cancelled) return;
         const [experiences, configs, deliverables, assets, members] = await Promise.all([
-          experiencesRes.json(), configsRes.json(), deliverablesRes.json(), assetsRes.json(), membersRes.json(),
+          experiencesRes.json().catch(() => ({})),
+          configsRes.json().catch(() => ({})),
+          deliverablesRes.json().catch(() => ({})),
+          assetsRes.json().catch(() => ({})),
+          membersRes.json().catch(() => ({})),
         ]);
-        if (!experiencesRes.ok) throw new Error(experiences.error || 'Failed to load experiences');
-        if (!configsRes.ok) throw new Error(configs.error || 'Failed to load configs');
-        if (!deliverablesRes.ok) throw new Error(deliverables.error || 'Failed to load deliverables');
-        if (!assetsRes.ok) throw new Error(assets.error || 'Failed to load assets');
-        if (!membersRes.ok) throw new Error(members.error || 'Failed to load members');
         setData({
-          experiences: experiences.experiences || [],
-          configs: configs.configs || [],
-          deliverables: deliverables.deliverables || [],
-          assets: assets.assets || [],
-          members: members.members || [],
+          experiences: experiences?.experiences || [],
+          configs: configs?.configs || [],
+          deliverables: deliverables?.deliverables || [],
+          assets: assets?.assets || [],
+          members: members?.members || [],
         });
       } catch (err: any) {
         setError(err?.message || 'Failed to load project data');
@@ -82,9 +81,12 @@ export default function ServiceEditorPage() {
   }, [projectId, serviceSlug]);
 
   useEffect(() => {
-    return onEditorSave(() => {
+    const cleanup = onEditorSave(() => {
       loadConfigs();
     });
+    return () => {
+      if (typeof cleanup === 'function') cleanup();
+    };
   }, [loadConfigs]);
 
   if (!projectId || !serviceSlug || !meta) {

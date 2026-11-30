@@ -1,12 +1,11 @@
 export const dynamic = 'force-dynamic'
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/lib/auth';
+import { getServerSession } from '@/lib/auth';
 import { normalizeUserRole } from '@/lib/rbac';
 
 export async function POST() {
-    const session = await getServerSession(authOptions);
+    const session = await getServerSession();
     const role = normalizeUserRole((session?.user as any)?.role);
     if (role !== 'super_admin') {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

@@ -19,7 +19,12 @@ export async function GET(req: NextRequest) {
 
   const supabasePublicConfigured = isSupabaseConfigured();
   const supabaseAdminConfigured = isSupabaseAdminConfigured();
-  const nextAuthConfigured = Boolean(process.env.NEXTAUTH_SECRET?.trim());
+  const supabaseAuthConfigured =
+    Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()) &&
+    Boolean(
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim()
+    );
 
   let databaseReachable = false;
   if (supabaseAdminConfigured) {
@@ -38,7 +43,7 @@ export async function GET(req: NextRequest) {
     checks: {
       supabasePublicConfigured,
       supabaseAdminConfigured,
-      nextAuthConfigured,
+      supabaseAuthConfigured,
       databaseReachable,
     },
   });

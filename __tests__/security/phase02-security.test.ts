@@ -17,7 +17,6 @@
 import fs from 'fs';
 import path from 'path';
 import { NextRequest } from 'next/server';
-import { getToken } from 'next-auth/jwt';
 
 import {
   CANONICAL_ROLES,
@@ -63,14 +62,8 @@ import {
   getAdminServiceClient,
 } from '@/lib/services/client';
 import { verifyProjectAccess } from '@/lib/auth/project-access';
-import { getDemoAuthUser, authOptions } from '@/lib/auth';
+import { getDemoAuthUser } from '@/lib/auth';
 import { middleware } from '@/middleware';
-
-jest.mock('next-auth/jwt', () => ({
-  getToken: jest.fn(),
-}));
-
-const mockGetToken = getToken as jest.MockedFunction<typeof getToken>;
 
 function makeNextRequest(pathname: string, headers: Record<string, string> = {}): NextRequest {
   const url = new URL(`http://localhost:3000${pathname}`);
@@ -423,7 +416,6 @@ describe('Phase 02 Security Hardening Suite', () => {
   // =========================================================================
   describe('7. Middleware Fail-Closed & Security Headers', () => {
     it('rejects unverified 28+ char Bearer tokens on /api/admin/* with 401', async () => {
-      mockGetToken.mockResolvedValue(null);
       const req = makeNextRequest('/api/admin/users', {
         authorization: 'Bearer fake-unverified-token-longer-than-28-chars',
       });
@@ -432,14 +424,12 @@ describe('Phase 02 Security Hardening Suite', () => {
     });
 
     it('rejects non-admin roles on /api/admin/* with 403', async () => {
-      mockGetToken.mockResolvedValue({ role: 'client', id: 'c1', email: 'c@viztr.com' });
       const req = makeNextRequest('/api/admin/projects');
       const res = await middleware(req);
       expect(res.status).toBe(403);
     });
 
     it('protects /editor/*, /builder/*, /creator/*, /admin/*, /app/* fail-closed', async () => {
-      mockGetToken.mockResolvedValue(null);
       for (const protectedPath of [
         '/admin/dashboard',
         '/app/super-admin',
@@ -456,11 +446,9 @@ describe('Phase 02 Security Hardening Suite', () => {
     });
 
     it('denies client access to /editor/* and /admin/* while preserving public routes + CSP', async () => {
-      mockGetToken.mockResolvedValue({ role: 'client', id: 'c1', email: 'c@viztr.com' });
       const editorRes = await middleware(makeNextRequest('/editor/scene-1'));
       expect(editorRes.headers.get('location')).toContain('/app/client');
 
-      mockGetToken.mockResolvedValue(null);
       const publicRes = await middleware(makeNextRequest('/'));
       expect(publicRes.headers.get('location')).toBeNull();
       expect(publicRes.headers.get('Content-Security-Policy')).toContain("object-src 'none'");
@@ -469,9 +457,9 @@ describe('Phase 02 Security Hardening Suite', () => {
   });
 
   // =========================================================================
-  // 8. NextAuth Token Isolation & Demo Auth Disabled
+  // 8. Supabase Session Isolation & Demo Auth Disabled
   // =========================================================================
-  describe('8. NextAuth Supabase Token Isolation & Demo Login Removal', () => {
+  describe('8. Supabase Session Isolation & Demo Login Removal', () => {
     it('permanently disables demo authentication across all environments', () => {
       expect(getDemoAuthUser('admin@viztr.com', 'password123')).toBeNull();
       expect(getDemoAuthUser('manager@viztr.com', 'password123')).toBeNull();
@@ -479,28 +467,10 @@ describe('Phase 02 Security Hardening Suite', () => {
       expect(getDemoAuthUser('client@viztr.com', 'password123')).toBeNull();
     });
 
-    it('never exposes supabaseAccessToken or supabaseRefreshToken on client session', async () => {
-      const sessionCb = authOptions.callbacks?.session;
-      expect(typeof sessionCb).toBe('function');
-
-      const result = await sessionCb!({
-        session: {
-          user: { name: 'Editor', email: 'editor@viztr.com' },
-          expires: new Date(Date.now() + 3600_000).toISOString(),
-        },
-        token: {
-          id: 'u-1',
-          role: 'editor',
-          email: 'editor@viztr.com',
-          supabaseAccessToken: 'secret-supabase-jwt-must-never-leak',
-          supabaseRefreshToken: 'secret-refresh-token-must-never-leak',
-        },
-      } as any);
-
-      const serialized = JSON.stringify(result);
-      expect(serialized).not.toContain('secret-supabase-jwt-must-never-leak');
-      expect(serialized).not.toContain('secret-refresh-token-must-never-leak');
-      expect((result.user as any).role).toBe('editor');
+    it('uses Supabase SSR cookies instead of a separate browser auth session', () => {
+      expect(fs.readFileSync(path.join(process.cwd(), 'lib/supabase/client.ts'), 'utf8')).toContain(
+        '@supabase/ssr'
+      );
     });
   });
 

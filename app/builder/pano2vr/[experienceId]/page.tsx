@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
-import { useSession, signIn } from 'next-auth/react';
+import { createClient, isSupabaseBrowserAuthReady } from '@/lib/supabase/client';
 import { notFound } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import Pano2VrPackageEditor from '@/components/builder/Pano2VrPackageEditor';
@@ -10,7 +10,6 @@ import Pano2VrPackageEditor from '@/components/builder/Pano2VrPackageEditor';
 export default function Pano2VrUploadPage() {
   const router = useRouter();
   const params = useParams();
-  const { data: session, status } = useSession();
   const [authorized, setAuthorized] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -18,16 +17,19 @@ export default function Pano2VrUploadPage() {
   const experienceId = params.experienceId as string;
 
   useEffect(() => {
-    if (status === 'loading') return;
-    if (!session) {
-      // Not authenticated — redirect to login with callback
-      signIn('credentials', { callbackUrl: window.location.href });
+    if (!isSupabaseBrowserAuthReady()) {
+      router.push(`/login?callbackUrl=${encodeURIComponent(window.location.href)}`);
       return;
     }
-    // Authenticated — can proceed (the editor component uses the session token for upload)
-    setAuthorized(true);
-    setLoading(false);
-  }, [status, session]);
+    void createClient().auth.getUser().then(({ data }) => {
+      if (!data.user) {
+        router.push(`/login?callbackUrl=${encodeURIComponent(window.location.href)}`);
+        return;
+      }
+      setAuthorized(true);
+      setLoading(false);
+    });
+  }, [router]);
 
   if (loading || !authorized) {
     return (

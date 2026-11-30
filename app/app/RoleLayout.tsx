@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useSession, signOut } from 'next-auth/react';
 import { getNavigationForRole, normalizeUserRole, type UserRole } from '@/lib/rbac';
 import { useTheme } from '@/lib/theme-provider';
 import { useDashboardAnalytics } from '@/hooks/use-dashboard-analytics';
@@ -119,7 +118,6 @@ function buildBreadcrumbs(pathname: string, roleLabel: string) {
 export default function RoleLayout({ children, role }: RoleLayoutProps) {
   const router = useRouter();
   const pathname = usePathname() || '/';
-  const { data: session } = useSession();
   const { resolvedTheme, setTheme } = useTheme();
   const { activeProfile, clearPreviewRole } = useFrontendData();
 
@@ -166,8 +164,8 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
   }, [navigation, quickFilter]);
 
   const breadcrumbs = useMemo(() => buildBreadcrumbs(pathname, meta.label), [pathname, meta.label]);
-  const displayName = session?.user?.name || activeProfile.name;
-  const displayEmail = session?.user?.email || activeProfile.email;
+  const displayName = activeProfile.name;
+  const displayEmail = activeProfile.email;
   const initials = displayName
     .split(' ')
     .map((s) => s[0])
@@ -185,11 +183,7 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
         // Best-effort browser session clear
       }
     }
-    if (session) {
-      void signOut({ callbackUrl: '/login' });
-    } else {
-      router.push('/login');
-    }
+    router.push('/login');
   };
 
   return (

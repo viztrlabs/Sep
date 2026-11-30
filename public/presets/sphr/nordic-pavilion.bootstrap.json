@@ -1,0 +1,71 @@
+{
+  "space": {
+    "id": "nordic-pavilion",
+    "title": "Nordic Architectural Pavilion",
+    "type": "hybrid",
+    "mesh": "/models/nordic-pavilion.glb",
+    "space_data": {
+      "initialPosition": { "x": 0, "y": 1.6, "z": 6.5 },
+      "initialRotation": { "azimuth": 0, "polar": 1.428 },
+      "splats": [
+        {
+          "id": "pavilion-splat-site",
+          "url": "/splats/pavilion-site.spz",
+          "fileType": "spz",
+          "scale": 1.0,
+          "lod": true
+        }
+      ],
+      "nodes": [
+        {
+          "uuid": "forecourt",
+          "image": "/images/viztr/hero-pavilion.jpg",
+          "title": "Arrival Forecourt",
+          "position": { "x": 0.4, "y": 1.6, "z": 9.6 },
+          "lookAt": { "x": 0.4, "y": 2.2, "z": 0.2 },
+          "floorY": 0.0
+        },
+        {
+          "uuid": "salon-interior",
+          "image": "/images/viztr/hero-pavilion.jpg",
+          "title": "Cantilever Salon",
+          "position": { "x": 0.0, "y": 2.0, "z": 2.5 },
+          "lookAt": { "x": 0.0, "y": 2.0, "z": -4.0 },
+          "floorY": 0.0
+        }
+      ],
+      "sceneGraph": [
+        {
+          "id": "architecture-core",
+          "type": "mesh",
+          "file": "/models/nordic-pavilion.glb",
+          "raycast": true,
+          "visible": true
+        }
+      ],
+      "tags": [
+        {
+          "id": "tag-glazing",
+          "position": [2.2, 1.8, -1.5],
+          "title": "Low-E Acoustic Glazing",
+          "text": "Triple-pane solar-attenuated glass envelope with minimal structural mullions.",
+          "discipline": "webxr"
+        },
+        {
+          "id": "tag-timber",
+          "position": [-2.4, 2.1, 0.5],
+          "title": "Cross-Laminated Timber Frame",
+          "text": "Carbon-negative Scandinavian spruce glulam with micro-textured grain.",
+          "discipline": "virtual-reality"
+        },
+        {
+          "id": "tag-splat-site",
+          "position": [0.0, 0.4, -3.2],
+          "title": "Photogrammetric Landscape",
+          "text": "Sub-millimeter Gaussian Splat radiance field capture of local topography.",
+          "discipline": "vizsplat"
+        }
+      ]
+    }
+  }
+}

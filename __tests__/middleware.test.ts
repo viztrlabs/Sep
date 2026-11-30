@@ -1,18 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getToken } from 'next-auth/jwt';
 import { middleware } from '@/middleware';
-
-// Mock next-auth/jwt
-jest.mock('next-auth/jwt', () => ({
-  getToken: jest.fn(),
-}));
 
 // Mock rate-limit
 jest.mock('@/lib/rate-limit', () => ({
   checkRateLimit: jest.fn(() => ({ allowed: true, resetTime: Date.now() + 60000 })),
 }));
-
-const mockGetToken = getToken as jest.MockedFunction<typeof getToken>;
 
 function createMockRequest(pathname: string, search = '', role?: string) {
   const baseUrl = 'http://localhost:3000';
@@ -30,13 +22,6 @@ function createMockRequest(pathname: string, search = '', role?: string) {
       get: jest.fn(),
     },
   } as unknown as NextRequest;
-  
-  if (role) {
-    mockGetToken.mockResolvedValue({ role, id: 'test-id', email: 'test@example.com' });
-  } else {
-    mockGetToken.mockResolvedValue(null);
-  }
-  
   return request;
 }
 

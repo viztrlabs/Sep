@@ -5,8 +5,6 @@ import {
   toPublicClient,
   CLIENTS_DB,
 } from '@/lib/client-directory';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/lib/auth';
 import { normalizeUserRole, type UserRole } from '@/lib/rbac';
 import { isSupabaseAdminReady } from '@/lib/supabase/repositories';
 import { requireAuth, requireStaff } from '@/lib/api-guard';

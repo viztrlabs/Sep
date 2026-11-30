@@ -6,6 +6,14 @@ import {
   SERVICE_IMPORT_FORMATS,
 } from '@/lib/spatial-assets';
 import { populateArchitecturalSplats } from '@/lib/xr/gaussian-splat-engine';
+import {
+  parseSphrBootstrapJson,
+  extractSphrDisciplineLayers,
+  resolvePrimaryDisciplineFromSphr,
+  buildSphrBootstrapConfig,
+  CANONICAL_SPHR_SPACES,
+  type SphrSpaceConfig,
+} from '@/lib/xr/bootstrap';
 
 describe('Universal Spatial Asset Matrix & Gaussian Splat Pipeline', () => {
   test('classifies all VizSplat formats (.spz, .splat, .ply, .sog, .ksplat)', () => {
@@ -79,5 +87,116 @@ describe('Universal Spatial Asset Matrix & Gaussian Splat Pipeline', () => {
     );
     expect(hasAnisotropic).toBe(true);
     expect(collected.every((s) => s.opacity > 0 && s.opacity <= 1)).toBe(true);
+  });
+
+  describe('SPHR Space Schema & SensAI WebXR World Model Adapter', () => {
+    test('parses and validates standard SPHR bootstrap.json schema', () => {
+      const rawBootstrap = {
+        space: {
+          id: 'test-space',
+          title: 'Testing Pavilion',
+          type: 'hybrid',
+          mesh: '/models/pavilion.glb',
+          space_data: {
+            initialPosition: { x: 1, y: 2, z: 3 },
+            initialRotation: { azimuth: 0.5, polar: 1.2 },
+            splats: [{ id: 's1', url: 'https://example.com/site.spz', fileType: 'spz', scale: 1.0 }],
+            nodes: [{ uuid: 'node-1', image: '/panos/salon.jpg', position: { x: 0, y: 1.6, z: 0 } }],
+            sceneGraph: [{ id: 'mesh-1', type: 'mesh', file: '/models/pavilion.glb' }],
+            tags: [{ id: 'tag-1', position: [0, 1.5, -2], title: 'Facade', text: 'Curtain wall' }],
+          },
+        },
+      };
+
+      const result = parseSphrBootstrapJson(rawBootstrap);
+      expect(result.valid).toBe(true);
+      expect(result.config?.space.id).toBe('test-space');
+      expect(result.config?.space.type).toBe('hybrid');
+      expect(result.config?.space.mesh).toBe('/models/pavilion.glb');
+      expect(result.config?.space.space_data.splats).toHaveLength(1);
+      expect(result.config?.space.space_data.nodes).toHaveLength(1);
+      expect(result.config?.space.space_data.sceneGraph).toHaveLength(1);
+      expect(result.config?.space.space_data.tags).toHaveLength(1);
+    });
+
+    test('extracts layer metadata across all 5 disciplines from SPHR Space', () => {
+      const canonical = CANONICAL_SPHR_SPACES['nordic-pavilion'];
+      const layers = extractSphrDisciplineLayers(canonical);
+
+      // 1. VizSplat
+      expect(layers.vizsplat.hasLayer).toBe(true);
+      expect(layers.vizsplat.primarySplatUrl).toBe('/splats/pavilion-site.spz');
+      expect(layers.vizsplat.primaryFormat).toBe('spz');
+
+      // 2. WebXR
+      expect(layers.webxr.hasLayer).toBe(true);
+      expect(layers.webxr.meshUrl).toBe('/models/nordic-pavilion.glb');
+
+      // 3. WebAR
+      expect(layers.webar.hasLayer).toBe(true);
+      expect(layers.webar.modelUrl).toBe('/models/nordic-pavilion.glb');
+
+      // 4. VR
+      expect(layers.virtualReality.hasLayer).toBe(true);
+      expect(layers.virtualReality.teleportNodes).toHaveLength(2);
+
+      // 5. Virtual Tour
+      expect(layers.virtualTour.hasLayer).toBe(true);
+      expect(layers.virtualTour.entryPanoramaUrl).toBe('/images/viztr/hero-pavilion.jpg');
+
+      // Tags
+      expect(layers.tags.length).toBeGreaterThanOrEqual(3);
+    });
+
+    test('resolves primary discipline based on SPHR space configuration', () => {
+      const splatOnly: SphrSpaceConfig = {
+        space: {
+          id: 'splat-world',
+          title: 'Splat World',
+          type: 'splat',
+          space_data: {
+            splats: [{ id: 's1', url: '/splats/site.spz', fileType: 'spz' }],
+          },
+        },
+      };
+      expect(resolvePrimaryDisciplineFromSphr(splatOnly)).toBe('vizsplat');
+
+      const tourOnly: SphrSpaceConfig = {
+        space: {
+          id: 'tour-world',
+          title: 'Tour World',
+          type: 'spaces',
+          space_data: {
+            nodes: [{ uuid: 'p1', image: '/panos/1.jpg', position: { x: 0, y: 1.6, z: 0 } }],
+          },
+        },
+      };
+      expect(resolvePrimaryDisciplineFromSphr(tourOnly)).toBe('virtual-tour');
+    });
+
+    test('builds SPHR space config from runtime parameters', () => {
+      const built = buildSphrBootstrapConfig({
+        id: 'runtime-space',
+        title: 'Runtime Architecture',
+        meshUrl: '/models/villa.glb',
+        splatUrl: '/splats/villa.spz',
+        panoramaUrl: '/panos/terrace.jpg',
+        initialPos: [2, 1.8, 5],
+        tags: [{ id: 't1', pos: [1, 2, 3], title: 'Timber', text: 'Cedar' }],
+      });
+
+      expect(built.space.id).toBe('runtime-space');
+      expect(built.space.type).toBe('hybrid');
+      expect(built.space.mesh).toBe('/models/villa.glb');
+      expect(built.space.space_data.splats?.[0]?.url).toBe('/splats/villa.spz');
+      expect(built.space.space_data.nodes?.[0]?.image).toBe('/panos/terrace.jpg');
+      expect(built.space.space_data.initialPosition).toEqual({ x: 2, y: 1.8, z: 5 });
+      expect(built.space.space_data.tags?.[0]?.title).toBe('Timber');
+    });
+
+    test('classifies .json bootstrap manifest files as sphr-bootstrap', () => {
+      expect(classifySpatialFile('bootstrap.json')).toBe('sphr-bootstrap');
+      expect(classifySpatialFile('/api/spaces/pavilion.bootstrap.json')).toBe('sphr-bootstrap');
+    });
   });
 });

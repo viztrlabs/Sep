@@ -143,7 +143,7 @@ export default function UniversalSpatialImportModal({
               <input
                 ref={dropInputRef}
                 type="file"
-                accept={formatSpec.accept}
+                accept={`${formatSpec.accept},.json`}
                 onChange={(e) => {
                   handleFiles(e.target.files);
                   e.target.value = '';

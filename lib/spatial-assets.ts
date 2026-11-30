@@ -16,7 +16,8 @@ export type SupportedSpatialAssetKind =
   | 'exr'
   | 'hdr'
   | 'still-image'
-  | 'video';
+  | 'video'
+  | 'sphr-bootstrap';
 
 export type SpatialDisciplineKey =
   | 'vizsplat'
@@ -313,6 +314,7 @@ export function classifySpatialFile(
   if (ext === '.exr') return 'exr';
   if (ext === '.hdr') return 'hdr';
   if (ext === '.mp4' || ext === '.webm') return 'video';
+  if (ext === '.json') return 'sphr-bootstrap';
 
   if (ext === '.jpg' || ext === '.jpeg' || ext === '.webp' || ext === '.png') {
     if (activeDiscipline === 'still-renders') {

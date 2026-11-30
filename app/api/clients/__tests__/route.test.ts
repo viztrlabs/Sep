@@ -4,18 +4,11 @@
 import { GET } from '@/app/api/clients/route';
 import { NextRequest } from 'next/server';
 
-jest.mock('next-auth/next', () => ({
-  getServerSession: jest.fn(),
-}));
-jest.mock('@/lib/auth', () => ({
-  authOptions: {},
-}));
 jest.mock('@/lib/supabase/repositories', () => ({
   isSupabaseAdminReady: () => false,
   listClientsSupabase: async () => null,
 }));
 
-import { getServerSession } from 'next-auth/next';
 
 function makeRequest(url: string): NextRequest {
   return new NextRequest(url);

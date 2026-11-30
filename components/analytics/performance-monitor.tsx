@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useSession } from 'next-auth/react';
+import { createClient, isSupabaseBrowserAuthReady } from '@/lib/supabase/client';
 
 type VitalPayload = {
   name: 'LCP' | 'FID' | 'CLS' | 'FCP' | 'TTFB';
@@ -66,97 +66,97 @@ function ratingFor(name: string, value: number): VitalPayload['rating'] {
 }
 
 export function PerformanceMonitor() {
-  const { status } = useSession();
-
   useEffect(() => {
-    if (typeof window === 'undefined' || status !== 'authenticated') return;
+    if (typeof window === 'undefined' || !isSupabaseBrowserAuthReady()) return;
 
-    const entries: VitalPayload[] = [];
+    let active = true;
+    let cleanup: (() => void) | undefined;
 
-    const trySend = () => {
-      if (!entries.length) return;
-      sendVitals(entries);
-      entries.length = 0;
-    };
+    void createClient().auth.getUser().then(({ data }) => {
+      if (!active || !data.user) return;
+      const entries: VitalPayload[] = [];
 
-    const observer = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        if (entry.entryType === 'largest-contentful-paint') {
-          entries.push({
-            name: 'LCP',
-            value: entry.startTime,
-            rating: ratingFor('LCP', entry.startTime),
-            id: entry.name || entry.entryType,
-          });
+      const trySend = () => {
+        if (!entries.length) return;
+        sendVitals(entries);
+        entries.length = 0;
+      };
+
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          if (entry.entryType === 'largest-contentful-paint') {
+            entries.push({
+              name: 'LCP',
+              value: entry.startTime,
+              rating: ratingFor('LCP', entry.startTime),
+              id: entry.name || entry.entryType,
+            });
+          }
+          if (entry.entryType === 'first-input') {
+            const fidEntry = entry as PerformanceEventTiming;
+            const fidValue = fidEntry.processingStart - entry.startTime;
+            entries.push({
+              name: 'FID',
+              value: fidValue,
+              rating: ratingFor('FID', fidValue),
+              id: entry.name || entry.entryType,
+            });
+          }
+          if (entry.entryType === 'layout-shift') {
+            const clsEntry = entry as PerformanceEntry & { value?: number };
+            entries.push({
+              name: 'CLS',
+              value: clsEntry.value ?? 0,
+              rating: ratingFor('CLS', clsEntry.value ?? 0),
+              id: entry.name || entry.entryType,
+            });
+          }
         }
-        if (entry.entryType === 'first-input') {
-          const fidEntry = entry as PerformanceEventTiming;
-          const fidValue = fidEntry.processingStart - entry.startTime;
-          entries.push({
-            name: 'FID',
-            value: fidValue,
-            rating: ratingFor('FID', fidValue),
-            id: entry.name || entry.entryType,
-          });
-        }
-        if (entry.entryType === 'layout-shift') {
-          const clsEntry = entry as PerformanceEntry & { value?: number };
-          const value = clsEntry.value ?? 0;
-          entries.push({
-            name: 'CLS',
-            value,
-            rating: ratingFor('CLS', value),
-            id: entry.name || entry.entryType,
-          });
-        }
+      });
+
+      try {
+        observer.observe({ type: 'largest-contentful-paint', buffered: true });
+        observer.observe({ type: 'first-input', buffered: true });
+        observer.observe({ type: 'layout-shift', buffered: true });
+      } catch {}
+
+      const onHidden = () => trySend();
+      window.addEventListener('visibilitychange', onHidden);
+
+      const paint = performance.getEntriesByType('paint').find(
+        (entry) => entry.name === 'first-contentful-paint'
+      );
+      if (paint) {
+        entries.push({
+          name: 'FCP',
+          value: paint.startTime,
+          rating: ratingFor('FCP', paint.startTime),
+          id: paint.name,
+        });
       }
+
+      const nav = (performance.getEntriesByType('navigation') as PerformanceNavigationTiming[])[0];
+      if (nav) {
+        entries.push({
+          name: 'TTFB',
+          value: nav.responseStart,
+          rating: ratingFor('TTFB', nav.responseStart),
+          id: 'navigation',
+        });
+        trySend();
+      }
+
+      cleanup = () => {
+        window.removeEventListener('visibilitychange', onHidden);
+        observer.disconnect();
+      };
     });
 
-    try {
-      observer.observe({ type: 'largest-contentful-paint', buffered: true });
-      observer.observe({ type: 'first-input', buffered: true });
-      observer.observe({ type: 'layout-shift', buffered: true });
-    } catch {
-      // ignore unsupported metrics
-    }
-
-    const onHidden = () => {
-      trySend();
-    };
-    window.addEventListener('visibilitychange', onHidden);
-
-    const paintEntries = performance.getEntriesByType('paint');
-    const fcp = paintEntries.find((e) => e.name === 'first-contentful-paint');
-    if (fcp) {
-      entries.push({
-        name: 'FCP',
-        value: fcp.startTime,
-        rating: ratingFor('FCP', fcp.startTime),
-        id: fcp.name,
-      });
-    }
-
-    const navEntries = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-    const nav = navEntries[0];
-    if (nav) {
-      entries.push({
-        name: 'TTFB',
-        value: nav.responseStart,
-        rating: ratingFor('TTFB', nav.responseStart),
-        id: 'navigation',
-      });
-      trySend();
-    }
-
     return () => {
-      window.removeEventListener('visibilitychange', onHidden);
-      try {
-        observer.disconnect();
-      } catch {
-        // ignore
-      }
+      active = false;
+      cleanup?.();
     };
-  }, [status]);
+  }, []);
 
   return null;
 }

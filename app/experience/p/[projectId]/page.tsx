@@ -1,7 +1,6 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getServerSession } from '@/lib/auth';
 import { getRouteClient } from '@/lib/services/client';
 import ProjectExperienceHub, { HubService, HubProject } from '@/components/experience/ProjectExperienceHub';
 
@@ -34,7 +33,7 @@ export default async function ExperienceHubPage({ params }: PageProps) {
   const { projectId } = await params;
 
   // Get the NextAuth session (if any) to create a Supabase client with the user's JWT
-  const session = await getServerSession(authOptions);
+  const session = await getServerSession();
   const supabaseAccessToken = (session?.user as any)?.supabaseAccessToken ?? null;
 
   const svc = getRouteClient(supabaseAccessToken);
