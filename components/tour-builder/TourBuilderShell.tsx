@@ -45,19 +45,21 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
   const [canRedo, setCanRedo] = useState(false);
 
   useEffect(() => {
-    const unsub = useTourStore.temporal.subscribe((s) => {
-      setCanUndo(s.pastStates.length > 0);
-      setCanRedo(s.futureStates.length > 0);
+    const temporal = useTourStore.temporal;
+    if (!temporal?.subscribe) return;
+    const unsub = temporal.subscribe((s) => {
+      setCanUndo((s.pastStates?.length ?? 0) > 0);
+      setCanRedo((s.futureStates?.length ?? 0) > 0);
     });
     return unsub;
   }, []);
 
-  const undo = () => {
-    try { useTourStore.temporal.getState().undo(); } catch {}
-  };
-  const redo = () => {
-    try { useTourStore.temporal.getState().redo(); } catch {}
-  };
+  const undo = useCallback(() => {
+    try { useTourStore.temporal?.getState?.().undo(); } catch {}
+  }, []);
+  const redo = useCallback(() => {
+    try { useTourStore.temporal?.getState?.().redo(); } catch {}
+  }, []);
 
   const deleteHotspot = useTourStore((s) => s.deleteHotspot);
   const deleteScene = useTourStore((s) => s.deleteScene);
@@ -98,13 +100,16 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
   };
 
   const manifest = useMemo(() => buildTourManifest(scenes as any), [scenes]);
-  const allPreviewScenes = useMemo(
-    () => manifest.scenes.map((sc) => {
-      const room = scenes.find((r) => r.id === sc.id);
-      return room ? manifestSceneToTourScene(room as any, manifest) : null;
-    }).filter((s): s is NonNullable<typeof s> => s !== null),
-    [manifest, scenes],
-  );
+  const allPreviewScenes = useMemo(() => {
+    const manifestScenes = Array.isArray(manifest?.scenes) ? manifest.scenes : [];
+    const roomList = Array.isArray(scenes) ? scenes : [];
+    return manifestScenes
+      .map((sc) => {
+        const room = roomList.find((r) => r.id === sc.id);
+        return room ? manifestSceneToTourScene(room as any, manifest) : null;
+      })
+      .filter((s): s is NonNullable<typeof s> => s !== null);
+  }, [manifest, scenes]);
   const previewScene = useMemo(
     () => allPreviewScenes.find((s) => s.id === selectedRoomId) ?? allPreviewScenes[0] ?? null,
     [allPreviewScenes, selectedRoomId],

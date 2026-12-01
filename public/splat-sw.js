@@ -8,12 +8,12 @@
  */
 
 const CACHE_PREFIX = 'viztr-splat-lod-';
-const CACHE_NAME = 'viztr-splat-lod-v1';
-const MAX_CACHED_ENTRIES = 48;
+const CACHE_NAME = 'viztr-splat-lod-v2';
+const MAX_CACHED_ENTRIES = 64;
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
-const SPLAT_ASSET_REGEX = /\.(spz|ply|splat|ksplat|sog)(\?.*)?$/i;
-const SPLAT_PATH_REGEX = /\/splats\//i;
+const SPLAT_ASSET_REGEX = /\.(spz|ply|splat|ksplat|sog|rad)(\?.*)?$/i;
+const SPLAT_PATH_REGEX = /\/(splats|spaces-assets\/[^/]+\/splat)\//i;
 
 function isSplatAssetRequest(request) {
   if (!request || request.method !== 'GET') return false;
@@ -173,13 +173,21 @@ async function handleFullSplatRequest(request) {
     return cached;
   }
 
-  const networkResponse = await fetch(request);
-  if (networkResponse.ok && networkResponse.status === 200) {
-    const normalized = await withImmutableSplatHeaders(networkResponse, 'HIT-FULL');
-    await putWithEviction(cache, fullKey, normalized.clone());
-    return normalized;
+  try {
+    const networkResponse = await fetch(request);
+    if (networkResponse.ok && networkResponse.status === 200) {
+      const normalized = await withImmutableSplatHeaders(networkResponse, 'HIT-FULL');
+      await putWithEviction(cache, fullKey, normalized.clone());
+      return normalized;
+    }
+    return networkResponse;
+  } catch {
+    return new Response('Gaussian Splat asset unavailable offline', {
+      status: 503,
+      statusText: 'Service Unavailable',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
   }
-  return networkResponse;
 }
 
 self.addEventListener('install', (event) => {

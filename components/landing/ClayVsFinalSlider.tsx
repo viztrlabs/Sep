@@ -128,7 +128,8 @@ export default function ClayVsFinalSlider() {
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onKeyDown={handleKeyDown}
-        className="relative w-full aspect-[16/9] sm:aspect-[21/10] bg-[#101316] select-none touch-none cursor-ew-resize overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--vz-accent)]"
+        style={{ touchAction: 'pan-y' }}
+        className="relative w-full aspect-[16/9] sm:aspect-[21/10] bg-[#101316] select-none touch-pan-y cursor-ew-resize overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--vz-accent)]"
       >
         {/* RIGHT BASE LAYER: Final 8K Ray-Traced Photorealistic Master */}
         <div className="absolute inset-0">

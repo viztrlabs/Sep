@@ -28,23 +28,21 @@ function startProcess(name, command, args) {
   return child;
 }
 
-// 1. Next.js on port 3000
-startProcess('NEXT :3000', process.execPath, [
+// 1. Next.js on port 3000 (opt-in HTTPS via DEV_HTTPS=1)
+const nextArgs = [
   'node_modules/next/dist/bin/next',
   'dev',
   '--turbopack',
-  '--experimental-https',
+  ...(process.env.DEV_HTTPS === '1' ? ['--experimental-https'] : []),
   '-p',
   '3000',
   '-H',
   '0.0.0.0',
-]);
+];
+startProcess('NEXT :3000', process.execPath, nextArgs);
 
 // 2. SuperSplat Gaussian Splat Editor on port 3002
 startProcess('SPLAT :3002', 'node', ['scripts/serve-supersplat.mjs']);
-
-// 3. PlayCanvas 3D Editor on port 3487
-startProcess('EDITOR :3487', 'node', ['scripts/serve-playcanvas-editor.mjs']);
 
 function shutdown() {
   console.log('Shutting down all development servers...');

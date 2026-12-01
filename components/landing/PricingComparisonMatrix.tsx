@@ -102,7 +102,7 @@ const DELIVERABLE_OPTIONS: Array<{
     baseMin: 5800,
     baseMax: 8400,
   },
-  { id: 'virtual-tour', label: '360° Tour', spec: '16K Marzipano + floorplan radar', baseMin: 3400, baseMax: 5200 },
+  { id: 'virtual-tour', label: '360° Tour', spec: '16K Three.js SPHR + 60fps Radar', baseMin: 3400, baseMax: 5200 },
   { id: 'webxr', label: 'Real-Time WebXR', spec: 'Interactive 3D + QR WebAR', baseMin: 6800, baseMax: 10500 },
 ];
 

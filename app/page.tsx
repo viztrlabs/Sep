@@ -29,11 +29,11 @@ import { useAppStore } from '@/lib/store';
 import { useCMSStore } from '@/lib/cms-store';
 
 const PRODUCTION_STANDARDS = [
-  { name: 'PlayCanvas', role: 'WebGL2 & WebXR Engine' },
+  { name: 'Three.js & IWSDK', role: 'WebGL2 & WebXR Engine' },
+  { name: 'SparkJS 2.0', role: '3D Gaussian Splatting' },
+  { name: 'Three.js SPHR', role: '16K 360° Spatial Tours' },
   { name: 'Corona Renderer', role: 'Physically Spectral 8K' },
   { name: '3ds Max', role: 'Architectural CAD Pipeline' },
-  { name: 'WebXR Device API', role: 'Zero-Install Spatial Web' },
-  { name: 'SuperSplat', role: '3D Gaussian Splatting' },
   { name: 'Apple Quick Look (USDZ)', role: 'Native iOS Tabletop AR' },
 ];
 

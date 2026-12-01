@@ -57,7 +57,7 @@ const HERO_SLIDES: HeroSlide[] = [
     id: 'slide-03',
     indexLabel: '03',
     division: 'VizTR XR World · Zero-Install WebXR',
-    formatTag: 'PlayCanvas WebGL2 · 60 FPS',
+    formatTag: 'Three.js & IWSDK (WebGL2/WebXR) · 60 FPS',
     title: 'Interactive Real-Time WebXR Architecture in Any Browser or Headset',
     projectTitle: 'Glass Pavilion Interactive WebXR',
     location: 'Tokyo, Japan',
@@ -79,7 +79,7 @@ const HERO_SLIDES: HeroSlide[] = [
     id: 'slide-05',
     indexLabel: '05',
     division: 'VizTR XR World · 3D Gaussian Splatting',
-    formatTag: 'VizSplat · SuperSplat Pipeline',
+    formatTag: 'VizSplat · SparkJS 2.0 Pipeline',
     title: 'Photorealistic 3D Gaussian Splatting Captures Streamed Instantly on Web',
     projectTitle: 'Heritage Conservatory VizSplat',
     location: 'Edinburgh, Scotland',
@@ -117,7 +117,7 @@ export default function FullScreenMediaHero({ onLaunchXRDashboard }: FullScreenM
   return (
     <section
       aria-label="VizTR architectural visualization showcase hero"
-      className="relative min-h-[100dvh] w-full flex flex-col justify-end overflow-hidden bg-[#090d16] text-[#F3F0E9]"
+      className="relative min-h-[82dvh] sm:min-h-[100dvh] w-full flex flex-col justify-end overflow-hidden bg-[#090d16] text-[#F3F0E9]"
     >
       {/* Full-bleed adaptive edge-to-edge media carousel */}
       <div className="absolute inset-0 z-0">
@@ -154,8 +154,8 @@ export default function FullScreenMediaHero({ onLaunchXRDashboard }: FullScreenM
       </div>
 
       {/* Main Hero Overlay Content */}
-      <div className="vz-container relative z-10 pt-28 pb-10 sm:pb-14 flex flex-col gap-10">
-        <div className="max-w-3xl space-y-5">
+      <div className="vz-container relative z-10 pt-22 pb-6 sm:pt-28 sm:pb-14 flex flex-col gap-6 sm:gap-10">
+        <div className="max-w-3xl space-y-4 sm:space-y-5">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-mono text-[#D6DADF]">
             <span className="text-[#63D7E8] font-semibold">{slide.division}</span>
             <span className="text-white/35" aria-hidden="true">
@@ -168,39 +168,42 @@ export default function FullScreenMediaHero({ onLaunchXRDashboard }: FullScreenM
             {slide.title}
           </h1>
 
-          <p className="text-base sm:text-lg text-[#D6DADF] max-w-2xl leading-relaxed">
+          <p className="text-sm sm:text-lg text-[#D6DADF] max-w-2xl leading-relaxed">
             High-fidelity 8K stills, 4K walkthrough cinema, and zero-install WebXR experiences
             engineered to pre-sell luxury architecture before ground breaks.
           </p>
 
           {/* Primary & Secondary Conversion CTAs */}
-          <div className="flex flex-wrap items-center gap-3.5 pt-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3.5 pt-1 sm:pt-2">
             <Link
               href="/request-quote"
               prefetch={false}
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#090d16] font-display font-bold text-sm transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 sm:py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#090d16] font-display font-bold text-sm transition-colors whitespace-nowrap shrink-0"
             >
               <span>Request Quote</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
 
-            <Link
-              href="/portfolio"
-              prefetch={false}
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-[#090d16]/65 hover:border-[#63D7E8] text-[#F3F0E9] font-display font-semibold text-sm transition-colors whitespace-nowrap shrink-0"
-            >
-              <span>Explore Works</span>
-              <ArrowUpRight className="w-4 h-4" />
-            </Link>
+            {/* Inline secondary pill row on mobile to keep the 3D viewport closer to the fold */}
+            <div className="flex items-center gap-2 sm:gap-3.5 w-full sm:w-auto">
+              <Link
+                href="/portfolio"
+                prefetch={false}
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2.5 sm:py-3.5 rounded-full sm:rounded-lg border border-white/25 bg-[#090d16]/70 hover:border-[#63D7E8] text-[#F3F0E9] font-display font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>Explore Works</span>
+                <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </Link>
 
-            <button
-              type="button"
-              onClick={() => onLaunchXRDashboard(slide.targetService)}
-              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-lg border border-cyan-400/40 bg-cyan-950/35 hover:bg-cyan-950/60 text-cyan-200 font-mono text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Box className="w-4 h-4 text-cyan-300" />
-              <span>Test Live XR Viewport</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => onLaunchXRDashboard(slide.targetService)}
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3.5 rounded-full sm:rounded-lg border border-cyan-400/40 bg-cyan-950/40 hover:bg-cyan-950/65 text-cyan-200 font-mono text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Box className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300 shrink-0" />
+                <span>Test Live XR Viewport</span>
+              </button>
+            </div>
           </div>
         </div>
 

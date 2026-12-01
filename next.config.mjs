@@ -16,7 +16,7 @@ const BASELINE_CSP_COMMON = [
     : "connect-src 'self' blob: data: ws: wss: http: https:",
   "worker-src 'self' blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "frame-src 'self' https://localhost:3487 https://localhost:3002 https: blob: data",
+  "frame-src 'self' http://localhost:3002 https://localhost:3002 https: blob: data:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -112,10 +112,6 @@ export default function nextConfig(phase) {
     async rewrites() {
       return [
         {
-          source: '/editor-embed/:path*',
-          destination: 'https://localhost:3487/:path*',
-        },
-        {
           source: '/splat-embed/:path*',
           destination: 'https://localhost:3002/:path*',
         },
@@ -160,7 +156,7 @@ export default function nextConfig(phase) {
           headers: SPLAT_IMMUTABLE_HEADERS,
         },
         {
-          source: '/:path*.:ext(spz|SPZ|ply|PLY|splat|SPLAT|ksplat|KSPLAT|sog|SOG)',
+          source: '/:path*.:ext(spz|SPZ|ply|PLY|splat|SPLAT|ksplat|KSPLAT|sog|SOG|rad|RAD)',
           headers: SPLAT_IMMUTABLE_HEADERS,
         },
         {

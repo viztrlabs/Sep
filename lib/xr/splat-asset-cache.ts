@@ -6,10 +6,11 @@
  * iframe contexts where Service Worker registration may be restricted.
  */
 
-export const SPLAT_CACHE_NAME = 'viztr-splat-lod-v1';
+export const SPLAT_CACHE_NAME = 'viztr-splat-lod-v2';
 export const SPLAT_SW_PATH = '/splat-sw.js';
 
-const CACHEABLE_SPLAT_REGEX = /\.(spz|ply|splat|ksplat|sog)(\?.*)?$/i;
+const CACHEABLE_SPLAT_REGEX = /\.(spz|ply|splat|ksplat|sog|rad)(\?.*)?$/i;
+const CACHEABLE_SPLAT_PATH_REGEX = /\/(splats|spaces-assets\/[^/]+\/splat)\//i;
 const inflightPrefetches = new Map<string, Promise<boolean>>();
 
 function toAbsoluteUrl(url: string): string | null {
@@ -30,7 +31,7 @@ export function isCacheableSplatUrl(url: string): boolean {
     const base = typeof window !== 'undefined' ? window.location.origin : 'https://viztr.local';
     const parsed = new URL(url, base);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    return CACHEABLE_SPLAT_REGEX.test(parsed.pathname) || parsed.pathname.includes('/splats/');
+    return CACHEABLE_SPLAT_REGEX.test(parsed.pathname) || CACHEABLE_SPLAT_PATH_REGEX.test(parsed.pathname);
   } catch {
     return false;
   }

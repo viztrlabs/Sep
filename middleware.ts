@@ -21,7 +21,7 @@ function buildCspHeader(allowEmbed = false): string {
     : isProd
       ? "frame-ancestors 'self'"
       : "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.usercontent.goog https://localhost.corp.google.com:26001";
-  const frameSrc = "frame-src 'self' http://localhost:3487 http://localhost:3002 https: blob: data:";
+  const frameSrc = "frame-src 'self' http://localhost:3002 https://localhost:3002 https: blob: data:";
 
   return [
     "default-src 'self'",
@@ -392,7 +392,7 @@ export const config = {
   matcher: [
     {
       source:
-        '/((?!_next/static|_next/image|_aistudio-iframe\\.js|splat-sw\\.js|sw\\.js|favicon\\.ico|images/|assets/|models/|splats/|robots\\.txt|sitemap\\.xml|.*\\.(?:spz|ply|splat|ksplat|sog|SPZ|PLY|SPLAT|KSPLAT|SOG)$).*)',
+        '/((?!_next/static|_next/image|_aistudio-iframe\\.js|splat-sw\\.js|sw\\.js|favicon\\.ico|images/|assets/|models/|splats/|robots\\.txt|sitemap\\.xml|.*\\.(?:spz|ply|splat|ksplat|sog|rad|SPZ|PLY|SPLAT|KSPLAT|SOG|RAD)$).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

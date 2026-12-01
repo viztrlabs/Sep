@@ -273,6 +273,33 @@ export default function SphrApp({
 
   const isEmbedded = embedMode || clientEmbedMode;
 
+  // Enforce zero outer margin/padding and full-bleed viewport when embedded via ?embed=true
+  useEffect(() => {
+    if (!isEmbedded || typeof document === 'undefined') return;
+    const styleEl = document.createElement('style');
+    styleEl.setAttribute('data-sphr-embed', 'true');
+    styleEl.textContent = `
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        overflow: hidden !important;
+        background: #0A0D10 !important;
+      }
+      #public-main-content,
+      [data-dashboard-shell],
+      [data-sphr-embed-root] {
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+    `;
+    document.head.appendChild(styleEl);
+    return () => {
+      styleEl.remove();
+    };
+  }, [isEmbedded]);
+
   // Optional password gate for protected client links (never active inside /admin/spaces editor)
   const sharingConfig = sphrConfig.space.sharing;
   const requiresPasscode = Boolean(
@@ -1204,7 +1231,12 @@ export default function SphrApp({
 
   return (
     <main
-      className={`relative w-full ${editorMode ? 'h-full' : 'h-screen'} bg-[#0A0D10] text-[#F3F0E9] overflow-hidden select-none ${className}`}
+      data-sphr-embed-root={isEmbedded ? 'true' : undefined}
+      className={`${
+        isEmbedded
+          ? 'fixed inset-0 w-screen h-screen m-0 p-0'
+          : `relative w-full ${editorMode ? 'h-full' : 'h-screen'}`
+      } bg-[#0A0D10] text-[#F3F0E9] overflow-hidden select-none ${isEmbedded ? '' : className}`}
     >
       {/* WebGL Spatial Viewport Container */}
       <div
@@ -1591,7 +1623,9 @@ export default function SphrApp({
       </aside>
 
       {/* Bottom Floating Control Dock */}
-      <footer className="absolute bottom-4 inset-x-0 z-20 pointer-events-none px-4">
+      <footer
+        className={`absolute ${isEmbedded ? 'bottom-2.5 px-2.5' : 'bottom-4 px-4'} inset-x-0 z-20 pointer-events-none`}
+      >
         <div className="max-w-[1200px] mx-auto flex flex-col gap-2">
           {/* Linked-Room Quick Portals for Active Node */}
           {activeNodeLinks.length > 0 && (
