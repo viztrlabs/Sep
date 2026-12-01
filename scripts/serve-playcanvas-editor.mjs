@@ -1,4 +1,4 @@
-import http from 'http';
+import https from 'https';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -452,19 +452,19 @@ function getEditorHtml(projectId = '1', sceneId = null) {
       settings: defaultSceneData.settings,
     },
     url: {
-      api: 'http://localhost:3487/api',
-      launch: 'http://localhost:3487/launch/',
-      home: 'http://localhost:3487',
-      realtime: { http: 'ws://localhost:3487/ws/realtime' },
-      messenger: { http: 'http://localhost:3487/ws/messenger', ws: 'ws://localhost:3487/ws/messenger' },
-      relay: { http: 'http://localhost:3487/ws/relay', ws: 'ws://localhost:3487/ws/relay' },
-      frontend: 'http://localhost:3487/',
-      engine: 'http://localhost:3487/engine/playcanvas.js',
+      api: 'https://localhost:3487/api',
+      launch: 'https://localhost:3487/launch/',
+      home: 'https://localhost:3487',
+      realtime: { http: 'wss://localhost:3487/ws/realtime' },
+      messenger: { http: 'https://localhost:3487/ws/messenger', ws: 'wss://localhost:3487/ws/messenger' },
+      relay: { http: 'https://localhost:3487/ws/relay', ws: 'wss://localhost:3487/ws/relay' },
+      frontend: 'https://localhost:3487/',
+      engine: 'https://localhost:3487/engine/playcanvas.js',
       useCustomEngine: false,
-      store: 'http://localhost:3487/',
-      howdoi: 'http://localhost:3487/',
-      static: 'http://localhost:3487/',
-      images: 'http://localhost:3487/',
+      store: 'https://localhost:3487/',
+      howdoi: 'https://localhost:3487/',
+      static: 'https://localhost:3487/',
+      images: 'https://localhost:3487/',
     },
     engineVersions: {
       current: { version: '2.24.3', description: 'PlayCanvas Engine' },
@@ -541,7 +541,7 @@ function getEditorHtml(projectId = '1', sceneId = null) {
 <body>
   <div id="app"></div>
   <div id="viztr-nav" style="position:fixed;top:8px;right:16px;z-index:99999;display:flex;align-items:center;gap:8px;font-family:monospace;font-size:11px;">
-    <a href="http://localhost:3000/admin/projects/${pId}/editor-dashboard" target="_top" style="display:flex;align-items:center;gap:4px;padding:4px 10px;background:#181824;color:#dbfcff;border:1px solid #353446;border-radius:4px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,0.5);">
+    <a href="https://localhost:3000/admin/projects/${pId}/editor-dashboard" target="_top" style="display:flex;align-items:center;gap:4px;padding:4px 10px;background:#181824;color:#dbfcff;border:1px solid #353446;border-radius:4px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,0.5);">
       <span>← VizTR Admin Dashboard</span>
     </a>
   </div>
@@ -717,8 +717,12 @@ function parseRequestBody(req) {
   });
 }
 
-// Create HTTP Server
-const server = http.createServer(async (req, res) => {
+// Create HTTPS Server
+const TLS_DIR = path.resolve(__dirname, '../certificates');
+const server = https.createServer({
+  key: fs.readFileSync(path.join(TLS_DIR, 'localhost-key.pem')),
+  cert: fs.readFileSync(path.join(TLS_DIR, 'localhost.pem')),
+}, async (req, res) => {
   // CORS & Security headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, HEAD');
@@ -1398,7 +1402,7 @@ server.on('upgrade', (request, socket, head) => {
 // Start listening on 3487
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`=======================================================`);
-  console.log(` PlayCanvas Editor Server running on http://localhost:${PORT}/`);
+  console.log(` PlayCanvas Editor Server running on https://localhost:${PORT}/`);
   console.log(` Serving bundles from: ${DIST_DIR}`);
   console.log(` WebSockets active: /ws/realtime, /ws/relay, /ws/messenger`);
   console.log(`=======================================================`);

@@ -1,4 +1,4 @@
-import http from 'http';
+import https from 'https';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -28,7 +28,11 @@ const MIME_TYPES = {
   '.map': 'application/json',
 };
 
-const server = http.createServer((req, res) => {
+const TLS_DIR = path.resolve(__dirname, '../certificates');
+const server = https.createServer({
+  key: fs.readFileSync(path.join(TLS_DIR, 'localhost-key.pem')),
+  cert: fs.readFileSync(path.join(TLS_DIR, 'localhost.pem')),
+}, (req, res) => {
   // Enable CORS & COOP/COEP headers for WebGPU / WebAssembly
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
@@ -41,7 +45,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const url = new URL(req.url, `https://${req.headers.host || 'localhost'}`);
   let reqPath = decodeURIComponent(url.pathname);
   if (reqPath === '/' || reqPath === '') {
     reqPath = '/index.html';
@@ -83,6 +87,6 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[SuperSplat] PlayCanvas Splat Editor running at:`);
-  console.log(`  - Local:   http://localhost:${PORT}/`);
-  console.log(`  - Network: http://0.0.0.0:${PORT}/`);
+  console.log(`  - Local:   https://localhost:${PORT}/`);
+  console.log(`  - Network: https://0.0.0.0:${PORT}/`);
 });

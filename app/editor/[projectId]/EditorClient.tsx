@@ -24,8 +24,8 @@ export default function EditorClient({ config }: EditorClientProps) {
 
   const embedUrl = useProxy
     ? `/editor-embed/editor/project/${projectId}?scene=${sceneId}`
-    : `http://localhost:3487/editor/project/${projectId}?scene=${sceneId}`;
-  const directUrl = `http://localhost:3487/editor/project/${projectId}?scene=${sceneId}`;
+    : `https://localhost:3487/editor/project/${projectId}?scene=${sceneId}`;
+  const directUrl = `https://localhost:3487/editor/project/${projectId}?scene=${sceneId}`;
 
   const [iframeKey, setIframeKey] = React.useState(0);
 

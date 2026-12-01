@@ -40,7 +40,7 @@ export default function CreatorSuperSplatPage() {
 
         <div className="flex items-center gap-2">
           <a
-            href="http://localhost:3002/"
+            href="https://localhost:3002/"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#63D7E8]/40 bg-[#63D7E8]/15 text-[#63D7E8] text-xs font-mono font-bold hover:bg-[#63D7E8]/25 transition-colors"

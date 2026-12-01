@@ -157,7 +157,7 @@ export default function ServiceEditorPage() {
         throw new Error(data.error || 'Failed to authenticate with the editor.');
       }
 
-      const editorUrl = new URL('http://localhost:3002/');
+      const editorUrl = new URL('https://localhost:3002/');
       editorUrl.searchParams.set('token', data.token);
       editorUrl.searchParams.set('projectId', id);
       editorWindow.location.replace(editorUrl.toString());

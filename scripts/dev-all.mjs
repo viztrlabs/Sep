@@ -13,7 +13,7 @@ function startProcess(name, command, args) {
   const child = spawn(command, args, {
     cwd: ROOT,
     stdio: 'inherit',
-    shell: true,
+    shell: false,
   });
 
   child.on('error', (err) => {
@@ -29,7 +29,16 @@ function startProcess(name, command, args) {
 }
 
 // 1. Next.js on port 3000
-startProcess('NEXT :3000', 'pnpm', ['run', 'dev']);
+startProcess('NEXT :3000', process.execPath, [
+  'node_modules/next/dist/bin/next',
+  'dev',
+  '--turbopack',
+  '--experimental-https',
+  '-p',
+  '3000',
+  '-H',
+  '0.0.0.0',
+]);
 
 // 2. SuperSplat Gaussian Splat Editor on port 3002
 startProcess('SPLAT :3002', 'node', ['scripts/serve-supersplat.mjs']);

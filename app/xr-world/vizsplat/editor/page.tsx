@@ -292,7 +292,7 @@ export default function GaussianSplatEditorPage() {
             <span>Reset View</span>
           </button>
           <a
-            href="http://localhost:3002/"
+            href="https://localhost:3002/"
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#63D7E8]/40 bg-[#63D7E8]/10 text-[10px] font-mono font-semibold text-[#63D7E8] hover:bg-[#63D7E8]/20 transition"

@@ -78,7 +78,7 @@ export default function ClientDiscoveryManager() {
       }
       return base;
     }
-    return 'http://localhost:3000/discovery';
+    return 'https://localhost:3000/discovery';
   };
 
   const handleCopyLink = () => {

@@ -16,7 +16,7 @@ const BASELINE_CSP_COMMON = [
     : "connect-src 'self' blob: data: ws: wss: http: https:",
   "worker-src 'self' blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "frame-src 'self' http://localhost:3487 http://localhost:3002 https: blob: data:",
+  "frame-src 'self' https://localhost:3487 https://localhost:3002 https: blob: data",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -113,11 +113,11 @@ export default function nextConfig(phase) {
       return [
         {
           source: '/editor-embed/:path*',
-          destination: 'http://localhost:3487/:path*',
+          destination: 'https://localhost:3487/:path*',
         },
         {
           source: '/splat-embed/:path*',
-          destination: 'http://localhost:3002/:path*',
+          destination: 'https://localhost:3002/:path*',
         },
       ];
     },

@@ -60,7 +60,7 @@ function BuilderWorkspaceInner() {
   const searchParams = useSearchParams();
   const initialProjectParam = searchParams.get('project') || 'all';
 
-  const { state, uiMode, setUiMode } = useFrontendData();
+  const { state, hydrated, uiMode, setUiMode } = useFrontendData();
 
   const [activeTab, setActiveTab] = useState<BuilderTab>('experiences');
   const [search, setSearch] = useState('');
@@ -389,10 +389,18 @@ function BuilderWorkspaceInner() {
             <Sparkles className="w-4 h-4 text-[var(--vz-accent)]" />
           </div>
           <div className="text-2xl font-display font-semibold font-mono tabular-nums">
-            {state.experiences.length}
+            {!hydrated ? (
+              <SkeletonBlock className="w-20 h-8 mx-auto" />
+            ) : (
+              state.experiences.length
+            )}
           </div>
           <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
-            Across {state.projects.length} active commissions
+            Across {!hydrated ? (
+              <SkeletonBlock className="w-8 h-4 inline-block" />
+            ) : (
+              state.projects.length
+            )} active commissions
           </div>
         </Surface>
 
@@ -402,7 +410,13 @@ function BuilderWorkspaceInner() {
             <Rocket className="w-4 h-4 text-[var(--vz-success)]" />
           </div>
           <div className="text-2xl font-display font-semibold font-mono tabular-nums">
-            {publishedCount} / {stagingCount}
+            {!hydrated ? (
+              <SkeletonBlock className="w-24 h-8 mx-auto" />
+            ) : (
+              <>
+                {publishedCount} / {stagingCount}
+              </>
+            )}
           </div>
           <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
             Live snapshots synced to Client Portal
@@ -415,7 +429,13 @@ function BuilderWorkspaceInner() {
             <HardDrive className="w-4 h-4 text-[var(--vz-text-secondary)]" />
           </div>
           <div className="text-2xl font-display font-semibold font-mono tabular-nums">
-            {masterCount} / {state.assets.length - masterCount}
+            {!hydrated ? (
+              <SkeletonBlock className="w-24 h-8 mx-auto" />
+            ) : (
+              <>
+                {masterCount} / {state.assets.length - masterCount}
+              </>
+            )}
           </div>
           <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
             Original masters vs delivery assets
@@ -428,7 +448,11 @@ function BuilderWorkspaceInner() {
             <FolderArchive className="w-4 h-4 text-[var(--vz-accent)]" />
           </div>
           <div className="text-2xl font-display font-semibold font-mono tabular-nums">
-            {state.tourPackages.length}
+            {!hydrated ? (
+              <SkeletonBlock className="w-20 h-8 mx-auto" />
+            ) : (
+              state.tourPackages.length
+            )}
           </div>
           <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
             Direct HTML5 multi-res bundles
