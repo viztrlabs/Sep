@@ -6,6 +6,7 @@ import {
   type SphrSpaceConfig,
 } from '@/lib/bootstrap';
 import { createClient } from '@/lib/supabase/server';
+import { findLocalPublishedSphrSpaceBySlug } from '@/lib/backend/local-workspace-store';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,9 @@ export const metadata = {
 };
 
 async function loadInitialSpace(slug: string): Promise<{ config: SphrSpaceConfig; experienceId?: string }> {
-  const fallback = CANONICAL_SPHR_SPACES[slug] || CANONICAL_SPHR_SPACES['nordic-pavilion'];
+  const localSpace = findLocalPublishedSphrSpaceBySlug(slug);
+  const fallback: SphrSpaceConfig =
+    localSpace?.config || CANONICAL_SPHR_SPACES[slug] || CANONICAL_SPHR_SPACES['nordic-pavilion'];
   try {
     const supabase = await createClient();
     if (!supabase) return { config: fallback };

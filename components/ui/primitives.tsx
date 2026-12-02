@@ -696,6 +696,7 @@ export function Drawer({
   description,
   children,
   footer,
+  widthClass = 'max-w-xl',
 }: {
   open: boolean;
   onClose: () => void;
@@ -703,6 +704,7 @@ export function Drawer({
   description?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  widthClass?: string;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -724,7 +726,7 @@ export function Drawer({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl h-full bg-[var(--vz-bg-surface)] border-l border-[var(--vz-border)] flex flex-col shadow-2xl"
+        className={`w-full ${widthClass} h-full bg-[var(--vz-bg-surface)] border-l border-[var(--vz-border)] flex flex-col shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 border-b border-[var(--vz-border)] flex items-start justify-between gap-4 shrink-0">

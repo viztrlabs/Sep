@@ -11,6 +11,7 @@ import {
   formatLabel,
   projectStatusTone,
 } from '@/components/dashboard/AdminProjectModals';
+import CommissionBudgetHoursChart from '@/components/dashboard/CommissionBudgetHoursChart';
 import {
   Button,
   DataTable,
@@ -219,7 +220,13 @@ export default function AdminDashboard() {
             onRetry={() => setUiMode('ready')}
           />
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <div className="space-y-6">
+            <CommissionBudgetHoursChart
+              projects={state.projects}
+              onSelectProject={(projectId) => setSelectedProjectId(projectId)}
+            />
+
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
             {/* LEFT: ACTIVE COMMISSIONS TABLE (8 COLS) */}
             <div className="xl:col-span-8 space-y-3">
               <SectionHeader
@@ -405,6 +412,7 @@ export default function AdminDashboard() {
                 </Link>
               </Surface>
             </div>
+          </div>
           </div>
         )}
       </div>

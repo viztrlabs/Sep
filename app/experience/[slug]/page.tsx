@@ -4,7 +4,10 @@ import SphrApp from '@/components/SphrApp';
 import { CANONICAL_SPHR_SPACES } from '@/lib/bootstrap';
 import { createClient } from '@/lib/supabase/server';
 import { getServiceClient } from '@/lib/services/client';
-import { findLocalPublishedExperienceBySlug } from '@/lib/backend/local-workspace-store';
+import {
+  findLocalPublishedExperienceBySlug,
+  findLocalPublishedSphrSpaceBySlug,
+} from '@/lib/backend/local-workspace-store';
 import {
   CANONICAL_EXPERIENCES,
   getCanonicalExperienceBySlug,
@@ -83,7 +86,33 @@ async function resolvePublicExperience(slug: string) {
     }
   }
 
-  // 2. Local published experience in workspace store
+  // 2. Local published SPHR space (e.g. nordic-pavilion with salted SHA-256 passcode protection)
+  const localSphrSpace = findLocalPublishedSphrSpaceBySlug(cleanSlug);
+  if (localSphrSpace) {
+    const cfg = localSphrSpace.config;
+    const isPublished = cfg.space?.sharing?.isPublished !== false;
+    return {
+      source: 'canonical' as const,
+      experience: {
+        id: cfg.space.id || cleanSlug,
+        slug: cleanSlug,
+        title: cfg.space.title,
+        description: 'SPHR unified architectural world model.',
+        status: isPublished ? 'published' : 'draft',
+        published_at: localSphrSpace.publishedAt || new Date().toISOString(),
+        service_slug: 'webxr',
+        metadata: {
+          serviceSlug: 'webxr',
+          projectName: cfg.space.title,
+          location: 'Nordic Site',
+          password_protected: Boolean(cfg.space?.sharing?.passwordProtected),
+        },
+      },
+      config: cfg,
+    };
+  }
+
+  // 3. Local published experience in workspace store
   const localPublished = findLocalPublishedExperienceBySlug(cleanSlug);
   if (localPublished) {
     const { experience: exp, project } = localPublished;

@@ -126,7 +126,7 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
     code: 'XR 01',
     label: 'webXR',
     subtitle: 'Zero-Install Interactive 3D Architecture',
-    spec: 'PlayCanvas WebGL2 · 60 FPS Real-Time Orbit & Lighting Presets',
+    spec: 'Three.js & IWSDK (WebGL2/WebXR) · 60 FPS Real-Time Orbit & Lighting Presets',
     turnaround: '2–3 Weeks',
     highlights: [
       'Instant browser launch with Draco-compressed architectural PBR geometry',
@@ -139,7 +139,7 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
     images: [
       {
         src: '/images/viztr/xr-webxr.jpg',
-        alt: 'Interactive browser-native PlayCanvas WebGL2 architectural 3D pavilion',
+        alt: 'Interactive browser-native Three.js and IWSDK WebGL2 architectural 3D pavilion',
         caption: 'Real-Time WebGL2 Orbit View',
         tag: 'WebGL2',
       },
@@ -236,8 +236,8 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
     division: 'xr-world',
     code: 'XR 04',
     label: 'Virtual Tour',
-    subtitle: '16K Marzipano 360° Panorama Navigation',
-    spec: 'Marzipano Multi-Res Tile Pyramid · Synchronized Floorplan Minimap',
+    subtitle: '16K Three.js SPHR 360° Panorama Navigation',
+    spec: '16K Three.js SPHR + 60fps Radar · Synchronized Floorplan Minimap',
     turnaround: '1–2 Weeks',
     highlights: [
       'Razor-sharp 16K equirectangular clarity streamed smoothly over mobile data',
@@ -250,9 +250,9 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
     images: [
       {
         src: '/images/viztr/xr-virtual-tour.jpg',
-        alt: '16K Marzipano 360-degree panoramic architectural room navigation',
+        alt: '16K Three.js SPHR 360-degree panoramic architectural room navigation',
         caption: '16K Multi-Res 360° Panorama',
-        tag: 'Marzipano',
+        tag: 'Three.js SPHR',
       },
       {
         src: '/images/viztr/studio-interior.jpg',

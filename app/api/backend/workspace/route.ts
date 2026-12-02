@@ -32,6 +32,7 @@ import {
   appendLocalTimeLog,
   appendLocalTourPackage,
   attachLocalProjectService,
+  convertLocalLeadToProject,
   createLocalApprovalRequest,
   createLocalExperience,
   createLocalProject,
@@ -44,7 +45,14 @@ import {
   updateLocalLeadStatus,
   updateLocalProjectServiceStatus,
   updateLocalProjectStatus,
+  upsertLocalPublishedSphrSpace,
 } from '@/lib/backend/local-workspace-store';
+import {
+  CANONICAL_SPHR_SPACES,
+  parseSphrBootstrapJson,
+  type SphrSpaceConfig,
+} from '@/lib/xr/bootstrap';
+import { generatePasscodeSalt, hashSpacePasscode } from '@/lib/xr/passcode';
 import type {
   ApprovalState,
   CanonicalServiceKey,
@@ -512,6 +520,139 @@ export async function POST(req: NextRequest) {
         }
         const persisted = await persistLeadStatusToSupabase(leadId, status);
         return NextResponse.json({ success: true, configured: true, persisted });
+      }
+
+      case 'convert_lead': {
+        if (!isAdmin) {
+          return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+        }
+        const leadId = sanitizeString(payload.leadId, 80);
+        const rawProject = (payload.projectInput && typeof payload.projectInput === 'object'
+          ? payload.projectInput
+          : payload) as Record<string, unknown>;
+        const title = sanitizeString(rawProject.title, 160);
+        const clientOrganization = sanitizeString(rawProject.clientOrganization, 160);
+        if (!leadId || !title || !clientOrganization) {
+          return NextResponse.json(
+            { success: false, error: 'leadId, title, and clientOrganization are required' },
+            { status: 400 }
+          );
+        }
+        const rawServices = Array.isArray(rawProject.initialServices) ? rawProject.initialServices : [];
+        const initialServices = rawServices.filter((s): s is CanonicalServiceKey =>
+          typeof s === 'string' && (ALLOWED_SERVICES as readonly string[]).includes(s)
+        );
+        const projectInput = {
+          title,
+          clientOrganization,
+          clientContactName: sanitizeString(rawProject.clientContactName, 120),
+          clientContactEmail: sanitizeString(rawProject.clientContactEmail, 160),
+          location: sanitizeString(rawProject.location, 120) || 'Global',
+          typology: sanitizeString(rawProject.typology, 120) || 'Architectural Commission',
+          budgetUsd: Math.max(0, Number(rawProject.budgetUsd) || 0),
+          allocatedHours: Math.max(1, Number(rawProject.allocatedHours) || 120),
+          targetLaunchDate: sanitizeString(rawProject.targetLaunchDate, 30) || '2027-03-15',
+          summary: sanitizeString(rawProject.summary, 1000),
+          initialServices:
+            initialServices.length > 0 ? initialServices : (['still-renders'] as CanonicalServiceKey[]),
+        };
+        if (!useSupabase) {
+          const converted = convertLocalLeadToProject(leadId, projectInput);
+          return NextResponse.json({
+            success: true,
+            configured: false,
+            persisted: true,
+            project: converted.project,
+            draftQuote: converted.draftQuote,
+            lead: converted.lead,
+          });
+        }
+        const projectRes = await persistProjectToSupabase(guard.user, projectInput);
+        await persistLeadStatusToSupabase(leadId, 'converted');
+        return NextResponse.json({
+          success: true,
+          configured: true,
+          persisted: true,
+          ...projectRes,
+        });
+      }
+
+      case 'publish_sphr_space': {
+        if (!isStaff) {
+          return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+        }
+        const rawSlug = sanitizeString(payload.slug, 100).toLowerCase();
+        if (!rawSlug || !/^[a-z0-9-]+$/.test(rawSlug)) {
+          return NextResponse.json({ success: false, error: 'Invalid space slug' }, { status: 400 });
+        }
+
+        const baseCandidate: string | Record<string, unknown> =
+          (payload.config && typeof payload.config === 'object'
+            ? (payload.config as Record<string, unknown>)
+            : null) ||
+          ((CANONICAL_SPHR_SPACES[rawSlug] ||
+            CANONICAL_SPHR_SPACES['nordic-pavilion']) as unknown as Record<string, unknown>);
+
+        const parsed = parseSphrBootstrapJson(baseCandidate);
+        if (!parsed.valid || !parsed.config) {
+          return NextResponse.json(
+            { success: false, error: parsed.error || 'Invalid SPHR space config' },
+            { status: 400 }
+          );
+        }
+
+        const isPublished = payload.isPublished !== false && parsed.config.space.sharing?.isPublished !== false;
+        const plainPasscode = typeof payload.passcode === 'string' ? payload.passcode.trim() : '';
+
+        let passwordProtected = Boolean(
+          payload.passwordProtected ?? parsed.config.space.sharing?.passwordProtected
+        );
+        let passwordSalt = parsed.config.space.sharing?.passwordSalt;
+        let passwordHash = parsed.config.space.sharing?.passwordHash;
+
+        if (plainPasscode) {
+          if (plainPasscode.length < 4 || plainPasscode.length > 128) {
+            return NextResponse.json(
+              { success: false, error: 'Passcode must be between 4 and 128 characters' },
+              { status: 400 }
+            );
+          }
+          passwordSalt = generatePasscodeSalt();
+          passwordHash = await hashSpacePasscode(plainPasscode, passwordSalt);
+          passwordProtected = true;
+        } else if (!passwordProtected) {
+          passwordSalt = undefined;
+          passwordHash = undefined;
+        }
+
+        const finalConfig: SphrSpaceConfig = {
+          space: {
+            ...parsed.config.space,
+            id: rawSlug,
+            sharing: {
+              isPublished,
+              passwordProtected,
+              ...(passwordProtected && passwordSalt && passwordHash
+                ? { passwordSalt, passwordHash }
+                : {}),
+            },
+          },
+        };
+
+        const saved = upsertLocalPublishedSphrSpace(rawSlug, finalConfig);
+        return NextResponse.json({
+          success: true,
+          configured: useSupabase,
+          persisted: true,
+          slug: saved.slug,
+          status: saved.status,
+          publishedAt: saved.publishedAt,
+          passwordProtected,
+          passwordSalt: passwordProtected ? passwordSalt : undefined,
+          passwordHash: passwordProtected ? passwordHash : undefined,
+          publicUrl: `/experience/${saved.slug}`,
+          embedUrl: `/experience/${saved.slug}?embed=true`,
+        });
       }
 
       case 'create_meeting': {

@@ -36,6 +36,9 @@ export async function GET(req: NextRequest) {
 
   try {
     const tour = await getTour(scope);
+    if (!tour) {
+      return NextResponse.json({ error: 'Tour not found' }, { status: 404 });
+    }
     return NextResponse.json(tour);
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'failed to load tour' }, { status: 500 });

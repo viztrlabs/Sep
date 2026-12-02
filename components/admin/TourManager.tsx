@@ -413,12 +413,14 @@ function GuidedTab({ tourId }: { tourId: string }) {
   const [waypoints, setWaypoints] = useState<{ room_id: string; position: number; dwell_seconds: number }[]>([]);
 
   useEffect(() => {
-    fetch('/api/tour')
-      .then((r) => r.json())
-      .then((d) => setRooms((d.rooms || []).map((r: any) => ({ id: r.id, name: r.name }))));
-    fetch(`/api/tour/collab?tourId=${tourId}&type=waypoints`)
-      .then((r) => r.json())
-      .then((d) => setWaypoints(d.data || []));
+    fetch(`/api/tour${tourId ? `?tour=${encodeURIComponent(tourId)}` : ''}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setRooms((Array.isArray(d?.rooms) ? d.rooms : []).map((r: any) => ({ id: r.id, name: r.name }))))
+      .catch(() => {});
+    fetch(`/api/tour/collab?tourId=${encodeURIComponent(tourId)}&type=waypoints`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setWaypoints(Array.isArray(d?.data) ? d.data : []))
+      .catch(() => {});
   }, [tourId]);
 
   const addWp = () => {

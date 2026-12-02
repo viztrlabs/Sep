@@ -10,6 +10,7 @@ import type {
   Experience,
   ExperienceConfig,
   FrontendWorkspaceState,
+  InvoiceRecord,
   LeadEnquiry,
   MeetingRecord,
   Pano2VrPackageRegistration,
@@ -20,11 +21,14 @@ import type {
   ServiceDeliveryStatus,
   TimeLogEntry,
 } from '@/lib/frontend/types';
+import type { SphrSpaceConfig } from '@/lib/xr/bootstrap';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.resolve(DATA_DIR, 'viztr-workspace.json');
+const SPHR_SPACES_PATH = path.resolve(DATA_DIR, 'sphr-spaces.json');
 
 let memoryCache: FrontendWorkspaceState | null = null;
+let memoryCacheMtimeMs = 0;
 
 function ensureSafeStorePath(): string {
   if (!STORE_PATH.startsWith(DATA_DIR + path.sep)) {
@@ -53,15 +57,18 @@ function defaultViewerRoute(serviceKey: CanonicalServiceKey): string {
 }
 
 export function loadLocalWorkspaceState(): FrontendWorkspaceState {
-  if (memoryCache) return memoryCache;
-
   try {
     const filePath = ensureSafeStorePath();
     if (fs.existsSync(filePath)) {
+      const stat = fs.statSync(filePath);
+      if (memoryCache && stat.mtimeMs === memoryCacheMtimeMs) {
+        return memoryCache;
+      }
       const raw = fs.readFileSync(filePath, 'utf8');
       const parsed = JSON.parse(raw) as FrontendWorkspaceState;
       if (parsed && parsed.version === 1 && Array.isArray(parsed.projects)) {
         memoryCache = parsed;
+        memoryCacheMtimeMs = stat.mtimeMs;
         return memoryCache;
       }
     }
@@ -69,6 +76,7 @@ export function loadLocalWorkspaceState(): FrontendWorkspaceState {
     // Fall through to clean initial seed state
   }
 
+  if (memoryCache) return memoryCache;
   memoryCache = createInitialFrontendState();
   return memoryCache;
 }
@@ -81,6 +89,7 @@ function saveLocalWorkspaceState(state: FrontendWorkspaceState): void {
     const tmpPath = `${filePath}.${process.pid}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
     fs.renameSync(tmpPath, filePath);
+    memoryCacheMtimeMs = fs.statSync(filePath).mtimeMs;
   } catch {
     // Keep in-memory state intact if filesystem is read-only
   }
@@ -500,4 +509,121 @@ export function appendLocalTourPackage(
     ],
   });
   return true;
+}
+
+/**
+ * Atomically converts a lead into an active spatial project AND generates
+ * a linked draft quote record (`VZT-QTE-2026-...`), updating the lead with
+ * `convertedProjectId` and `draftQuoteNumber`.
+ */
+export function convertLocalLeadToProject(
+  leadId: string,
+  projectInput: CreateProjectInput
+): { project: Project; draftQuote: InvoiceRecord; lead: LeadEnquiry | null } {
+  const project = createLocalProject(projectInput);
+  const state = loadLocalWorkspaceState();
+  const now = new Date();
+  const issuedDate = now.toISOString().slice(0, 10);
+  const dueDate = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const quoteSeq = String(state.invoices.length + 120).padStart(3, '0');
+  const draftQuote: InvoiceRecord = {
+    id: makeId('qte'),
+    invoiceNumber: `VZT-QTE-2026-${quoteSeq}`,
+    projectId: project.id,
+    projectTitle: project.title,
+    clientOrganization: project.clientOrganization,
+    amountUsd: project.budgetUsd,
+    status: 'draft',
+    issuedDate,
+    dueDate,
+  };
+
+  let updatedLead: LeadEnquiry | null = null;
+  const leads = state.leads.map((l) => {
+    if (l.id !== leadId) return l;
+    updatedLead = {
+      ...l,
+      status: 'converted',
+      convertedProjectId: project.id,
+      draftQuoteNumber: draftQuote.invoiceNumber,
+    };
+    return updatedLead;
+  });
+
+  saveLocalWorkspaceState({
+    ...state,
+    invoices: [draftQuote, ...state.invoices],
+    leads,
+  });
+
+  return { project, draftQuote, lead: updatedLead };
+}
+
+function ensureSafeSphrPath(): string {
+  if (!SPHR_SPACES_PATH.startsWith(DATA_DIR + path.sep)) {
+    throw new Error('Invalid local SPHR store path');
+  }
+  return SPHR_SPACES_PATH;
+}
+
+export interface LocalPublishedSphrSpace {
+  slug: string;
+  title: string;
+  status: 'published' | 'draft';
+  publishedAt: string;
+  config: SphrSpaceConfig;
+}
+
+function loadLocalSphrSpacesMap(): Record<string, LocalPublishedSphrSpace> {
+  try {
+    const filePath = ensureSafeSphrPath();
+    if (fs.existsSync(filePath)) {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, LocalPublishedSphrSpace>;
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore corrupt or missing file
+  }
+  return {};
+}
+
+export function upsertLocalPublishedSphrSpace(
+  slug: string,
+  config: SphrSpaceConfig
+): LocalPublishedSphrSpace {
+  const cleanSlug = slug.trim().toLowerCase();
+  if (!cleanSlug || !/^[a-z0-9-]+$/.test(cleanSlug)) {
+    throw new Error('Invalid space slug');
+  }
+  const map = loadLocalSphrSpacesMap();
+  const isPublished = config.space.sharing?.isPublished !== false;
+  const record: LocalPublishedSphrSpace = {
+    slug: cleanSlug,
+    title: config.space.title || cleanSlug,
+    status: isPublished ? 'published' : 'draft',
+    publishedAt: new Date().toISOString(),
+    config,
+  };
+  map[cleanSlug] = record;
+
+  try {
+    const filePath = ensureSafeSphrPath();
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${filePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(map, null, 2), 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    // ignore read-only FS
+  }
+  return record;
+}
+
+export function findLocalPublishedSphrSpaceBySlug(slug: string): LocalPublishedSphrSpace | null {
+  const cleanSlug = slug.trim().toLowerCase();
+  if (!cleanSlug || !/^[a-z0-9-]+$/.test(cleanSlug)) return null;
+  const map = loadLocalSphrSpacesMap();
+  return map[cleanSlug] || null;
 }

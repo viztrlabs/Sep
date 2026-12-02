@@ -307,7 +307,7 @@ export default function HomePage() {
                   </h2>
                   <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
                     Zero app downloads, instant QR distribution, and isolated lightweight
-                    viewers—built on PlayCanvas, Marzipano, and the SuperSplat ecosystem.
+                    viewers—built on Three.js, IWSDK, SPHR, and SparkJS 2.0.
                   </p>
                 </div>
 
@@ -610,7 +610,7 @@ export default function HomePage() {
                     kicker="Public Experience Delivery"
                     meta={['Branded URL', 'QR Code', 'Multi-Service Switcher']}
                     title="Share Unbuilt Spaces in One Click"
-                    subtitle="Launch WebXR, WebAR, Virtual Reality, Marzipano Virtual Tours, and VizSplat captures directly from any browser with automatic device fallbacks."
+                    subtitle="Launch WebXR, WebAR, Virtual Reality, Three.js SPHR Virtual Tours, and SparkJS 2.0 VizSplat captures directly from any browser with automatic device fallbacks."
                     image="/images/viztr/xr-webar.jpg"
                     href="/xr-world"
                     actionLabel="Explore Spatial Delivery"

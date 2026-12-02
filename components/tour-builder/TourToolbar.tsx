@@ -183,22 +183,69 @@ export function TourToolbar({
   const handleLoad = async () => {
     try {
       const url = new URL(window.location.href);
-      const tourId = url.searchParams.get('tour') || localStorage.getItem('viztr_active_tour') || '';
-      const res = await fetch(`/api/tour${tourId ? `?tour=${encodeURIComponent(tourId)}` : ''}`);
-      if (!res.ok) throw new Error('Load failed');
+      const tourId =
+        url.searchParams.get('tour') ||
+        localStorage.getItem('viztr_active_tour') ||
+        experienceId ||
+        projectId ||
+        'obsidian-pavilion-tour';
+
+      const params = new URLSearchParams();
+      if (tourId) params.set('tour', tourId);
+      if (projectId) params.set('project', projectId);
+      if (experienceId) params.set('experience', experienceId);
+
+      const res = await fetch(`/api/tour${params.toString() ? `?${params.toString()}` : ''}`);
+      if (res.status === 404) {
+        toast.info('No saved tour found yet — add or import 360° rooms to save one.');
+        return;
+      }
+      if (!res.ok) throw new Error(`Load failed (${res.status})`);
       const data = await res.json();
-      if (data.rooms) {
-        setScenes(data.rooms);
+      if (!data || typeof data !== 'object') {
+        toast.info('No saved tour data returned yet.');
+        return;
+      }
+      const rawRooms = Array.isArray(data.rooms)
+        ? data.rooms
+        : Array.isArray(data.tour_scenes)
+          ? data.tour_scenes
+          : null;
+      if (rawRooms && rawRooms.length > 0) {
+        setScenes(
+          rawRooms.map((r: any, idx: number) => ({
+            id: String(r?.id || `room-${idx + 1}`),
+            name: String(r?.name || r?.title || `Room ${idx + 1}`),
+            type: r?.type || '360',
+            url: String(r?.url || r?.panoramaUrl || r?.panorama_url || '/images/viztr/xr-virtual-tour.jpg'),
+            thumbnailUrl: String(
+              r?.thumbnailUrl || r?.thumbnail_url || r?.url || r?.panoramaUrl || '/images/viztr/xr-virtual-tour.jpg'
+            ),
+            initialYaw: typeof r?.initialYaw === 'number' ? r.initialYaw : 0,
+            initialPitch: typeof r?.initialPitch === 'number' ? r.initialPitch : 0,
+            initialFov: typeof r?.initialFov === 'number' ? r.initialFov : 75,
+            hotspots: Array.isArray(r?.hotspots)
+              ? r.hotspots
+              : Array.isArray(r?.defaultHotspots)
+                ? r.defaultHotspots
+                : [],
+            featured: Boolean(r?.featured),
+          }))
+        );
+        toast.success(`Loaded ${rawRooms.length} room(s)`);
+      } else {
+        toast.info('Tour loaded (0 rooms).');
       }
       if (data.slug) {
-        localStorage.setItem('viztr_active_tour', data.slug);
+        localStorage.setItem('viztr_active_tour', String(data.slug));
         const next = new URL(window.location.href);
-        next.searchParams.set('tour', data.slug);
+        next.searchParams.set('tour', String(data.slug));
         if (projectId) next.searchParams.set('project', projectId);
         window.history.replaceState({}, '', next.toString());
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Failed to load tour:', e);
+      toast.error(e?.message || 'Failed to load tour');
     }
   };
 

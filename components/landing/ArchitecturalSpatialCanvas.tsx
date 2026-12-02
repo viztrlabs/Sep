@@ -10,7 +10,15 @@ import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
 import { RotateCcw, Sun, Moon, Layers, ChevronDown, ChevronUp, Move3d } from 'lucide-react';
 import { UNIFIED_SPATIAL_NODES, type VRSceneLayerMode } from '@/lib/spatial-assets';
 import { type SphrSpaceConfig, extractSphrDisciplineLayers } from '@/lib/xr/bootstrap';
-import { VizSplatEngine } from '@/lib/xr/gaussian-splat-engine';
+import {
+  VizSplatEngine,
+  SPATIAL_UI_RENDER_ORDER,
+  applySpatialOverlayAlwaysOnTop,
+  createDecoupledRaycastCamera,
+  patchCameraCloneForSparkLod,
+  syncDecoupledRaycastCamera,
+  type SplatLodTier,
+} from '@/lib/xr/gaussian-splat-engine';
 import {
   SpatialArchitecturalHud,
   SpatialGrabbableManager,
@@ -100,6 +108,9 @@ export interface SpatialViewportHandle {
   setSplatScale: (scale: number) => void;
   setPointCloudMode: (enabled: boolean) => void;
   setSplatAntialiasing: (aa: number) => void;
+  setHybridSplatMesh: (enabled: boolean) => void;
+  triggerSplatFlyIn: () => void;
+  pairColliderMeshUrl: (url: string) => Promise<{ ok: boolean; meshCount: number }>;
   resetSceneAll: () => void;
   zoomBy: (factor: number) => void;
   setFov: (fov: number) => void;
@@ -127,6 +138,13 @@ export interface SpatialRuntimeTelemetry {
   arSessionActive: boolean;
   arSurfaceDetected: boolean;
   arModelPlaced: boolean;
+  splatLodTier?: SplatLodTier;
+  splatLodRenderScale?: number;
+  splatCacheHit?: boolean;
+  colliderPaired?: boolean;
+  colliderMeshCount?: number;
+  hybridSplatMesh?: boolean;
+  cameraCloneActive?: boolean;
 }
 
 export interface ArchitecturalSpatialCanvasProps {
@@ -168,6 +186,7 @@ export const CAMERA_PRESETS: Record<
 };
 
 const DEFAULT_SPLAT_URL = '/splats/pavilion-site.spz';
+const DEFAULT_COLLIDER_GLB_URL = '/models/nordic-pavilion.glb';
 
 const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
@@ -189,6 +208,8 @@ const _xrRayOrigin = new THREE.Vector3();
 const _xrRayDir = new THREE.Vector3();
 const _xrTeleportTarget = new THREE.Vector3();
 const _yawDir = new THREE.Vector3();
+const _colliderNormalMatrix = new THREE.Matrix3();
+const _colliderWorldNormal = new THREE.Vector3();
 
 function detectWebGLInfo(): { isSoftwareGl: boolean; webgl2: boolean; webgpuSupported: boolean } {
   const webgpuSupported = typeof navigator !== 'undefined' && 'gpu' in navigator;
@@ -454,6 +475,9 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       setSplatScale: (scale: number) => void;
       setPointCloudMode: (enabled: boolean) => void;
       setSplatAntialiasing: (aa: number) => void;
+      setHybridSplatMesh: (enabled: boolean) => void;
+      triggerSplatFlyIn: () => void;
+      pairColliderMeshUrl: (url: string) => Promise<{ ok: boolean; meshCount: number }>;
       resetSceneAll: () => void;
       zoomBy: (factor: number) => void;
       setFov: (nextFov: number) => void;
@@ -534,6 +558,16 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       },
       setSplatAntialiasing: (aa) => {
         controlsApiRef.current?.setSplatAntialiasing(aa);
+      },
+      setHybridSplatMesh: (enabled) => {
+        controlsApiRef.current?.setHybridSplatMesh(enabled);
+      },
+      triggerSplatFlyIn: () => {
+        controlsApiRef.current?.triggerSplatFlyIn();
+      },
+      pairColliderMeshUrl: async (url) => {
+        if (!controlsApiRef.current) return { ok: false, meshCount: 0 };
+        return controlsApiRef.current.pairColliderMeshUrl(url);
       },
       resetSceneAll: () => {
         controlsApiRef.current?.resetSceneAll();
@@ -620,6 +654,10 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
 
       const camera = new THREE.PerspectiveCamera(fov, width / height, 0.12, 220);
       camera.position.set(...CAMERA_PRESETS.hero.pos);
+      // SensAI camera-clone stabilization: prevents SparkJS driveLod() from crashing on HUD/XR children
+      // and provides an isolated camera clone dedicated to UI, reticle, and collider raycasting.
+      patchCameraCloneForSparkLod(camera);
+      const raycastCamera = createDecoupledRaycastCamera(camera);
       cameraRig.add(camera);
 
       const controls = new OrbitControls(camera, renderer.domElement);
@@ -861,6 +899,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       arHitDot.rotation.x = -Math.PI / 2;
       arHitDot.position.y = 0.002;
       arHitReticle.add(arHitDot);
+      applySpatialOverlayAlwaysOnTop(arHitReticle, SPATIAL_UI_RENDER_ORDER);
       scene.add(arHitReticle);
 
       // VR 1:1 Teleport Waypoints + Human 1:1 Scale Wireframe + Live Parabolic Teleport Arc
@@ -926,6 +965,8 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
 
         vrWaypointOverlay.add(wpGroup);
       });
+      // SensAI AlwaysDepth + high renderOrder stabilization for VR waypoint rings over splats
+      applySpatialOverlayAlwaysOnTop(vrWaypointOverlay, SPATIAL_UI_RENDER_ORDER);
 
       // Dynamic Parabolic Teleport Arc + Live Floor Cursor Reticle
       const ARC_SEGMENTS = 24;
@@ -940,6 +981,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       const teleportArcLine = new THREE.Line(arcGeo, arcMat);
       teleportArcLine.visible = false;
       teleportArcLine.frustumCulled = false;
+      applySpatialOverlayAlwaysOnTop(teleportArcLine, SPATIAL_UI_RENDER_ORDER + 1);
       scene.add(teleportArcLine);
 
       const cursorReticleGroup = new THREE.Group();
@@ -951,6 +993,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       cursorDot.rotation.x = -Math.PI / 2;
       cursorDot.position.y = 0.01;
       cursorReticleGroup.add(cursorDot);
+      applySpatialOverlayAlwaysOnTop(cursorReticleGroup, SPATIAL_UI_RENDER_ORDER + 2);
       scene.add(cursorReticleGroup);
 
       // Composite Multi-Part Architectural Pavilion (Procedural Built-In + Multi-Format Imported GLB/GLTF Group)
@@ -1105,6 +1148,8 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         const tip = new THREE.Mesh(xrTipGeo, xrTipMat);
         tip.position.set(0, 0, -0.02);
         ctrl.add(tip);
+        // Ensure XR controller rays & tips render cleanly above Gaussian Splats with AlwaysDepth
+        applySpatialOverlayAlwaysOnTop(ctrl, SPATIAL_UI_RENDER_ORDER + 5);
         cameraRig.add(ctrl);
       });
 
@@ -1138,7 +1183,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       let assetLoadProgress: number | null = null;
       let currentFinishVariant: ArchitecturalFinishVariant = 'travertine';
 
-      // Invisible metric floor collider paired with imported GLB/GLTF/OBJ/FBX/USDZ and Gaussian Splats (.spz/.ply/.splat/.sog/.ksplat)
+      // Invisible metric floor collider fallback + SensAI Invisible .glb Floor/Wall Collision Mesh Pairing
       const invisibleFloorColliderGeo = new THREE.PlaneGeometry(40, 40);
       const invisibleFloorColliderMat = new THREE.MeshBasicMaterial({
         transparent: true,
@@ -1155,11 +1200,93 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       baseTeleportableFloors.push(invisibleFloorCollider);
       teleportableFloors.push(invisibleFloorCollider);
 
-      // True 3D Gaussian Splatting Engine (SparkJS 2.0 LoD + krpano tuning + covariance fallback)
+      // Paired invisible .glb collision group (floor & wall colliders beneath active Gaussian Splats)
+      const splatColliderGroup = new THREE.Group();
+      splatColliderGroup.name = 'sensai-invisible-glb-colliders';
+      scene.add(splatColliderGroup);
+      const splatColliderMeshes: THREE.Mesh[] = [];
+      let colliderPaired = false;
+      let pairedColliderUrl: string | null = null;
+      let hybridSplatMesh = false;
+
+      const disposeSplatColliders = () => {
+        splatColliderGroup.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry.dispose();
+          }
+        });
+        splatColliderGroup.clear();
+        splatColliderMeshes.length = 0;
+        colliderPaired = false;
+        pairedColliderUrl = null;
+      };
+
+      const pairInvisibleColliderMesh = async (
+        colliderUrl: string
+      ): Promise<{ ok: boolean; meshCount: number }> => {
+        if (!colliderUrl) return { ok: false, meshCount: 0 };
+        if (pairedColliderUrl === colliderUrl && splatColliderMeshes.length > 0) {
+          return { ok: true, meshCount: splatColliderMeshes.length };
+        }
+        try {
+          const { root } = await multiModelLoader.load(colliderUrl, 'Collider GLB');
+          if (!hardwareProbeMounted) {
+            root.traverse((obj) => {
+              if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+            });
+            return { ok: false, meshCount: 0 };
+          }
+          disposeSplatColliders();
+          root.updateMatrixWorld(true);
+
+          // Normalize unit scale & align physical floor base to y = 0 beneath splats
+          const box = new THREE.Box3().setFromObject(root);
+          const size = box.getSize(new THREE.Vector3());
+          const maxDim = Math.max(size.x, size.y, size.z);
+          if (maxDim > 250) {
+            root.scale.multiplyScalar(maxDim > 2500 ? 0.001 : 0.01);
+          } else if (maxDim > 0.001 && maxDim < 2.2) {
+            root.scale.multiplyScalar(12 / maxDim);
+          }
+          root.updateMatrixWorld(true);
+          const alignedBox = new THREE.Box3().setFromObject(root);
+          const center = alignedBox.getCenter(new THREE.Vector3());
+          root.position.x -= center.x;
+          root.position.z -= center.z;
+          root.position.y -= alignedBox.min.y;
+          root.updateMatrixWorld(true);
+
+          root.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              // Strip visual materials and bind zero-write invisible collision material
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              mats.forEach((m) => m?.dispose?.());
+              obj.material = invisibleFloorColliderMat;
+              obj.castShadow = false;
+              obj.receiveShadow = false;
+              obj.userData.isPhysicalCollider = true;
+              splatColliderMeshes.push(obj);
+            }
+          });
+          splatColliderGroup.add(root);
+          colliderPaired = splatColliderMeshes.length > 0;
+          pairedColliderUrl = colliderUrl;
+          emitTelemetry(isSoftwareGl ? 30 : 60);
+          requestRender();
+          return { ok: colliderPaired, meshCount: splatColliderMeshes.length };
+        } catch {
+          return { ok: false, meshCount: 0 };
+        }
+      };
+
+      // True 3D Gaussian Splatting Engine (SparkJS 2.0 LoD + SensAI foveation + covariance fallback)
       const splatEngine = new VizSplatEngine(renderer, isSoftwareGl, {
         onDirty: () => requestRender(),
         onProgress: (pct) => {
           assetLoadProgress = pct >= 100 ? null : pct;
+          emitTelemetry(isSoftwareGl ? 30 : 60);
+        },
+        onLodTierChange: () => {
           emitTelemetry(isSoftwareGl ? 30 : 60);
         },
       });
@@ -1215,6 +1342,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
 
       const emitTelemetry = (fpsVal: number) => {
         const engineCount = splatEngine.splatCount;
+        const lod = splatEngine.getLodTelemetry();
         onTelemetryRef.current?.({
           fps: fpsVal,
           frameTimeMs: Number(lastFrameMs.toFixed(1)),
@@ -1236,6 +1364,13 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           arSessionActive,
           arSurfaceDetected,
           arModelPlaced,
+          splatLodTier: lod.tier,
+          splatLodRenderScale: lod.lodRenderScale,
+          splatCacheHit: lod.cacheHit,
+          colliderPaired,
+          colliderMeshCount: splatColliderMeshes.length,
+          hybridSplatMesh,
+          cameraCloneActive: true,
         });
       };
 
@@ -1664,6 +1799,9 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         } else {
           transitionActive = true;
         }
+        if (currentRenderMode === 'splat' || hybridSplatMesh) {
+          splatEngine.notifyTeleportRefinement();
+        }
         lastTime = performance.now();
         requestRender();
       };
@@ -1812,24 +1950,28 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         const isAr = nextMode === 'ar-sim';
         const isVr = nextMode === 'vr';
 
-        // When entering VizSplat mode with no imported splat yet, fall back to the
-        // validated local .spz asset instead of an unbundled / remote .sog file.
+        // When entering VizSplat mode with no imported splat yet, load the local .spz
+        // and pair the invisible .glb floor/wall collision mesh beneath it.
         if (isSplat && !importedSplatLabel) {
           void loadSplatUrl(DEFAULT_SPLAT_URL, 'Pavilion Site (.spz)');
         }
+        if ((isSplat || hybridSplatMesh) && !colliderPaired) {
+          void pairInvisibleColliderMesh(DEFAULT_COLLIDER_GLB_URL);
+        }
 
-        pavilion.visible = !isSplat;
+        const showSplatLayer = isSplat || hybridSplatMesh;
+        pavilion.visible = !isSplat || hybridSplatMesh;
         arOverlay.visible = isAr && !arSessionActive;
         vrWaypointOverlay.visible = isVr;
         spatialHud.group.visible = isVr || vrSessionActive;
         orbitOverlay.visible = showOrbitLines && !isVr && !isAr;
-        if (!isVr) {
+        if (!isVr && !isSplat) {
           teleportArcLine.visible = false;
           cursorReticleGroup.visible = false;
         }
 
-        void splatEngine.setVisible(isSplat).then(() => {
-          if (isSplat) {
+        void splatEngine.setVisible(showSplatLayer).then(() => {
+          if (showSplatLayer) {
             splatEngine.applyTuning({
               splatScale: currentSplatScale,
               pointCloudMode: currentPointCloudMode,
@@ -2021,7 +2163,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
             spatialHud.tick(dt * 1000);
           }
 
-          if (currentRenderMode === 'splat') {
+          if (currentRenderMode === 'splat' || hybridSplatMesh) {
             if (splatEngine.tick(camera, false)) {
               renderDirty = true;
             }
@@ -2118,7 +2260,48 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         const rect = renderer.domElement.getBoundingClientRect();
         _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera(_pointerNdc, camera);
+        // Decouple UI & collider raycasting from SparkJS splat camera state via cloned raycast camera
+        syncDecoupledRaycastCamera(raycastCamera, camera);
+        raycaster.setFromCamera(_pointerNdc, raycastCamera);
+      };
+
+      /**
+       * SensAI Physical Collider Hit-Test:
+       * Raycasts paired invisible `.glb` floor/wall colliders beneath active Gaussian Splats
+       * (plus architectural floor slabs). Classifies hits by world-space surface normal:
+       *  - normal.y > 0.65 -> walkable physical floor target (grounded teleport allowed)
+       *  - normal.y <= 0.65 -> vertical wall blocker (prevents ray from piercing walls)
+       */
+      const raycastPhysicalFloorCollider = (
+        maxDistance: number
+      ): { valid: boolean; blockedByWall: boolean; point: THREE.Vector3 } | null => {
+        const targets: THREE.Object3D[] =
+          splatColliderMeshes.length > 0
+            ? [...splatColliderMeshes, ...teleportableFloors]
+            : teleportableFloors;
+        const hits = raycaster.intersectObjects(targets, false);
+        for (let i = 0; i < hits.length; i++) {
+          const hit = hits[i];
+          if (hit.distance > maxDistance) break;
+          if (hit.face) {
+            _colliderNormalMatrix.getNormalMatrix(hit.object.matrixWorld);
+            _colliderWorldNormal
+              .copy(hit.face.normal)
+              .applyMatrix3(_colliderNormalMatrix)
+              .normalize();
+            // Horizontal walkable floor normal check (rejects vertical wall meshes)
+            if (Math.abs(_colliderWorldNormal.y) > 0.65) {
+              return { valid: true, blockedByWall: false, point: hit.point };
+            }
+            // Hit a physical .glb wall collider before reaching any floor -> block teleport ray
+            if (hit.object.userData.isPhysicalCollider) {
+              return { valid: false, blockedByWall: true, point: hit.point };
+            }
+          } else {
+            return { valid: true, blockedByWall: false, point: hit.point };
+          }
+        }
+        return null;
       };
 
       const handlePointerMove = (e: PointerEvent) => {
@@ -2158,7 +2341,12 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           }
         }
 
-        if (currentRenderMode !== 'vr' || currentVrNavMode !== 'teleport' || e.buttons !== 0) {
+        const allowDesktopTeleport =
+          (currentRenderMode === 'vr' || (currentRenderMode === 'splat' && colliderPaired)) &&
+          currentVrNavMode === 'teleport' &&
+          e.buttons === 0;
+
+        if (!allowDesktopTeleport) {
           if (teleportArcLine.visible || cursorReticleGroup.visible) {
             teleportArcLine.visible = false;
             cursorReticleGroup.visible = false;
@@ -2166,9 +2354,16 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           }
           return;
         }
-        const hits = raycaster.intersectObjects(teleportableFloors, false);
-        if (hits.length > 0 && hits[0].distance < 24) {
-          updateTeleportArc(hits[0].point);
+        const colliderHit = raycastPhysicalFloorCollider(24);
+        if (colliderHit && colliderHit.valid) {
+          arcMat.color.set('#00e5ff');
+          vrRingMat.color.set('#00e5ff');
+          updateTeleportArc(colliderHit.point);
+          requestRender();
+        } else if (colliderHit && colliderHit.blockedByWall) {
+          arcMat.color.set('#f59e0b');
+          vrRingMat.color.set('#f59e0b');
+          updateTeleportArc(colliderHit.point);
           requestRender();
         } else if (teleportArcLine.visible) {
           teleportArcLine.visible = false;
@@ -2223,23 +2418,25 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           requestRender();
           return;
         }
-        if (currentRenderMode !== 'vr') return;
+        if (currentRenderMode !== 'vr' && !(currentRenderMode === 'splat' && colliderPaired)) return;
         const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
         if (dist > 8) return;
 
         updatePointerRay(e);
 
         // Priority 1: Named spatial tour node / landmark teleport rings (single click or tap)
-        const wpHits = raycaster.intersectObjects(vrHitTargets, false);
-        if (wpHits.length > 0) {
-          const wpId = wpHits[0].object.userData.waypointId as string | undefined;
-          if (wpId) {
-            teleportToWaypoint(wpId);
-            return;
+        if (currentRenderMode === 'vr') {
+          const wpHits = raycaster.intersectObjects(vrHitTargets, false);
+          if (wpHits.length > 0) {
+            const wpId = wpHits[0].object.userData.waypointId as string | undefined;
+            if (wpId) {
+              teleportToWaypoint(wpId);
+              return;
+            }
           }
         }
 
-        // Priority 2: Ground teleportation — single click on desktop mouse, double-tap on touchscreens
+        // Priority 2: Physical .glb Floor Collider teleportation (blocks walls, never snaps to splats)
         if (currentVrNavMode === 'teleport') {
           if (e.pointerType === 'touch') {
             const now = performance.now();
@@ -2250,10 +2447,9 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
             if (tapDelta > 340 || tapDist > 36) return;
           }
 
-          const floorHits = raycaster.intersectObjects(teleportableFloors, false);
-          if (floorHits.length > 0 && floorHits[0].distance < 26) {
-            const pt = floorHits[0].point;
-            teleportToPoint(pt.x, pt.y, pt.z);
+          const colliderHit = raycastPhysicalFloorCollider(26);
+          if (colliderHit && colliderHit.valid) {
+            teleportToPoint(colliderHit.point.x, colliderHit.point.y, colliderHit.point.z);
           }
         }
       };
@@ -2393,12 +2589,15 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
               }
             }
 
-            // 4. Floor collider teleportation (works for both GLB meshes & Gaussian Splats)
-            const floorHits = raycaster.intersectObjects(teleportableFloors, false);
-            if (floorHits.length > 0 && floorHits[0].distance < 24) {
-              const pt = floorHits[0].point;
+            // 4. Physical .glb Floor Collider teleportation (grounded to floor normals; blocks walls)
+            const colliderHit = raycastPhysicalFloorCollider(24);
+            if (colliderHit && colliderHit.valid) {
+              const pt = colliderHit.point;
               currentFloorY = pt.y;
               cameraRig.position.set(pt.x, pt.y, pt.z);
+              if (currentRenderMode === 'splat' || hybridSplatMesh) {
+                splatEngine.notifyTeleportRefinement();
+              }
               anchorSpatialHud();
             }
           };
@@ -2474,7 +2673,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
 
             grabbableManager.tick(dt);
             spatialHud.tick(dt * 1000);
-            if (currentRenderMode === 'splat') {
+            if (currentRenderMode === 'splat' || hybridSplatMesh) {
               splatEngine.tick(camera, true);
             }
 
@@ -2509,14 +2708,16 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
                 snapTurnLatched = false;
               }
 
-              // Deflect thumbstick forward -> cast parabolic bezier teleport arc; release -> teleport
+              // Deflect thumbstick forward -> cast parabolic bezier teleport arc onto physical .glb floor colliders
               if (stickForward < -0.55) {
                 xrTeleportAiming = true;
                 const aimCtrl = xrControllers[activeCtrlIndex] || xrControllers[0];
                 castControllerRay(aimCtrl);
-                const hits = raycaster.intersectObjects(teleportableFloors, false);
-                if (hits.length > 0 && hits[0].distance < 22) {
-                  _xrTeleportTarget.copy(hits[0].point);
+                const colliderHit = raycastPhysicalFloorCollider(22);
+                if (colliderHit && colliderHit.valid) {
+                  arcMat.color.set('#00e5ff');
+                  vrRingMat.color.set('#00e5ff');
+                  _xrTeleportTarget.copy(colliderHit.point);
                   xrHasTeleportHit = true;
 
                   // Draw parabolic bezier arc from controller tip to floor landing reticle
@@ -2551,6 +2752,9 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
                 if (xrHasTeleportHit) {
                   currentFloorY = _xrTeleportTarget.y;
                   cameraRig.position.set(_xrTeleportTarget.x, _xrTeleportTarget.y, _xrTeleportTarget.z);
+                  if (currentRenderMode === 'splat' || hybridSplatMesh) {
+                    splatEngine.notifyTeleportRefinement();
+                  }
                   anchorSpatialHud();
                 }
                 xrTeleportAiming = false;
@@ -2773,11 +2977,18 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           if (layers.webxr.meshUrl) {
             const res = await loadModelUrl(layers.webxr.meshUrl, sphrConfig.space.title);
             if (res.ok) loadedLayers.push('model');
+            // Pair invisible floor/wall collision geometry from the space's .glb
+            const colRes = await pairInvisibleColliderMesh(layers.webxr.meshUrl);
+            if (colRes.ok) loadedLayers.push('collider');
           }
 
           if (layers.vizsplat.primarySplatUrl) {
             const res = await loadSplatUrl(layers.vizsplat.primarySplatUrl, sphrConfig.space.title);
             if (res.ok) loadedLayers.push('splat');
+            if (layers.webxr.meshUrl && res.ok) {
+              hybridSplatMesh = true;
+              pavilion.visible = true;
+            }
           }
 
           if (layers.virtualTour.entryPanoramaUrl) {
@@ -2796,6 +3007,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
             loadedLayers.push('tags');
           }
 
+          emitTelemetry(isSoftwareGl ? 30 : 60);
           requestRender();
           return { ok: loadedLayers.length > 0, loadedLayers };
         },
@@ -2878,6 +3090,34 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           currentSplatAntialiasing = aa;
           splatEngine.applyTuning({ antialiasing: aa });
         },
+        setHybridSplatMesh: (enabled: boolean) => {
+          hybridSplatMesh = enabled;
+          const showSplats = currentRenderMode === 'splat' || hybridSplatMesh;
+          pavilion.visible = currentRenderMode !== 'splat' || hybridSplatMesh;
+          if (enabled && !colliderPaired) {
+            void pairInvisibleColliderMesh(DEFAULT_COLLIDER_GLB_URL);
+          }
+          if (enabled && !importedSplatLabel) {
+            void loadSplatUrl(DEFAULT_SPLAT_URL, 'Pavilion Site (.spz)');
+          }
+          void splatEngine.setVisible(showSplats).then(() => {
+            if (showSplats) {
+              splatEngine.applyTuning({
+                splatScale: currentSplatScale,
+                pointCloudMode: currentPointCloudMode,
+                antialiasing: currentSplatAntialiasing,
+                budget: activeSplatCount,
+              });
+            }
+            emitTelemetry(isSoftwareGl ? 30 : 60);
+            requestRender();
+          });
+        },
+        triggerSplatFlyIn: () => {
+          splatEngine.triggerFlyIn();
+          requestRender();
+        },
+        pairColliderMeshUrl: pairInvisibleColliderMesh,
         resetSceneAll,
         zoomBy: (factor: number) => {
           transitionActive = false;
@@ -2931,6 +3171,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
         disposeImportedModel();
+        disposeSplatColliders();
         multiModelLoader.dispose();
         splatEngine.dispose();
         spatialHud.dispose();

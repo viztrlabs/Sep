@@ -6,8 +6,8 @@ const isProd = process.env.NODE_ENV === 'production';
 const BASELINE_CSP_COMMON = [
   "default-src 'self'",
   isProd
-    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com",
+    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com https://apis.google.com https://accounts.google.com https://*.gstatic.com"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com https://apis.google.com https://accounts.google.com https://*.gstatic.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://picsum.photos https:",
   "media-src 'self' data: blob: https://*.supabase.co https:",

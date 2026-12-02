@@ -228,7 +228,7 @@ const LandingMarzipanoViewport = forwardRef<LandingTourHandle, LandingMarzipanoV
           ref={containerRef}
           className="absolute inset-0 cursor-grab active:cursor-grabbing"
           role="region"
-          aria-label={`Marzipano 360 degree virtual tour: ${activeRoom.name}`}
+          aria-label={`Three.js SPHR 360 degree virtual tour: ${activeRoom.name}`}
         />
 
         {engine.loading && (

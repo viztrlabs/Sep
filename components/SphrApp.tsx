@@ -35,7 +35,15 @@ import {
   CANONICAL_SPHR_SPACES,
 } from '@/lib/bootstrap';
 import { MultiFormatSpatialModelLoader } from '@/lib/xr/spatial-model-loader';
-import { VizSplatEngine } from '@/lib/xr/gaussian-splat-engine';
+import {
+  VizSplatEngine,
+  SPATIAL_UI_RENDER_ORDER,
+  applySpatialOverlayAlwaysOnTop,
+  createDecoupledRaycastCamera,
+  patchCameraCloneForSparkLod,
+  syncDecoupledRaycastCamera,
+} from '@/lib/xr/gaussian-splat-engine';
+import { registerSplatServiceWorker } from '@/lib/xr/splat-asset-cache';
 import { detectCapabilities, type DeviceCapabilities } from '@/lib/xr/capabilities';
 import { isSafeMediaUrl } from '@/lib/supabase/storage-upload';
 import { verifySpacePasscode } from '@/lib/xr/passcode';
@@ -517,9 +525,14 @@ export default function SphrApp({
     scene.background = new THREE.Color(0x0a0d10);
 
     const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 500);
+    patchCameraCloneForSparkLod(camera);
+    const raycastCamera = createDecoupledRaycastCamera(camera);
     cameraRef.current = camera;
     const initPos = initialPosRef.current;
     camera.position.set(initPos.x, initPos.y, initPos.z);
+
+    // Ensure /splat-sw.js Gaussian Splat LoD asset cache worker is registered in standalone & embed views
+    void registerSplatServiceWorker();
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -622,7 +635,8 @@ export default function SphrApp({
       if (rect.width <= 0 || rect.height <= 0) return;
       _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      _raycaster.setFromCamera(_pointerNdc, camera);
+      syncDecoupledRaycastCamera(raycastCamera, camera);
+      _raycaster.setFromCamera(_pointerNdc, raycastCamera);
 
       // A. Drop Pin Mode: raycast scene meshes first, then 360° panorama sphere
       if (dropPinModeRef.current && onPlaceTagRef.current) {
@@ -1090,6 +1104,10 @@ export default function SphrApp({
       tagGroup.add(sprite);
       tagGroup.userData.billboardSprite = sprite;
 
+      applySpatialOverlayAlwaysOnTop(
+        tagGroup,
+        isSelected ? SPATIAL_UI_RENDER_ORDER + 20 : SPATIAL_UI_RENDER_ORDER + 10
+      );
       tagsGroup.add(tagGroup);
     });
   }, [tagsList, effectiveSelectedTagId, sceneReadyTick]);
@@ -1140,6 +1158,7 @@ export default function SphrApp({
       innerDisc.userData = { targetNode: target };
       portalGroup.add(innerDisc);
 
+      applySpatialOverlayAlwaysOnTop(portalGroup, SPATIAL_UI_RENDER_ORDER);
       portalsGroup.add(portalGroup);
     });
   }, [activeNodeLinks, sceneReadyTick]);

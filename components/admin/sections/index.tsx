@@ -3,6 +3,7 @@
 import React from 'react';
 import SuperAdminPanel from '../SuperAdminPanel';
 import SuperAdminGA4Dashboard from '../SuperAdminGA4Dashboard';
+import CommissionBudgetHoursChart from '@/components/dashboard/CommissionBudgetHoursChart';
 
 export function DashboardOverview() {
   return (
@@ -18,6 +19,8 @@ export function DashboardOverview() {
           Unified governance, telemetry, and fleet management for the VizTR spatial platform.
         </p>
       </div>
+
+      <CommissionBudgetHoursChart />
       
       <SuperAdminPanel />
     </div>

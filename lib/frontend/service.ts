@@ -10,6 +10,7 @@ import type {
   FeatureFlag,
   FrontendServiceContract,
   FrontendWorkspaceState,
+  InvoiceRecord,
   LeadEnquiry,
   MeetingRecord,
   Pano2VrPackageRegistration,
@@ -517,6 +518,54 @@ export class MockFrontendService implements FrontendServiceContract {
     };
     if (updated) this.persist();
     return updated;
+  }
+
+  convertLeadToProject(
+    leadId: string,
+    projectInput: CreateProjectInput
+  ): { project: Project; draftQuote: InvoiceRecord; lead: LeadEnquiry | null } {
+    const project = this.createProject(projectInput);
+    const now = new Date();
+    const issuedDate = now.toISOString().slice(0, 10);
+    const dueDateObj = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+    const dueDate = dueDateObj.toISOString().slice(0, 10);
+    const quoteSeq = String(this.state.invoices.length + 120).padStart(3, '0');
+    const draftQuote: InvoiceRecord = {
+      id: makeId('qte'),
+      invoiceNumber: `VZT-QTE-2026-${quoteSeq}`,
+      projectId: project.id,
+      projectTitle: project.title,
+      clientOrganization: project.clientOrganization,
+      amountUsd: project.budgetUsd,
+      status: 'draft',
+      issuedDate,
+      dueDate,
+    };
+
+    let updatedLead: LeadEnquiry | null = null;
+    this.state = {
+      ...this.state,
+      invoices: [draftQuote, ...this.state.invoices],
+      leads: this.state.leads.map((item) => {
+        if (item.id !== leadId) return item;
+        updatedLead = {
+          ...item,
+          status: 'converted',
+          convertedProjectId: project.id,
+          draftQuoteNumber: draftQuote.invoiceNumber,
+        };
+        return updatedLead;
+      }),
+    };
+
+    this.appendAudit(
+      'Admin Director',
+      'admin',
+      'Converted Lead to Project & Draft Quote',
+      `${project.code} · ${project.title} (${draftQuote.invoiceNumber})`
+    );
+    this.persist();
+    return { project, draftQuote, lead: updatedLead };
   }
 
   createMeeting(input: Omit<MeetingRecord, 'id'>): MeetingRecord {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import RoleLayout from '@/app/app/RoleLayout';
 import DashboardPerformanceSection from '@/components/workspace/DashboardPerformanceSection';
@@ -12,6 +12,11 @@ import {
   ScheduleMeetingDialog,
   formatLabel,
 } from '@/components/dashboard/AdminProjectModals';
+import {
+  LeadConversionModal,
+  LeadDetailDrawer,
+  ServiceChipRow,
+} from '@/components/workspace/LeadDetailAndConversion';
 import {
   Button,
   DataTable,
@@ -27,12 +32,13 @@ import {
   type StatusTone,
 } from '@/components/ui';
 import { ALL_SERVICES } from '@/data/viztr-catalog';
-import type { CanonicalServiceKey, LeadEnquiry } from '@/lib/frontend/types';
+import type { LeadEnquiry } from '@/lib/frontend/types';
 import {
   ArrowUpRight,
   Calendar,
   Check,
   Clock,
+  Eye,
   FolderPlus,
   Plus,
   X,
@@ -64,6 +70,7 @@ interface SectionRow {
   tone: StatusTone;
   projectId?: string;
   leadRef?: LeadEnquiry;
+  services?: string[];
   href?: string;
 }
 
@@ -71,6 +78,7 @@ interface SectionKpi {
   label: string;
   value: string;
   detail: string;
+  filterKey?: string;
 }
 
 function statusToTone(status: string): StatusTone {
@@ -263,12 +271,32 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
   const copy = SECTION_COPY[section];
 
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [convertLead, setConvertLead] = useState<LeadEnquiry | null>(null);
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [scheduleMeetingOpen, setScheduleMeetingOpen] = useState(false);
   const [logHoursOpen, setLogHoursOpen] = useState(false);
+
+  // Debounced instant filtering for search input (180ms)
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (!trimmed) {
+      setDebouncedSearch('');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const selectedLead = useMemo(
+    () => (selectedLeadId ? state.leads.find((l) => l.id === selectedLeadId) ?? null : null),
+    [selectedLeadId, state.leads]
+  );
 
   // Quick Log Hours dialog form state
   const [hourProjectId, setHourProjectId] = useState(state.projects[0]?.id || '');
@@ -310,10 +338,10 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
         const convertedCount = state.leads.filter((l) => l.status === 'converted').length;
         return {
           kpis: [
-            { label: 'Total Briefs', value: String(state.leads.length), detail: 'Live website intake' },
-            { label: 'New / Unreviewed', value: String(newCount), detail: 'Needs triage' },
-            { label: 'Qualified / Proposal', value: String(qualifiedCount), detail: 'Active scoping' },
-            { label: 'Converted', value: String(convertedCount), detail: 'Active commissions' },
+            { label: 'Total Briefs', value: String(state.leads.length), detail: 'Live website intake', filterKey: 'all' },
+            { label: 'New / Unreviewed', value: String(newCount), detail: 'Needs triage', filterKey: 'New' },
+            { label: 'Qualified / Proposal', value: String(qualifiedCount), detail: 'Active scoping', filterKey: 'qualified_proposal' },
+            { label: 'Converted', value: String(convertedCount), detail: 'Active commissions', filterKey: 'Converted' },
           ],
           rows: state.leads.map((lead) => ({
             id: lead.id,
@@ -402,24 +430,46 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
       }
 
       case 'quotes': {
+        const draftQuotes = state.invoices.filter(
+          (i) => i.status === 'draft' || i.invoiceNumber.startsWith('VZT-QTE-')
+        );
+        const draftRows: SectionRow[] = draftQuotes.map((quote) => {
+          const linkedProj = state.projects.find((p) => p.id === quote.projectId);
+          return {
+            id: quote.id,
+            primary: `${quote.invoiceNumber} · ${quote.projectTitle}`,
+            secondary: `${quote.clientOrganization} · Linked Draft Quote`,
+            category: linkedProj ? `${linkedProj.code} · ${linkedProj.typology}` : 'Draft Quote',
+            services: linkedProj?.services.map((s) => s.serviceKey),
+            metric: `$${quote.amountUsd.toLocaleString('en-US')}`,
+            date: `Valid ${quote.dueDate}`,
+            status: 'Draft Quote',
+            tone: 'info',
+            projectId: quote.projectId,
+          };
+        });
+        const leadRows: SectionRow[] = state.leads.map((lead) => ({
+          id: lead.id,
+          primary: `${lead.company} — ${lead.projectTypology}`,
+          secondary: lead.draftQuoteNumber
+            ? `${lead.fullName} · ${lead.email} · Draft ${lead.draftQuoteNumber}`
+            : `${lead.fullName} · ${lead.email}`,
+          category: lead.requestedServices.join(', '),
+          metric: lead.budgetRange,
+          date: lead.targetTimeline,
+          status: formatLabel(lead.status),
+          tone: statusToTone(lead.status),
+          projectId: lead.convertedProjectId,
+          leadRef: lead,
+        }));
         return {
           kpis: [
+            { label: 'Draft Quotes', value: String(draftQuotes.length), detail: 'Linked to projects' },
             { label: 'Scoped Proposals', value: String(state.leads.length), detail: 'From quote intake' },
             { label: 'Proposal Sent', value: String(state.leads.filter((l) => l.status === 'proposal_sent').length), detail: 'Awaiting signature' },
             { label: 'Converted to Project', value: String(state.leads.filter((l) => l.status === 'converted').length), detail: 'Won scopes' },
-            { label: 'Canonical Services', value: '7', detail: '2 Studio · 5 XR World' },
           ],
-          rows: state.leads.map((lead) => ({
-            id: lead.id,
-            primary: `${lead.company} — ${lead.projectTypology}`,
-            secondary: `${lead.fullName} · ${lead.email}`,
-            category: lead.requestedServices.join(', '),
-            metric: lead.budgetRange,
-            date: lead.targetTimeline,
-            status: formatLabel(lead.status),
-            tone: statusToTone(lead.status),
-            leadRef: lead,
-          })),
+          rows: [...draftRows, ...leadRows],
         };
       }
 
@@ -551,7 +601,7 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
           kpis: [
             { label: 'Divisions', value: '2', detail: 'Studio · XR World' },
             { label: 'Canonical Services', value: '7', detail: '2 Studio · 5 XR World' },
-            { label: 'Experiences Built', value: String(state.experiences.length), detail: 'PlayCanvas · Marzipano · VizSplat' },
+            { label: 'Experiences Built', value: String(state.experiences.length), detail: 'Three.js · IWSDK · SPHR · SparkJS 2.0' },
             { label: 'Active XR Sessions', value: String(state.vrSessions.filter((s) => s.status === 'active').length), detail: 'Live client views' },
           ],
           rows: ALL_SERVICES.map((svc) => {
@@ -642,19 +692,27 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
   }, [rows]);
 
   const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.toLowerCase();
     return rows.filter((row) => {
-      const statusOk = statusFilter === 'all' || row.status === statusFilter;
+      let statusOk = true;
+      if (statusFilter === 'qualified_proposal') {
+        statusOk = row.status === 'Qualified' || row.status === 'Proposal Sent';
+      } else if (statusFilter !== 'all') {
+        statusOk = row.status === statusFilter;
+      }
       const searchOk =
         !q ||
         row.primary.toLowerCase().includes(q) ||
         row.secondary.toLowerCase().includes(q) ||
         row.category.toLowerCase().includes(q) ||
+        row.metric.toLowerCase().includes(q) ||
         row.status.toLowerCase().includes(q) ||
-        row.id.toLowerCase().includes(q);
+        row.id.toLowerCase().includes(q) ||
+        (row.leadRef?.notes.toLowerCase().includes(q) ?? false) ||
+        (row.leadRef?.projectTypology.toLowerCase().includes(q) ?? false);
       return statusOk && searchOk;
     });
-  }, [rows, search, statusFilter]);
+  }, [rows, debouncedSearch, statusFilter]);
 
   const handleLogHoursSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -692,9 +750,17 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
     {
       key: 'category',
       header: copy.categoryCol,
-      render: (row) => (
-        <span className="text-xs font-mono text-[var(--vz-text-secondary)]">{row.category}</span>
-      ),
+      render: (row) => {
+        if ((section === 'leads' || section === 'quotes') && row.leadRef) {
+          return <ServiceChipRow services={row.leadRef.requestedServices} maxVisible={3} />;
+        }
+        if (section === 'quotes' && row.services && row.services.length > 0) {
+          return <ServiceChipRow services={row.services} maxVisible={3} />;
+        }
+        return (
+          <span className="text-xs font-mono text-[var(--vz-text-secondary)]">{row.category}</span>
+        );
+      },
     },
     {
       key: 'metric',
@@ -735,10 +801,35 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
           );
         }
 
+        if (section === 'quotes' && !row.leadRef && row.projectId) {
+          return (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedProjectId(row.projectId!);
+              }}
+            >
+              Inspect Project
+            </Button>
+          );
+        }
+
         if ((section === 'leads' || section === 'quotes') && row.leadRef) {
           const lead = row.leadRef;
           return (
             <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Quick-view lead brief"
+                aria-label={`Quick view ${lead.company}`}
+                onClick={() => setSelectedLeadId(lead.id)}
+              >
+                <Eye className="w-3.5 h-3.5 text-[#63D7E8]" />
+                <span className="hidden xl:inline">View</span>
+              </Button>
               {lead.status === 'new' && (
                 <Button
                   size="sm"
@@ -763,7 +854,7 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
                   Send Quote
                 </Button>
               )}
-              {lead.status !== 'converted' && (
+              {lead.status !== 'converted' ? (
                 <Button
                   size="sm"
                   onClick={() => setConvertLead(lead)}
@@ -771,6 +862,13 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
                   <FolderPlus className="w-3.5 h-3.5" />
                   Convert
                 </Button>
+              ) : (
+                <Link href="/app/admin/projects">
+                  <Button size="sm" variant="secondary">
+                    Project
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </Button>
+                </Link>
               )}
             </div>
           );
@@ -916,15 +1014,56 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
 
         {/* KPI STRIP */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {kpis.map((kpi) => (
-            <Surface key={kpi.label} padding="sm" className="space-y-1">
-              <div className="text-xs font-mono text-[var(--vz-text-tertiary)]">{kpi.label}</div>
-              <div className="text-2xl font-display font-semibold font-mono tabular-nums text-[var(--vz-text-primary)]">
-                {kpi.value}
-              </div>
-              <div className="text-xs text-[var(--vz-text-secondary)]">{kpi.detail}</div>
-            </Surface>
-          ))}
+          {kpis.map((kpi) => {
+            const clickable = Boolean(kpi.filterKey);
+            const active = clickable && statusFilter === kpi.filterKey;
+            if (clickable) {
+              return (
+                <button
+                  key={kpi.label}
+                  type="button"
+                  onClick={() => setStatusFilter(kpi.filterKey!)}
+                  aria-pressed={active}
+                  className="text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#63D7E8] rounded-[var(--vz-radius-md)]"
+                >
+                  <Surface
+                    padding="sm"
+                    className={`space-y-1 transition-all ${
+                      active
+                        ? 'border-[#63D7E8] bg-[#0d141c] ring-1 ring-[#63D7E8]/40'
+                        : 'hover:border-cyan-400/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-xs font-mono ${
+                          active ? 'text-[#63D7E8] font-semibold' : 'text-[var(--vz-text-tertiary)]'
+                        }`}
+                      >
+                        {kpi.label}
+                      </span>
+                      {active && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#63D7E8]" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="text-2xl font-display font-semibold font-mono tabular-nums text-[var(--vz-text-primary)]">
+                      {kpi.value}
+                    </div>
+                    <div className="text-xs text-[var(--vz-text-secondary)]">{kpi.detail}</div>
+                  </Surface>
+                </button>
+              );
+            }
+            return (
+              <Surface key={kpi.label} padding="sm" className="space-y-1">
+                <div className="text-xs font-mono text-[var(--vz-text-tertiary)]">{kpi.label}</div>
+                <div className="text-2xl font-display font-semibold font-mono tabular-nums text-[var(--vz-text-primary)]">
+                  {kpi.value}
+                </div>
+                <div className="text-xs text-[var(--vz-text-secondary)]">{kpi.detail}</div>
+              </Surface>
+            );
+          })}
         </div>
 
         {section === 'analytics' && <DashboardPerformanceSection />}
@@ -947,6 +1086,19 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
             >
               All ({rows.length})
             </button>
+            {section === 'leads' && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('qualified_proposal')}
+                className={`px-3 h-9 rounded-[var(--vz-radius-sm)] text-xs font-medium border transition-colors cursor-pointer ${
+                  statusFilter === 'qualified_proposal'
+                    ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] border-[var(--vz-accent)]'
+                    : 'bg-[var(--vz-bg-surface)] text-[var(--vz-text-secondary)] border-[var(--vz-border)] hover:text-[var(--vz-text-primary)]'
+                }`}
+              >
+                Qualified / Proposal
+              </button>
+            )}
             {uniqueStatuses.map((st) => (
               <button
                 key={st}
@@ -981,6 +1133,11 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
                 ? (row) => {
                     if (row.projectId) setSelectedProjectId(row.projectId);
                   }
+                : section === 'leads' || section === 'quotes'
+                ? (row) => {
+                    if (row.leadRef) setSelectedLeadId(row.leadRef.id);
+                    else if (row.projectId) setSelectedProjectId(row.projectId);
+                  }
                 : undefined
             }
             emptyTitle={`No ${copy.title.toLowerCase()} match`}
@@ -996,27 +1153,27 @@ export default function AdminSectionView({ section }: { section: AdminSectionKey
         onCreated={(proj) => setSelectedProjectId(proj.id)}
       />
 
-      {/* CONVERT LEAD -> PROJECT DIALOG */}
-      {convertLead && (
-        <CreateProjectDialog
-          open={Boolean(convertLead)}
-          onClose={() => setConvertLead(null)}
-          initialValues={{
-            title: `${convertLead.company} Commission`,
-            clientOrganization: convertLead.company,
-            clientContactName: convertLead.fullName,
-            clientContactEmail: convertLead.email,
-            typology: convertLead.projectTypology,
-            services: convertLead.requestedServices as CanonicalServiceKey[],
-            summary: convertLead.notes,
-          }}
-          onCreated={(proj) => {
-            updateLeadStatus(convertLead.id, 'converted');
-            setConvertLead(null);
-            setSelectedProjectId(proj.id);
-          }}
-        />
-      )}
+      {/* LEAD DETAIL SLIDE-OVER DRAWER */}
+      <LeadDetailDrawer
+        lead={selectedLead}
+        onClose={() => setSelectedLeadId(null)}
+        onRequestConvert={(lead) => setConvertLead(lead)}
+        onStatusChange={(leadId, status) => {
+          updateLeadStatus(leadId, status);
+          showToast(`Updated lead status to ${formatLabel(status)}.`, 'success');
+        }}
+        onInspectProject={(projectId) => setSelectedProjectId(projectId)}
+      />
+
+      {/* CONVERT LEAD -> PROJECT + LINKED DRAFT QUOTE CONFIRMATION MODAL */}
+      <LeadConversionModal
+        lead={convertLead}
+        onClose={() => setConvertLead(null)}
+        onConverted={({ project }) => {
+          setConvertLead(null);
+          setSelectedProjectId(project.id);
+        }}
+      />
 
       {/* PROJECT INSPECTOR DRAWER */}
       <ProjectInspectorDrawer

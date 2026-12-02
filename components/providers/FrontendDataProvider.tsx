@@ -25,6 +25,7 @@ import type {
   ExperienceConfig,
   FeatureFlag,
   FrontendWorkspaceState,
+  InvoiceRecord,
   LeadEnquiry,
   MeetingRecord,
   Pano2VrPackageRegistration,
@@ -93,6 +94,10 @@ interface FrontendDataContextValue {
   logHours: (entry: Omit<TimeLogEntry, 'id'>) => TimeLogEntry;
   createLead: (input: CreateLeadInput) => LeadEnquiry;
   updateLeadStatus: (leadId: string, status: LeadEnquiry['status']) => LeadEnquiry | null;
+  convertLeadToProject: (
+    leadId: string,
+    projectInput: CreateProjectInput
+  ) => { project: Project; draftQuote: InvoiceRecord; lead: LeadEnquiry | null };
   createMeeting: (input: Omit<MeetingRecord, 'id'>) => MeetingRecord;
   toggleFeatureFlag: (key: string) => FeatureFlag | null;
   endVRSession: (sessionId: string) => VRSessionItem | null;
@@ -134,7 +139,7 @@ export function FrontendDataProvider({ children }: { children: React.ReactNode }
     void fetchBackendWorkspace().then((res) => {
       if (cancelled) return;
       setBackendMode(res.mode);
-      if (res.configured && res.state && svc instanceof MockFrontendService) {
+      if (res.state && svc instanceof MockFrontendService) {
         const merged = svc.hydrateFromBackend(res.state);
         setState({ ...merged });
       }
@@ -343,6 +348,19 @@ export function FrontendDataProvider({ children }: { children: React.ReactNode }
     [syncState]
   );
 
+  const convertLeadToProject = useCallback(
+    (leadId: string, projectInput: CreateProjectInput) => {
+      const result = getFrontendService().convertLeadToProject(leadId, projectInput);
+      syncState();
+      dispatchBackendMutation('convert_lead', {
+        leadId,
+        projectInput: projectInput as unknown as Record<string, unknown>,
+      });
+      return result;
+    },
+    [syncState]
+  );
+
   const createMeeting = useCallback(
     (input: Omit<MeetingRecord, 'id'>) => {
       const result = getFrontendService().createMeeting(input);
@@ -436,6 +454,7 @@ export function FrontendDataProvider({ children }: { children: React.ReactNode }
       logHours,
       createLead,
       updateLeadStatus,
+      convertLeadToProject,
       createMeeting,
       toggleFeatureFlag,
       endVRSession,
@@ -466,6 +485,7 @@ export function FrontendDataProvider({ children }: { children: React.ReactNode }
       logHours,
       createLead,
       updateLeadStatus,
+      convertLeadToProject,
       createMeeting,
       toggleFeatureFlag,
       endVRSession,

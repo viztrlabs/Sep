@@ -37,7 +37,7 @@ import {
   CANONICAL_SPHR_SPACES,
 } from '@/lib/bootstrap';
 import SphrApp from '@/components/SphrApp';
-import { createClient } from '@/lib/supabase/client';
+import { createClient, isSupabaseBrowserAuthReady } from '@/lib/supabase/client';
 import {
   SPACES_ASSETS_BUCKET,
   uploadSpaceAsset,
@@ -714,12 +714,11 @@ export default function SphrSpaceEditor({
     }
   };
 
-  // Persist SPHR Space & Mattertags to Supabase experiences + experience_configs
+  // Persist SPHR Space & Mattertags to Supabase experiences + experience_configs (or local workspace fallback)
   const handleSaveToSupabase = async () => {
     try {
       setSaveStatus('saving');
-      setStatusMessage('Publishing SPHR Space & Mattertags to Supabase…');
-      const supabase = createClient();
+      setStatusMessage('Publishing SPHR Space & Mattertags…');
 
       const publishFlag = config.space.sharing?.isPublished !== false;
 
@@ -752,6 +751,34 @@ export default function SphrSpaceEditor({
           },
         },
       };
+
+      if (!isSupabaseBrowserAuthReady()) {
+        const res = await fetch('/api/backend/workspace', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'publish_sphr_space',
+            payload: {
+              slug: targetSlug,
+              config: cleanedConfig,
+              isPublished: publishFlag,
+            },
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json?.success) {
+          throw new Error(json?.error || 'Failed to publish SPHR space.');
+        }
+        setConfig(json.config || cleanedConfig);
+        setSaveStatus('saved');
+        setStatusMessage(
+          `Published SPHR space (${cleanedConfig.space.space_data.tags?.length || 0} Mattertags saved)`
+        );
+        setTimeout(() => setSaveStatus('idle'), 3500);
+        return;
+      }
+
+      const supabase = createClient();
 
       const basePayload: Record<string, unknown> = {
         ...(experienceId ? { id: experienceId } : {}),

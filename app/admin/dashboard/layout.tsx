@@ -101,6 +101,7 @@ const XRLinkGenerator = lazy(() => import('@/components/admin/XRLinkGenerator').
 const VirtualTourAdminPanel = lazy(() => import('@/components/admin/VirtualTourAdminPanel').then(m => ({ default: m.default })));
 const FileStorageManager = lazy(() => import('@/components/admin/FileStorageManager').then(m => ({ default: m.default })));
 const GoogleDriveAdminManager = lazy(() => import('@/components/admin/GoogleDriveAdminManager').then(m => ({ default: m.default })));
+const GoogleWorkspaceHub = lazy(() => import('@/components/workspace/GoogleWorkspaceHub').then(m => ({ default: m.default })));
 const GoogleMeetAdminManager = lazy(() => import('@/components/admin/GoogleMeetAdminManager').then(m => ({ default: m.default })));
 const ModelManager = lazy(() => import('@/components/admin/ModelManager').then(m => ({ default: m.default })));
 const PlayCanvasEngineDashboardTile = lazy(() => import('@/components/admin/PlayCanvasEngineDashboardTile').then(m => ({ default: m.default })));
@@ -242,6 +243,7 @@ const SIDEBAR_SECTIONS = [
   {
     title: 'Cloud Infrastructure',
     items: [
+      { id: 'google-workspace', label: 'Google Workspace Hub', icon: Globe },
       { id: 'google-drive', label: 'Google Drive Fleet', icon: HardDrive },
       { id: 'ai-credentials', label: 'AI & API Credentials', icon: KeyRound },
       { id: 'messaging-settings', label: 'Messaging Settings', icon: MessageSquare },
@@ -1060,6 +1062,12 @@ function renderSection(section: ActiveSection, props: {
       return (
         <Suspense fallback={<SectionFallback />}>
           <SuperAdminCMSManager />
+        </Suspense>
+      );
+    case 'google-workspace':
+      return (
+        <Suspense fallback={<SectionFallback />}>
+          <GoogleWorkspaceHub />
         </Suspense>
       );
     case 'google-drive':

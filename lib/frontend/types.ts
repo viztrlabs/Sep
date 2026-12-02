@@ -242,6 +242,14 @@ export interface Project {
   updatedAt: string;
 }
 
+export interface LeadAttachment {
+  id: string;
+  name: string;
+  type: 'floorplan' | 'cad' | 'reference' | 'brief';
+  url: string;
+  sizeLabel?: string;
+}
+
 export interface LeadEnquiry {
   id: string;
   fullName: string;
@@ -255,6 +263,9 @@ export interface LeadEnquiry {
   status: 'new' | 'qualified' | 'proposal_sent' | 'converted' | 'archived';
   notes: string;
   createdAt: string;
+  attachments?: LeadAttachment[];
+  convertedProjectId?: string;
+  draftQuoteNumber?: string;
 }
 
 export interface InvoiceRecord {
@@ -455,6 +466,10 @@ export interface FrontendServiceContract {
   logHours(entry: Omit<TimeLogEntry, 'id'>): TimeLogEntry;
   createLead(input: CreateLeadInput): LeadEnquiry;
   updateLeadStatus(leadId: string, status: LeadEnquiry['status']): LeadEnquiry | null;
+  convertLeadToProject(
+    leadId: string,
+    projectInput: CreateProjectInput
+  ): { project: Project; draftQuote: InvoiceRecord; lead: LeadEnquiry | null };
   createMeeting(input: Omit<MeetingRecord, 'id'>): MeetingRecord;
   toggleFeatureFlag(key: string): FeatureFlag | null;
   endVRSession(sessionId: string): VRSessionItem | null;

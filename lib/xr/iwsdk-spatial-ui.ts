@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  applySpatialOverlayAlwaysOnTop,
+  SPATIAL_UI_RENDER_ORDER,
+} from '@/lib/xr/gaussian-splat-engine';
 
 export type ArchitecturalFinishVariant = 'travertine' | 'walnut';
 export type SpatialHudActionId = 'toggle-lighting' | 'switch-finish' | 'reset-scene';
@@ -231,6 +235,8 @@ export class SpatialArchitecturalHud {
     this.uiDocument = doc;
     this.uiRoot = rootContainer as unknown as { update?: (d: number) => void; dispose?: () => void };
     this.group.add(doc);
+    // SensAI AlwaysDepth + high renderOrder stabilization so Spatial UI cards never Z-fight with Gaussian Splats
+    applySpatialOverlayAlwaysOnTop(this.group, SPATIAL_UI_RENDER_ORDER);
     this.syncLabels();
     this.callbacks.onRequestRender?.();
   }

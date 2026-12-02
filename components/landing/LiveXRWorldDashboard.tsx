@@ -105,7 +105,7 @@ const LandingMarzipanoViewport = dynamic(
     loading: () => (
       <div className="w-full h-full bg-[#090d16] flex flex-col items-center justify-center gap-2 text-xs font-mono text-[#929BA4]">
         <Compass className="w-5 h-5 text-cyan-400" />
-        <span>Mounting Marzipano 16K 360° engine…</span>
+        <span>Mounting Three.js SPHR 16K 360° engine…</span>
       </div>
     ),
   }
@@ -157,8 +157,8 @@ const XR_TABS: XRServiceTabConfig[] = [
     id: 'virtual-tour',
     code: 'XR 04',
     label: 'Virtual Tour',
-    shortSpec: 'Marzipano 360° Rooms & Floorplan',
-    hudBadge: 'Marzipano 16K 360° Virtual Tour · Multi-room navigation & floorplan radar',
+    shortSpec: '16K Three.js SPHR + 60fps Radar',
+    hudBadge: '16K Three.js SPHR + 60fps Radar · Multi-room navigation & floorplan minimap',
     experiencePath: '/virtual-tour/obsidian-pavilion-tour',
     servicePageHref: '/xr-world/virtual-tour',
     icon: Compass,
@@ -1188,7 +1188,8 @@ export default function LiveXRWorldDashboard({
                   if (e.key === 'ArrowLeft') setStillSplit((v) => Math.max(5, v - 4));
                   if (e.key === 'ArrowRight') setStillSplit((v) => Math.min(95, v + 4));
                 }}
-                className="relative w-full h-full select-none touch-none cursor-ew-resize overflow-hidden"
+                style={{ touchAction: 'pan-y' }}
+                className="relative w-full h-full select-none touch-pan-y cursor-ew-resize overflow-hidden"
               >
                 {/* Right: Final 8K Ray-Traced Master */}
                 <Image
@@ -1870,10 +1871,42 @@ export default function LiveXRWorldDashboard({
                         </div>
 
                         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#090d16]/94 border border-white/15 text-[11px] font-mono text-[#D6DADF] tabular-nums">
-                          <span>SparkJS 2.0 LoD</span>
+                          <span>
+                            SparkJS 2.0 ·{' '}
+                            {telemetry.splatLodTier === 'high-res-patch'
+                              ? 'High-Res'
+                              : telemetry.splatLodTier === 'refining'
+                                ? 'Refining'
+                                : 'Coarse Base'}
+                          </span>
                           <span className="text-white/25" aria-hidden="true">|</span>
                           <span className="text-cyan-300">{telemetry.frameTimeMs.toFixed(1)} ms</span>
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={() => canvasRef.current?.setHybridSplatMesh(!telemetry.hybridSplatMesh)}
+                          aria-pressed={Boolean(telemetry.hybridSplatMesh)}
+                          title="Overlay 3D architectural mesh & invisible .glb floor/wall colliders with live Gaussian Splat LoD"
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                            telemetry.hybridSplatMesh
+                              ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 font-semibold'
+                              : 'bg-[#090d16]/94 border-white/15 text-[#D6DADF] hover:border-cyan-400/60'
+                          }`}
+                        >
+                          <Box className="w-3 h-3 text-cyan-300" />
+                          <span>{telemetry.hybridSplatMesh ? 'Hybrid Splat + Mesh: ON' : 'Hybrid Splat + Mesh'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => canvasRef.current?.triggerSplatFlyIn()}
+                          title="Replay SensAI GPU staggered turbulence fly-in animation"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#090d16]/94 border border-white/15 hover:border-cyan-400/60 text-[11px] font-mono text-cyan-200 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>Fly-In</span>
+                        </button>
 
                         {telemetry.importedSplatLabel && (
                           <button

@@ -48,6 +48,153 @@ export interface GaussianSplatEngineCallbacks {
   onLodTierChange?: (telemetry: SplatLodTelemetry) => void;
 }
 
+/**
+ * SensAI WebXR World Models render-order separation constants:
+ * Gaussian Splats render early at -10; Spatial UI, reticles, teleport arcs,
+ * and XR controller pointer rays render on top at 10,000 using AlwaysDepth.
+ */
+export const SPLAT_RENDER_ORDER = -10;
+export const SPATIAL_UI_RENDER_ORDER = 10_000;
+
+/**
+ * SensAI Camera-Clone Patch for SparkJS 2.0 `driveLod()`:
+ * Replaces `camera.clone` so SparkJS receives a clean `PerspectiveCamera` with
+ * copied projection & world matrices instead of recursively cloning attached
+ * WebXR/HUD children (which can throw or corrupt LoD frustum math).
+ */
+export function patchCameraCloneForSparkLod(
+  camera: THREE.PerspectiveCamera
+): THREE.PerspectiveCamera {
+  const flagged = camera as THREE.PerspectiveCamera & { __sensaiClonePatched?: boolean };
+  if (flagged.__sensaiClonePatched) return camera;
+
+  flagged.__sensaiClonePatched = true;
+  flagged.clone = function safeSparkLodCameraClone(this: THREE.PerspectiveCamera) {
+    const cloned = new THREE.PerspectiveCamera(this.fov, this.aspect, this.near, this.far);
+    cloned.zoom = this.zoom;
+    cloned.position.copy(this.position);
+    cloned.quaternion.copy(this.quaternion);
+    cloned.scale.copy(this.scale);
+    cloned.projectionMatrix.copy(this.projectionMatrix);
+    cloned.projectionMatrixInverse.copy(this.projectionMatrixInverse);
+    cloned.matrixWorld.copy(this.matrixWorld);
+    cloned.matrixWorldInverse.copy(this.matrixWorldInverse);
+    return cloned;
+  } as typeof camera.clone;
+
+  return camera;
+}
+
+/**
+ * Creates a standalone `PerspectiveCamera` clone decoupled from the splat
+ * rendering pipeline for UI, reticle, collider, and controller raycasting.
+ */
+export function createDecoupledRaycastCamera(
+  source: THREE.PerspectiveCamera
+): THREE.PerspectiveCamera {
+  const clone = new THREE.PerspectiveCamera(source.fov, source.aspect, source.near, source.far);
+  return syncDecoupledRaycastCamera(clone, source);
+}
+
+/**
+ * Synchronizes a decoupled raycast camera clone from the live scene camera
+ * right before raycasting, isolating pointer/UI raycast transforms from SparkJS.
+ */
+export function syncDecoupledRaycastCamera(
+  target: THREE.PerspectiveCamera,
+  source: THREE.PerspectiveCamera
+): THREE.PerspectiveCamera {
+  source.updateMatrixWorld();
+  target.fov = source.fov;
+  target.aspect = source.aspect;
+  target.near = source.near;
+  target.far = source.far;
+  target.zoom = source.zoom;
+  target.position.copy(source.position);
+  target.quaternion.copy(source.quaternion);
+  target.scale.copy(source.scale);
+  target.matrix.copy(source.matrix);
+  target.matrixWorld.copy(source.matrixWorld);
+  target.matrixWorldInverse.copy(source.matrixWorldInverse);
+  target.projectionMatrix.copy(source.projectionMatrix);
+  target.projectionMatrixInverse.copy(source.projectionMatrixInverse);
+  return target;
+}
+
+function enforceOverlayMaterialAlwaysOnTop(
+  mat: THREE.Material,
+  applyAlphaTest: boolean
+): void {
+  mat.depthTest = true;
+  mat.depthWrite = true;
+  mat.depthFunc = THREE.AlwaysDepth;
+  if (applyAlphaTest && 'map' in mat && (mat as THREE.MeshBasicMaterial).map) {
+    mat.alphaTest = Math.max(mat.alphaTest || 0, 0.01);
+  }
+}
+
+/**
+ * SensAI `makeEntityRenderOnTop` technique:
+ * Forces Spatial UI cards, reticles, teleport arcs, and XR pointer rays to draw
+ * cleanly above 3D Gaussian Splats (`.spz` / `.ply`) with zero Z-buffer fighting
+ * or flickering by setting `renderOrder = 10_000`, `depthFunc = AlwaysDepth`,
+ * and re-enforcing inside `onBeforeRender` so internal resets never revert it.
+ */
+export function applySpatialOverlayAlwaysOnTop(
+  root: THREE.Object3D,
+  renderOrder: number = SPATIAL_UI_RENDER_ORDER
+): void {
+  root.traverse((obj) => {
+    const maybeRenderable = obj as THREE.Object3D & {
+      isMesh?: boolean;
+      isLine?: boolean;
+      isSprite?: boolean;
+      isPoints?: boolean;
+      material?: THREE.Material | THREE.Material[];
+    };
+    if (
+      !maybeRenderable.isMesh &&
+      !maybeRenderable.isLine &&
+      !maybeRenderable.isSprite &&
+      !maybeRenderable.isPoints
+    ) {
+      return;
+    }
+
+    obj.renderOrder = renderOrder;
+    const isTexturedOverlay = Boolean(maybeRenderable.isMesh || maybeRenderable.isSprite);
+    const mats = Array.isArray(maybeRenderable.material)
+      ? maybeRenderable.material
+      : maybeRenderable.material
+        ? [maybeRenderable.material]
+        : [];
+    for (const mat of mats) {
+      enforceOverlayMaterialAlwaysOnTop(mat, isTexturedOverlay);
+    }
+
+    if (!obj.userData.__sensaiAlwaysOnTopHooked) {
+      obj.userData.__sensaiAlwaysOnTopHooked = true;
+      const prevOnBeforeRender = obj.onBeforeRender;
+      obj.onBeforeRender = function sensaiOverlayOnBeforeRender(
+        renderer,
+        scene,
+        camera,
+        geometry,
+        material,
+        group
+      ) {
+        this.renderOrder = renderOrder;
+        if (material) {
+          enforceOverlayMaterialAlwaysOnTop(material, isTexturedOverlay);
+        }
+        if (typeof prevOnBeforeRender === 'function') {
+          prevOnBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
+        }
+      };
+    }
+  });
+}
+
 interface ArchitecturalPrimitive {
   cx: number;
   cy: number;
@@ -589,6 +736,7 @@ class CovarianceFallbackSplatRig {
 
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = SPLAT_RENDER_ORDER;
     this.group.add(this.mesh);
 
     this.sortKeys = new Uint32Array(maxAllocated);
@@ -714,6 +862,9 @@ export class VizSplatEngine {
 
   private flyInStartMs = 0;
   private flyInActive = false;
+  private flyInDirection: 'in' | 'out' = 'in';
+  private flyInDurationMs = 1350;
+  private flyInCurrentProgress = 1.0;
   private activeSplatCount = 0;
   private activeSourceLabel: string | null = null;
   private isVisible = false;
@@ -862,6 +1013,7 @@ export class VizSplatEngine {
         numLodFetchers: this.isSoftwareGl ? 2 : 3,
         lodCleanupTimeoutMs: 15000,
         // Foveated proximity cone concentrates high-res patches directly ahead of the viewer
+        // SensAI WebXR World Models foveation parameters: behindFoveate=0.1, coneFov=105
         coneFov0: this.smoothedConeFov0,
         coneFov: 105,
         coneFoveate: this.smoothedConeFoveate,
@@ -874,6 +1026,7 @@ export class VizSplatEngine {
       });
       sparkRenderer.visible = this.isVisible;
       sparkRenderer.enableDriveLod = this.isVisible;
+      sparkRenderer.renderOrder = SPLAT_RENDER_ORDER;
       this.sparkRenderer = sparkRenderer;
       this.rootGroup.add(sparkRenderer);
 
@@ -901,12 +1054,44 @@ export class VizSplatEngine {
     if (!spark || !uFlyIn || !uScale || !uPointCloud) return;
 
     const { dyno } = spark;
+    // SensAI GaussianSplatAnimator staggered per-splat turbulence GPU modifier
+    mesh.renderOrder = SPLAT_RENDER_ORDER;
     mesh.objectModifier = dyno.dynoBlock(
       { gsplat: dyno.Gsplat },
       { gsplat: dyno.Gsplat },
       ({ gsplat }) => {
         if (!gsplat) throw new Error('Missing gsplat input');
         const { center, scales, rgba } = dyno.splitGsplat(gsplat).outputs;
+        const { x: cx, y: cy, z: cz } = dyno.split(center).outputs;
+
+        // Deterministic per-splat stagger seed from world coordinates (SensAI FLY_IN_SPREAD=0.45)
+        const hashArg = dyno.add(
+          dyno.mul(cx, dyno.dynoConst('float', 12.9898)),
+          dyno.add(
+            dyno.mul(cy, dyno.dynoConst('float', 78.233)),
+            dyno.mul(cz, dyno.dynoConst('float', 37.719))
+          )
+        );
+        const rawPhase = dyno.fract(
+          dyno.mul(dyno.sin(hashArg), dyno.dynoConst('float', 43758.5453))
+        );
+        const stagger = dyno.mul(rawPhase, dyno.dynoConst('float', 0.42));
+        const localRaw = dyno.div(
+          dyno.sub(uFlyIn, stagger),
+          dyno.dynoConst('float', 0.58)
+        );
+        const localT = dyno.clamp(
+          localRaw,
+          dyno.dynoConst('float', 0.0),
+          dyno.dynoConst('float', 1.0)
+        );
+        // Smooth cubic ease-out per splat
+        const invLocal = dyno.sub(dyno.dynoConst('float', 1.0), localT);
+        const easeOut = dyno.sub(
+          dyno.dynoConst('float', 1.0),
+          dyno.mul(invLocal, dyno.mul(invLocal, invLocal))
+        );
+        const invEase = dyno.sub(dyno.dynoConst('float', 1.0), easeOut);
 
         const baseScale = dyno.select(
           uPointCloud,
@@ -914,18 +1099,28 @@ export class VizSplatEngine {
           dyno.mul(scales, uScale)
         );
         const flyScale = dyno.mix(
-          dyno.dynoConst('float', 0.06),
+          dyno.dynoConst('float', 0.04),
           dyno.dynoConst('float', 1.0),
-          uFlyIn
+          easeOut
         );
         const finalScales = dyno.mul(baseScale, flyScale);
 
-        const invFly = dyno.sub(dyno.dynoConst('float', 1.0), uFlyIn);
-        const liftedCenter = dyno.sub(
-          center,
-          dyno.mul(dyno.dynoConst('vec3', [0, 0.35, 0]), invFly)
+        // SensAI vertical rise (-1.6m) + damped radial sine turbulence
+        const turbAngle = dyno.add(
+          dyno.mul(rawPhase, dyno.dynoConst('float', 6.28318)),
+          dyno.mul(invEase, dyno.dynoConst('float', 3.6))
         );
-        const fadedAlpha = dyno.mul(dyno.split(rgba).outputs.w, uFlyIn);
+        const turbMag = dyno.mul(invEase, dyno.dynoConst('float', 0.28));
+        const offsetX = dyno.mul(dyno.cos(turbAngle), turbMag);
+        const offsetY = dyno.mul(invEase, dyno.dynoConst('float', -1.6));
+        const offsetZ = dyno.mul(dyno.sin(turbAngle), turbMag);
+        const liftedCenter = dyno.combine({
+          vectorType: 'vec3',
+          x: dyno.add(cx, offsetX),
+          y: dyno.add(cy, offsetY),
+          z: dyno.add(cz, offsetZ),
+        });
+        const fadedAlpha = dyno.mul(dyno.split(rgba).outputs.w, easeOut);
 
         return {
           gsplat: dyno.combineGsplat({
@@ -1163,13 +1358,52 @@ export class VizSplatEngine {
     }
   }
 
-  public triggerFlyIn(): void {
+  public triggerFlyIn(durationMs = 1350): void {
     this.flyInStartMs = performance.now();
+    this.flyInDurationMs = Math.max(250, durationMs);
+    this.flyInDirection = 'in';
     this.flyInActive = true;
+    this.flyInCurrentProgress = 0.0;
     if (this.dynoFlyIn) {
       this.dynoFlyIn.value = 0.0;
     }
     this.fallbackRig?.triggerFlyIn();
+    this.callbacks.onDirty?.();
+  }
+
+  public triggerFlyOut(durationMs = 850): void {
+    this.flyInStartMs = performance.now();
+    this.flyInDurationMs = Math.max(200, durationMs);
+    this.flyInDirection = 'out';
+    this.flyInActive = true;
+    this.flyInCurrentProgress = 1.0;
+    if (this.dynoFlyIn) {
+      this.dynoFlyIn.value = 1.0;
+    }
+    this.callbacks.onDirty?.();
+  }
+
+  public setFlyInProgress(progress: number): void {
+    const clamped = THREE.MathUtils.clamp(progress, 0, 1);
+    this.flyInActive = false;
+    this.flyInCurrentProgress = clamped;
+    if (this.dynoFlyIn) {
+      this.dynoFlyIn.value = clamped;
+    }
+    if (this.activeSplatMesh) {
+      this.activeSplatMesh.needsUpdate = true;
+    }
+    this.callbacks.onDirty?.();
+  }
+
+  /**
+   * Notifies the SparkJS 2.0 LoD scheduler after a teleport or camera jump so
+   * coarse tiles stream immediately and progressively refine into high-res patches.
+   */
+  public notifyTeleportRefinement(): void {
+    if (!this.sparkRenderer) return;
+    this.coarsePhaseStartMs = performance.now() - 320;
+    this.sparkRenderer.setDirty();
     this.callbacks.onDirty?.();
   }
 
@@ -1363,11 +1597,12 @@ export class VizSplatEngine {
 
     let animating = false;
     if (this.flyInActive) {
-      const elapsed = (nowMs - this.flyInStartMs) / 1050;
+      const elapsed = (nowMs - this.flyInStartMs) / Math.max(200, this.flyInDurationMs);
       const t = Math.min(1, Math.max(0, elapsed));
-      const eased = 1 - Math.pow(1 - t, 3);
+      const nextProgress = this.flyInDirection === 'in' ? t : 1 - t;
+      this.flyInCurrentProgress = nextProgress;
       if (this.dynoFlyIn) {
-        this.dynoFlyIn.value = eased;
+        this.dynoFlyIn.value = nextProgress;
       }
       if (this.activeSplatMesh) {
         this.activeSplatMesh.needsUpdate = true;

@@ -227,19 +227,19 @@ export const portfolioProjects: PortfolioProject[] = [
     model3d: 'glb-apex-pavilion',
     category: 'xr',
     categoryLabel: 'WebXR · WebAR',
-    tags: ['PlayCanvas', 'WebXR', 'WebAR', 'Zero-Install 3D', 'AR QuickLook'],
+    tags: ['Three.js & IWSDK', 'WebXR', 'WebAR', 'Zero-Install 3D', 'AR QuickLook'],
     client: 'Helix Cultural Foundation',
     clientName: 'Helix Cultural Foundation',
     architect: 'Mori & Associates',
     location: 'Tokyo, Japan',
     shortDescription:
-      'Zero-install PlayCanvas WebXR digital twin paired with conference-table WebAR scale projection.',
+      'Zero-install Three.js & IWSDK WebXR digital twin paired with conference-table WebAR scale projection.',
     longDescription:
       'Engineered for sub-2-second browser loading with Draco-compressed geometry, real-time elevation markers, and instant mobile QR WebAR launch.',
     challenge:
       'Delivering crisp faceted glass structural detail inside a lightweight mobile-ready browser bundle without app downloads.',
     solution:
-      'Baked physically based ambient occlusion and reflection probes into a compact PlayCanvas WebGL2 scene paired with dual GLB/USDZ AR exports.',
+      'Baked physically based ambient occlusion and reflection probes into a compact Three.js & IWSDK WebGL2/WebXR scene paired with dual GLB/USDZ AR exports.',
     services: ['WebXR', 'WebAR'],
     deliverables: ['Branded /experience URL', 'Interactive 3D & AR QR Kit', 'Embeddable Showroom Frame'],
     featured: true,
