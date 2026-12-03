@@ -8,7 +8,11 @@ import { ArrowLeft, Compass, Box, CheckCircle2 } from 'lucide-react';
 import { getProjectById, getRelatedProjects } from '@/data/portfolio';
 import { useAppStore } from '@/lib/store';
 import SpatialMediaCard from '@/components/ui/SpatialMediaCard';
+import UniversalSpatialDashboard, {
+  type SpatialServiceType,
+} from '@/components/spatial/UniversalSpatialDashboard';
 import ContactForm from '@/components/forms/ContactForm';
+import { CreativeWorkJsonLd } from '@/components/seo';
 
 interface ProjectDetailPageProps {
   params: Promise<{ id: string }>;
@@ -40,8 +44,28 @@ export default function ProjectDetailPage({ params }: ProjectDetailPageProps) {
       ? 'VizSplat'
       : 'WebXR';
 
+  const universalInitialService: SpatialServiceType =
+    project.serviceId === 'webar'
+      ? 'AR'
+      : project.serviceId === 'virtual-reality'
+      ? 'VR'
+      : project.serviceId === 'virtual-tour'
+      ? 'TOUR'
+      : project.serviceId === 'vizsplat'
+      ? 'SPLAT'
+      : 'WEBXR';
+
   return (
     <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pb-24">
+      <CreativeWorkJsonLd
+        name={project.title}
+        description={project.summary || `${project.title} architectural visualization commission`}
+        url={`https://viztr.com/portfolio/${project.id}`}
+        image={project.featuredImage}
+        datePublished={project.year ? `${project.year}-01-01` : '2026-01-01'}
+        genre={initialService}
+        locationCreated={project.location}
+      />
       {/* FULL-BLEED CASE STUDY HERO */}
       <section className="relative min-h-[70vh] flex items-end bg-[#0A0D10] text-[#F3F0E9] overflow-hidden pb-16 pt-28 px-4 sm:px-6 lg:px-8">
         <Image
@@ -123,44 +147,17 @@ export default function ProjectDetailPage({ params }: ProjectDetailPageProps) {
 
       {/* BODY */}
       <section className="py-16 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto space-y-16">
-        {/* INTERACTIVE LAUNCH BAR */}
-        {(project.panorama || project.model3d) && (
-          <div className="p-7 sm:p-8 rounded-2xl bg-[var(--vz-bg-surface)] border border-[var(--vz-accent)]/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            <div className="space-y-1.5">
-              <p className="text-xs font-mono uppercase tracking-wider text-[var(--vz-accent)]">
-                Interactive Spatial Media
-              </p>
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--vz-text-primary)]">
-                Launch {project.title} in real time
-              </h2>
-              <p className="text-sm text-[var(--vz-text-secondary)]">
-                Inspect the interactive browser viewer directly without installing external software.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              {project.panorama && (
-                <button
-                  type="button"
-                  onClick={() => openPanorama(project.panorama!, project.title)}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] font-display font-bold text-sm transition-colors cursor-pointer"
-                >
-                  <Compass className="w-4 h-4" />
-                  <span>Open 360° Tour</span>
-                </button>
-              )}
-              {project.model3d && (
-                <button
-                  type="button"
-                  onClick={() => openModelViewer('', project.title)}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] font-display font-bold text-sm transition-colors cursor-pointer"
-                >
-                  <Box className="w-4 h-4" />
-                  <span>Open Interactive 3D</span>
-                </button>
-              )}
-            </div>
-          </div>
+        {/* UNIVERSAL DYNAMIC SPATIAL DASHBOARD */}
+        {(project.panorama || project.model3d || project.division === 'xr-world') && (
+          <UniversalSpatialDashboard
+            projectTitle={project.title}
+            projectSlug={project.slug || project.id}
+            initialService={universalInitialService}
+            embedded
+            models={{
+              panoramaTourSlug: 'obsidian-pavilion-tour',
+            }}
+          />
         )}
 
         {/* CHALLENGE & SOLUTION */}

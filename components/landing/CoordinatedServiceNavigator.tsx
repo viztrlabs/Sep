@@ -46,15 +46,15 @@ const STUDIO_ITEMS: VerticalServiceOption[] = [
   {
     id: 'still-renders',
     division: 'studio',
-    code: 'ST 01',
-    label: 'Still',
+    code: 'Studio',
+    label: 'Still Renders',
     subtitle: '8K Exterior & Interior Architectural Stills',
-    spec: 'Corona Spectral 8K UHD · Interactive Clay vs. Final Lighting Pass',
+    spec: '8K Spectral Mastering · Interactive Clay vs. Final Lighting Pass',
     turnaround: '4–7 Business Days',
     highlights: [
       'Physically calibrated blue-hour, golden-hour & daylight sun studies',
-      'Board-formed concrete, fluted stone & bespoke FF&E material shaders',
-      'Print-ready 8K TIFF/JPG plates with interactive client clay review',
+      'Board-formed concrete, fluted stone & bespoke FF&E material studies',
+      'Print-ready 8K plates with interactive client clay review',
     ],
     serviceHref: '/studio/still-renders',
     quoteHref: '/request-quote?service=still-renders',
@@ -74,7 +74,7 @@ const STUDIO_ITEMS: VerticalServiceOption[] = [
       },
       {
         src: '/images/viztr/hero-pavilion.jpg',
-        alt: '8K cantilevered architectural pavilion architectural visualization',
+        alt: '8K cantilevered architectural pavilion visualization',
         caption: 'Cantilever Pavilion Study',
         tag: 'Spectral',
       },
@@ -83,10 +83,10 @@ const STUDIO_ITEMS: VerticalServiceOption[] = [
   {
     id: 'walkthrough-animation',
     division: 'studio',
-    code: 'ST 02',
-    label: 'Animation',
+    code: 'Studio',
+    label: 'Walkthrough Film',
     subtitle: '4K 60fps Cinema Walkthroughs & Film',
-    spec: '4K 60fps ACES Graded Cinema Reel · Steadicam & Aerial Choreography',
+    spec: '4K 60fps Cinema Reel · Steadicam & Aerial Choreography',
     turnaround: '2–3 Weeks',
     highlights: [
       'Continuous eye-level walkthrough sequences from arrival to terrace',
@@ -101,19 +101,19 @@ const STUDIO_ITEMS: VerticalServiceOption[] = [
         src: '/images/viztr/studio-animation.jpg',
         alt: '4K 60fps architectural cinema animation frame showing evening illumination',
         caption: '4K Arrival Cinema Sequence',
-        tag: '60 FPS',
+        tag: '4K Cinema',
       },
       {
         src: '/images/viztr/studio-walkthrough.jpg',
         alt: 'Steadicam architectural walkthrough frame gliding across luxury terrace',
         caption: 'Steadicam Terrace Walkthrough',
-        tag: 'ACES Film',
+        tag: 'Walkthrough',
       },
       {
         src: '/images/viztr/hero-pavilion.jpg',
         alt: 'Aerial twilight sweep of architectural pavilion for pre-sales film',
         caption: 'Twilight Aerial Sweep',
-        tag: '4K Master',
+        tag: 'Aerial Film',
       },
     ],
   },
@@ -123,15 +123,15 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
   {
     id: 'webxr',
     division: 'xr-world',
-    code: 'XR 01',
-    label: 'webXR',
-    subtitle: 'Zero-Install Interactive 3D Architecture',
-    spec: 'Three.js & IWSDK (WebGL2/WebXR) · 60 FPS Real-Time Orbit & Lighting Presets',
+    code: 'Spatial',
+    label: 'WebXR',
+    subtitle: 'Zero-install spatial exploration across any modern browser',
+    spec: 'Interactive Browser 3D · Real-Time Orbit & Lighting Presets',
     turnaround: '2–3 Weeks',
     highlights: [
-      'Instant browser launch with Draco-compressed architectural PBR geometry',
-      'Live twilight, golden hour & clay wireframe inspection directly in-viewport',
-      'Branded /experience/[slug] link embeddable on any developer portal',
+      'Instant browser launch with high-efficiency architectural geometry',
+      'Live twilight, golden hour & clay study inspection directly in-viewport',
+      'Branded experience link embeddable on any developer portal',
     ],
     serviceHref: '/xr-world/webxr',
     quoteHref: '/request-quote?service=webxr',
@@ -139,36 +139,36 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
     images: [
       {
         src: '/images/viztr/xr-webxr.jpg',
-        alt: 'Interactive browser-native Three.js and IWSDK WebGL2 architectural 3D pavilion',
-        caption: 'Real-Time WebGL2 Orbit View',
-        tag: 'WebGL2',
+        alt: 'Interactive browser-native architectural 3D pavilion',
+        caption: 'Real-Time Orbit View',
+        tag: 'Interactive 3D',
       },
       {
         src: '/images/viztr/hero-pavilion.jpg',
-        alt: 'Architectural lighting preset switch inside WebXR spatial scene',
+        alt: 'Architectural lighting preset switch inside spatial scene',
         caption: 'Live Lighting Preset Switch',
-        tag: '60 FPS',
+        tag: 'Lighting',
       },
       {
         src: '/images/viztr/studio-exterior.jpg',
-        alt: 'Physically based architectural exterior shaders running in browser',
-        caption: 'Draco PBR Exterior Mesh',
-        tag: 'Zero-Install',
+        alt: 'Physically calibrated architectural exterior materials in browser',
+        caption: 'Exterior Material Study',
+        tag: 'Browser 3D',
       },
     ],
   },
   {
     id: 'webar',
     division: 'xr-world',
-    code: 'XR 02',
-    label: 'webAR',
-    subtitle: 'Surface-Tracking & Instant Mobile QR Simulation',
-    spec: 'Apple Quick Look (USDZ) + Android GLB · 1:50 Tabletop & 1:1 Scale',
+    code: 'Spatial',
+    label: 'Tabletop AR',
+    subtitle: 'True-to-scale architectural projections via instant QR',
+    spec: 'iOS & Android Instant QR · 1:50 Tabletop & 1:1 Scale',
     turnaround: '1–2 Weeks',
     highlights: [
       'Project true-to-scale buildings onto conference tables or physical sites',
       'Zero app downloads — scan brochure QR with native iOS or Android camera',
-      'Live desktop tabletop AR reticle simulation built into the review hub',
+      'Interactive tabletop scale simulation built into the review hub',
     ],
     serviceHref: '/xr-world/webar',
     quoteHref: '/request-quote?service=webar',
@@ -176,31 +176,31 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
     images: [
       {
         src: '/images/viztr/xr-webar.jpg',
-        alt: 'WebAR architectural scale model projected onto a real-world surface',
+        alt: 'Tabletop AR architectural scale model projected onto a real-world surface',
         caption: '1:50 Tabletop Surface AR',
-        tag: 'USDZ / GLB',
+        tag: 'Tabletop AR',
       },
       {
         src: '/images/viztr/xr-webxr.jpg',
         alt: 'Interactive AR placement reticle and mobile scale preview',
         caption: 'Mobile QR Instant Placement',
-        tag: 'Quick Look',
+        tag: 'Instant QR',
       },
       {
         src: '/images/viztr/studio-exterior.jpg',
         alt: 'On-site 1:1 architectural massing preview in augmented reality',
         caption: 'On-Site 1:1 Massing Check',
-        tag: 'No App',
+        tag: '1:1 Scale',
       },
     ],
   },
   {
     id: 'virtual-reality',
     division: 'xr-world',
-    code: 'XR 03',
+    code: 'Spatial',
     label: 'Virtual Reality',
-    subtitle: 'Headset-Ready 1:1 Scale Immersion',
-    spec: 'WebXR Device API · Meta Quest 3 & Apple Vision Pro · 90 FPS',
+    subtitle: '1:1 human-scale immersion for unbuilt residences & towers',
+    spec: 'Headset-Ready Immersion · Meta Quest 3 & Apple Vision Pro',
     turnaround: '3–4 Weeks',
     highlights: [
       'True human-scale 1:1 spatial validation before structural excavation',
@@ -215,7 +215,7 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
         src: '/images/viztr/xr-vr.jpg',
         alt: 'Headset-ready 1:1 scale virtual reality architectural walkthrough',
         caption: '1:1 Headset Spatial Immersion',
-        tag: '90 FPS VR',
+        tag: '1:1 VR',
       },
       {
         src: '/images/viztr/studio-interior.jpg',
@@ -225,7 +225,7 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
       },
       {
         src: '/images/viztr/xr-virtual-tour.jpg',
-        alt: 'Curated architectural teleport nodes inside WebXR VR environment',
+        alt: 'Curated architectural teleport nodes inside VR environment',
         caption: 'Teleport Waypoint Suite',
         tag: 'Vision Pro',
       },
@@ -234,10 +234,10 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
   {
     id: 'virtual-tour',
     division: 'xr-world',
-    code: 'XR 04',
+    code: 'Spatial',
     label: 'Virtual Tour',
-    subtitle: '16K Three.js SPHR 360° Panorama Navigation',
-    spec: '16K Three.js SPHR + 60fps Radar · Synchronized Floorplan Minimap',
+    subtitle: 'High-resolution navigable room panoramas with floorplan radar',
+    spec: 'Navigable 360° Tour with Synchronized Floorplan Radar',
     turnaround: '1–2 Weeks',
     highlights: [
       'Razor-sharp 16K equirectangular clarity streamed smoothly over mobile data',
@@ -250,36 +250,36 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
     images: [
       {
         src: '/images/viztr/xr-virtual-tour.jpg',
-        alt: '16K Three.js SPHR 360-degree panoramic architectural room navigation',
+        alt: '16K 360-degree panoramic architectural room navigation',
         caption: '16K Multi-Res 360° Panorama',
-        tag: 'Three.js SPHR',
+        tag: '360° Tour',
       },
       {
         src: '/images/viztr/studio-interior.jpg',
         alt: 'Interior living room node with interactive floorplan radar minimap',
         caption: 'Floorplan Radar Room Node',
-        tag: '360° Tour',
+        tag: 'Floorplan Radar',
       },
       {
         src: '/images/viztr/studio-walkthrough.jpg',
         alt: 'Linked exterior terrace panoramic hotspot in architectural virtual tour',
         caption: 'Linked Terrace Hotspots',
-        tag: 'Tile Stream',
+        tag: 'Panorama',
       },
     ],
   },
   {
     id: 'vizsplat',
     division: 'xr-world',
-    code: 'XR 05',
+    code: 'Spatial',
     label: 'VizSplat',
-    subtitle: 'Photorealistic 3D Gaussian Splatting',
-    spec: 'SuperSplat Pipeline · Compressed .sog/.splat WebGL2 Streaming',
+    subtitle: 'Photorealistic spatial captures preserving light & site context',
+    spec: 'Photorealistic Spatial Capture · Instant Web Streaming',
     turnaround: '1–2 Weeks',
     highlights: [
       'Preserves fine glass refraction, heritage masonry & organic site context',
-      'Sub-18MB compressed splat streams with guided architectural bookmarks',
-      'Editable directly inside VizTR SuperSplat Studio for clean bounds',
+      'Lightweight compressed streams with guided architectural bookmarks',
+      'Curated camera paths ready for immediate stakeholder review',
     ],
     serviceHref: '/xr-world/vizsplat',
     quoteHref: '/request-quote?service=vizsplat',
@@ -287,21 +287,21 @@ const XR_WORLD_ITEMS: VerticalServiceOption[] = [
     images: [
       {
         src: '/images/viztr/xr-vizsplat.jpg',
-        alt: 'Photorealistic 3D Gaussian Splatting architectural capture in browser',
-        caption: '3D Gaussian Splatting Field',
-        tag: '.SOG Splat',
+        alt: 'Photorealistic spatial architectural capture in browser',
+        caption: 'Photorealistic Spatial Field',
+        tag: 'Radiance',
       },
       {
         src: '/images/viztr/hero-pavilion.jpg',
         alt: 'High-fidelity radiance field capture preserving glass reflection and foliage',
-        caption: 'Radiance Field Site Context',
-        tag: 'Sub-18MB',
+        caption: 'Site Context Capture',
+        tag: 'Site Twin',
       },
       {
         src: '/images/viztr/xr-webxr.jpg',
-        alt: 'SuperSplat camera bookmark inspection inside WebGL2 viewer',
-        caption: 'Guided Splat Bookmarks',
-        tag: 'SuperSplat',
+        alt: 'Guided camera bookmark inspection inside spatial viewer',
+        caption: 'Guided Camera Bookmarks',
+        tag: 'Bookmarks',
       },
     ],
   },
@@ -352,8 +352,8 @@ export default function CoordinatedServiceNavigator({
               className="inline-flex items-center gap-1.5 p-1 rounded-xl bg-[#0f1626] border border-white/10 self-start"
             >
               {[
-                { id: 'studio' as const, label: 'Studio', count: '02' },
-                { id: 'xr-world' as const, label: 'XR World', count: '05' },
+                { id: 'studio' as const, label: 'Studio' },
+                { id: 'xr-world' as const, label: 'XR World' },
               ].map((div) => {
                 const isSelected = activeDivision === div.id;
                 return (
@@ -370,7 +370,6 @@ export default function CoordinatedServiceNavigator({
                     }`}
                   >
                     <span>{div.label}</span>
-                    <span className="font-mono text-[10px] opacity-75 tabular-nums">{div.count}</span>
                   </button>
                 );
               })}
@@ -566,9 +565,8 @@ export default function CoordinatedServiceNavigator({
           <div className="space-y-3">
             <div className="flex items-center justify-between text-[11px] font-mono text-[#929BA4] px-1">
               <span className="text-cyan-300 font-semibold">
-                {activeDivision === 'studio' ? 'Studio Deliverables' : 'XR World Runtimes'}
+                {activeDivision === 'studio' ? 'Studio Deliverables' : 'Spatial Formats'}
               </span>
-              <span className="tabular-nums">{visibleItems.length} Formats</span>
             </div>
 
             <AnimatePresence mode="wait">

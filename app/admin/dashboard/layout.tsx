@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import {
   Shield,
@@ -99,6 +100,8 @@ const SuperAdminProjectManager = lazy(() => import('@/components/admin/SuperAdmi
 const ProjectManagementSystem = lazy(() => import('@/components/admin/ProjectManagementSystem').then(m => ({ default: m.default })));
 const XRLinkGenerator = lazy(() => import('@/components/admin/XRLinkGenerator').then(m => ({ default: m.default })));
 const VirtualTourAdminPanel = lazy(() => import('@/components/admin/VirtualTourAdminPanel').then(m => ({ default: m.default })));
+const TourShowcaseFleet = lazy(() => import('@/components/admin/TourShowcaseFleet').then(m => ({ default: m.default })));
+const GaussianSplatFleet = lazy(() => import('@/components/admin/GaussianSplatFleet').then(m => ({ default: m.default })));
 const FileStorageManager = lazy(() => import('@/components/admin/FileStorageManager').then(m => ({ default: m.default })));
 const GoogleDriveAdminManager = lazy(() => import('@/components/admin/GoogleDriveAdminManager').then(m => ({ default: m.default })));
 const GoogleWorkspaceHub = lazy(() => import('@/components/workspace/GoogleWorkspaceHub').then(m => ({ default: m.default })));
@@ -167,6 +170,7 @@ type ActiveSection =
   | 'doc-studio-crm'
   | 'splat-engine'
   | 'virtual-tour-config'
+  | 'tour-showcase-fleet'
   | 'playcanvas-engine'
   | 'ai-platform'
   | 'messaging-settings'
@@ -226,10 +230,11 @@ const SIDEBAR_SECTIONS = [
   {
     title: 'XR Real-Time Engine',
     items: [
-      { id: 'vr-configurator', label: 'VR Tour Builder', icon: Headset },
+      { id: 'vr-configurator', label: 'VR Tour Builder', icon: Headset, href: '/xr-world/virtual-tour/tour-builder' },
+      { id: 'tour-showcase-fleet', label: 'Tour Showcase Fleet', icon: Layers },
       { id: 'ar', label: 'AR QuickLook Assets', icon: Box },
       { id: 'splat-engine', label: 'Gaussian Splat Engine', icon: Cube },
-      { id: 'virtual-tour-config', label: '360° Virtual Tour', icon: Globe },
+      { id: 'virtual-tour-config', label: '360° Virtual Tour', icon: Globe, href: '/xr-world/virtual-tour/tour-builder' },
     ],
   },
   {
@@ -433,6 +438,7 @@ function AdminSidebar({
   collapsed: boolean;
   setCollapsed: (v: boolean) => void;
 }) {
+  const router = useRouter();
   return (
     <>
       <aside
@@ -466,7 +472,12 @@ function AdminSidebar({
                     <button
                       key={item.id}
                       onClick={() => {
-                        setActiveSection(item.id);
+                        const targetHref = (item as { href?: string }).href;
+                        if (targetHref) {
+                          router.push(targetHref);
+                        } else {
+                          setActiveSection(item.id);
+                        }
                         setMobileSidebarOpen(false);
                       }}
                       className={`flex items-center gap-2.5 rounded-lg text-xs font-mono transition-all text-left cursor-pointer ${
@@ -839,6 +850,8 @@ export default function AdminDashboardLayout() {
   const totalRevenue = projectsList.reduce((acc, p) => acc + p.bookingAmount, 0);
   const totalHoursLogged = projectsList.reduce((acc, p) => acc + p.hoursMonitoring.hoursSpent, 0);
   const totalEstimatedHours = projectsList.reduce((acc, p) => acc + p.hoursMonitoring.estimatedHours, 0);
+  const wipCount = projectsList.filter((p) => p.status === 'Work in Progress').length;
+  const completeCount = projectsList.filter((p) => p.status === 'Complete').length;
   const activeProjectsCount = projectsList.filter((p) => p.status === 'Work in Progress' || p.status === 'Client Review').length;
 
   const sectionProps = {
@@ -921,6 +934,13 @@ export default function AdminDashboardLayout() {
             project={selectedProject}
             onLogHours={handleLogHours}
             userRole="SUPER_ADMIN"
+            fleetSummary={{
+              totalHoursLogged,
+              totalEstimatedHours,
+              wipCount,
+              completeCount,
+              totalCount: projectsList.length,
+            }}
           />
         )}
       </div>
@@ -1025,6 +1045,18 @@ function renderSection(section: ActiveSection, props: {
       return (
         <Suspense fallback={<SectionFallback />}>
           <VirtualTourAdminPanel />
+        </Suspense>
+      );
+    case 'tour-showcase-fleet':
+      return (
+        <Suspense fallback={<SectionFallback />}>
+          <TourShowcaseFleet />
+        </Suspense>
+      );
+    case 'splat-engine':
+      return (
+        <Suspense fallback={<SectionFallback />}>
+          <GaussianSplatFleet />
         </Suspense>
       );
     case 'file-storage':

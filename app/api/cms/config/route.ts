@@ -1,10 +1,11 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireAuth } from '@/lib/api-guard';
 import { applyRateLimit } from '@/lib/api/validation';
-import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
+import { getServerCMSConfig, saveServerCMSConfig } from '@/lib/cms-server-store';
 
 const SafeUrlSchema = z
   .string()
@@ -118,44 +119,23 @@ const CMSConfigPayloadSchema = z.object({
     )
     .max(20)
     .optional(),
+  pages: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
+  blogPosts: z.array(z.record(z.string(), z.unknown())).max(200).optional(),
+  services: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
   packages: z.array(z.record(z.string(), z.unknown())).max(30).optional(),
+  projects: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
   testimonials: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+  mediaItems: z.array(z.record(z.string(), z.unknown())).max(500).optional(),
   builderElements: z.array(z.record(z.string(), z.unknown())).max(80).optional(),
 });
 
-type StoredCMSConfig = z.infer<typeof CMSConfigPayloadSchema> & { updatedAt: string };
-
-let memoryCMSConfig: StoredCMSConfig | null = null;
-
 export async function GET() {
-  try {
-    if (isSupabaseAdminConfigured()) {
-      const db = getSupabaseAdmin();
-      if (db) {
-        const { data } = await db
-          .from('site_settings')
-          .select('value, updated_at')
-          .eq('key', 'cms_config_v3')
-          .maybeSingle();
-
-        if (data?.value && typeof data.value === 'object') {
-          return NextResponse.json({
-            success: true,
-            source: 'supabase',
-            data: { ...(data.value as Record<string, unknown>), updatedAt: data.updated_at },
-          });
-        }
-      }
-    }
-
-    return NextResponse.json({
-      success: true,
-      source: memoryCMSConfig ? 'memory' : 'defaults',
-      data: memoryCMSConfig,
-    });
-  } catch {
-    return NextResponse.json({ success: true, source: 'defaults', data: memoryCMSConfig });
-  }
+  const result = await getServerCMSConfig();
+  return NextResponse.json({
+    success: true,
+    source: result.source,
+    data: result.data,
+  });
 }
 
 export async function PUT(request: NextRequest) {
@@ -175,30 +155,16 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const updatedAt = new Date().toISOString();
-    const nextConfig: StoredCMSConfig = {
-      ...(memoryCMSConfig || {}),
-      ...parsed.data,
-      updatedAt,
-    };
-    memoryCMSConfig = nextConfig;
+    const { persistedToSupabase, data: nextConfig } = await saveServerCMSConfig(parsed.data);
 
-    let persistedToSupabase = false;
-    if (isSupabaseAdminConfigured()) {
-      const db = getSupabaseAdmin();
-      if (db) {
-        const { error } = await db
-          .from('site_settings')
-          .upsert(
-            {
-              key: 'cms_config_v3',
-              value: nextConfig,
-              updated_at: updatedAt,
-            },
-            { onConflict: 'key' }
-          );
-        if (!error) persistedToSupabase = true;
-      }
+    try {
+      revalidatePath('/', 'layout');
+      revalidatePath('/blog');
+      revalidatePath('/packages');
+      revalidatePath('/portfolio');
+      revalidatePath('/sitemap.xml');
+    } catch {
+      // Non-fatal in non-request contexts
     }
 
     return NextResponse.json({
@@ -212,4 +178,8 @@ export async function PUT(request: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+export async function POST(request: NextRequest) {
+  return PUT(request);
 }

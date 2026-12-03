@@ -20,6 +20,8 @@ import type { TourHotspot, HotspotType } from '@/lib/tourClientStore';
 import { useContextMenu } from './ContextMenu';
 import { useTourEngine } from '@/components/tour-viewer/useTourEngine';
 import { setViewportView } from '@/lib/tour-builder/viewportView';
+import { uploadPanoramaFile } from '@/lib/tour-builder/media-upload';
+import { tourToast as toast } from '@/lib/tourToast';
 import { HotspotRadialMenu } from './HotspotRadialMenu';
 import { HotspotSettingsPopover } from './HotspotSettingsPopover';
 
@@ -67,6 +69,30 @@ export function PanoramaViewport({
   const room = scenes.find((r) => r.id === roomId);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [forceOverlayDismissed, setForceOverlayDismissed] = useState(false);
+  const [pendingFloorRing, setPendingFloorRing] = useState<{
+    yaw: number;
+    pitch: number;
+  } | null>(null);
+  const [floorRingTargetId, setFloorRingTargetId] = useState('');
+  const [floorRingReciprocal, setFloorRingReciprocal] = useState(true);
+
+  const [pendingMattertag, setPendingMattertag] = useState<{
+    yaw: number;
+    pitch: number;
+    title: string;
+    description: string;
+    mediaUrl: string;
+    linkUrl: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setForceOverlayDismissed(false);
+    const timer = setTimeout(() => {
+      setForceOverlayDismissed(true);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [room?.id, room?.url]);
   const [radialOpen, setRadialOpen] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [rotateModeId, setRotateModeId] = useState<string | null>(null);
@@ -82,6 +108,26 @@ export function PanoramaViewport({
     activeSceneId: roomId,
     transitionDuration: 300,
   });
+
+  const { syncSceneFloorRings, clearFloorRings, setSelectedFloorRing, setHoveredFloorRing, raycastFloorRing } = engine;
+
+  useEffect(() => {
+    if (!room) {
+      clearFloorRings();
+      return;
+    }
+    const navHotspots = (room.hotspots || [])
+      .filter((h) => (h.type === 'navigation' || Boolean(h.targetSceneId)) && Boolean(h.targetSceneId))
+      .map((h) => ({
+        id: h.id,
+        targetSceneId: h.targetSceneId,
+        yaw: h.yaw,
+        pitch: h.pitch,
+      }));
+    syncSceneFloorRings(navHotspots);
+    setSelectedFloorRing(selectedHotspotId || null);
+    return () => clearFloorRings();
+  }, [room?.id, room?.hotspots, selectedHotspotId, syncSceneFloorRings, clearFloorRings, setSelectedFloorRing, room]);
 
   useEffect(() => {
     setRadialOpen(false);
@@ -241,6 +287,42 @@ export function PanoramaViewport({
       setRotateModeId(null);
       return;
     }
+    if (activeTool === 'floor-ring') {
+      const rect = containerRect();
+      if (!rect || !room) return;
+      const coords = engine.screenToCoordinates(e.clientX - rect.left, e.clientY - rect.top);
+      if (!coords) return;
+      const otherRooms = scenes.filter((s) => s.id !== room.id);
+      setFloorRingTargetId(otherRooms[0]?.id || '');
+      setPendingFloorRing({ yaw: coords.yaw, pitch: Math.min(coords.pitch, -0.15) });
+      return;
+    }
+    if (activeTool === 'mattertag') {
+      const rect = containerRect();
+      if (!rect || !room) return;
+      const coords = engine.screenToCoordinates(e.clientX - rect.left, e.clientY - rect.top);
+      if (!coords) return;
+      setPendingMattertag({
+        yaw: coords.yaw,
+        pitch: coords.pitch,
+        title: 'Architectural Feature',
+        description: '',
+        mediaUrl: '',
+        linkUrl: '',
+      });
+      return;
+    }
+    if (activeTool === 'select') {
+      const hitRing = raycastFloorRing(e.clientX, e.clientY);
+      if (hitRing) {
+        onSelectHotspot(hitRing.id);
+        setSelectedFloorRing(hitRing.id);
+        return;
+      }
+      onSelectHotspot('');
+      setSelectedFloorRing(null);
+      return;
+    }
     if (activeTool !== 'connect' && !TOOL_TYPES[activeTool]) return;
     if (activeTool === 'connect') {
       const rect = containerRect();
@@ -293,31 +375,170 @@ export function PanoramaViewport({
     );
   }
 
-  if (!room?.url) {
-    return (
-      <div className="w-full h-full flex items-center justify-center bg-[#131314]">
-        <div className="text-center">
-          <AlertTriangle className="w-12 h-12 text-amber-500 mx-auto mb-3" />
-          <p className="text-sm font-mono text-[#71717A]">No panorama image URL set</p>
-        </div>
-      </div>
+  const handleEmptyFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const imageFiles = Array.from(files).filter(
+      (f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(f.name)
     );
-  }
+    if (imageFiles.length === 0) return;
+
+    const addRoom = useTourStore.getState().addRoom;
+    await Promise.all(
+      imageFiles.map(async (file, idx) => {
+        const previewUrl = URL.createObjectURL(file);
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        let targetRoomId = room?.id;
+        if (idx === 0 && room) {
+          updateScene(room.id, { url: previewUrl, thumbnailUrl: previewUrl });
+        } else {
+          targetRoomId = addRoom({
+            name: cleanName || `Room ${String(idx + 1).padStart(2, '0')}`,
+            type: '360',
+            url: previewUrl,
+            thumbnailUrl: previewUrl,
+            initialYaw: 0,
+            initialPitch: 0,
+            initialFov: 75,
+            hotspots: [],
+          });
+        }
+        try {
+          const cdnUrl = await uploadPanoramaFile(file);
+          if (targetRoomId) {
+            updateScene(targetRoomId, { url: cdnUrl, thumbnailUrl: cdnUrl });
+          }
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : `Upload failed for ${file.name}`);
+        } finally {
+          URL.revokeObjectURL(previewUrl);
+        }
+      })
+    );
+  };
 
   return (
     <div className="relative w-full h-full bg-black">
       <div
         ref={containerRef}
-        className="absolute inset-0"
+        className={`absolute inset-0 ${
+          activeTool === 'floor-ring' || activeTool === 'mattertag' ? 'cursor-crosshair' : ''
+        }`}
         onContextMenu={handleContextMenu}
         onClick={handleClick}
+        onPointerMove={(e) => {
+          if (activeTool === 'select' && !isDragging) {
+            const hit = raycastFloorRing(e.clientX, e.clientY);
+            setHoveredFloorRing(hit?.id ?? null);
+          }
+        }}
+        onPointerLeave={() => setHoveredFloorRing(null)}
         onMouseDown={() => setIsDragging(true)}
         onMouseUp={() => setIsDragging(false)}
       />
 
-      {engine.loading && (
+      {!room?.url && (
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            void handleEmptyFiles(e.dataTransfer.files);
+          }}
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#131314]/95 p-6"
+        >
+          <div className="max-w-md w-full rounded-2xl border-2 border-dashed border-[#63D7E8]/40 bg-[#090d16]/90 p-8 text-center space-y-4">
+            <Image className="w-10 h-10 text-[#63D7E8] mx-auto" />
+            <div className="space-y-1">
+              <p className="text-sm font-display font-semibold text-white">
+                Drag &amp; drop 360° Equirectangular JPG/PNG here, or click to browse
+              </p>
+              <p className="text-xs font-mono text-[#929BA4]">
+                Instant local preview with automatic cloud media sync
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <label className="px-4 py-2 rounded-xl bg-[#63D7E8] hover:bg-[#82E2F0] text-[#090d16] text-xs font-bold cursor-pointer transition-colors">
+                <span>Browse 360° Files</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => void handleEmptyFiles(e.target.files)}
+                  className="hidden"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const store = useTourStore.getState();
+                  const room0Id = room
+                    ? room.id
+                    : store.addRoom({
+                        name: 'Room 00 (Living Gallery)',
+                        type: '360',
+                        url: '/images/viztr/hero-pavilion.jpg',
+                        thumbnailUrl: '/images/viztr/hero-pavilion.jpg',
+                        initialYaw: 0,
+                        initialPitch: 0,
+                        initialFov: 75,
+                        hotspots: [],
+                      });
+                  if (room) {
+                    updateScene(room.id, {
+                      name: 'Room 00 (Living Gallery)',
+                      url: '/images/viztr/hero-pavilion.jpg',
+                      thumbnailUrl: '/images/viztr/hero-pavilion.jpg',
+                    });
+                  }
+                  const room1Id = store.addRoom({
+                    name: 'Room 01 (Master Suite)',
+                    type: '360',
+                    url: '/images/viztr/studio-interior.jpg',
+                    thumbnailUrl: '/images/viztr/studio-interior.jpg',
+                    initialYaw: 0,
+                    initialPitch: 0,
+                    initialFov: 75,
+                    hotspots: [
+                      {
+                        id: `hs-back-${Date.now()}`,
+                        type: 'navigation',
+                        yaw: 180,
+                        pitch: -10,
+                        targetSceneId: room0Id,
+                        label: 'Return to Living Gallery',
+                      },
+                    ],
+                  });
+                  store.addHotspot(room0Id, {
+                    type: 'navigation',
+                    yaw: 24,
+                    pitch: -12,
+                    targetSceneId: room1Id,
+                    label: 'Enter Master Suite',
+                  });
+                  onNavigateToRoom?.(room0Id);
+                  toast.success('Loaded 2-room Sample Villa with linked floor waypoint.');
+                }}
+                className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-mono text-[#dbfcff] cursor-pointer transition-colors"
+              >
+                Load Sample Villa Panorama
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {engine.loading && !forceOverlayDismissed && (
         <div className="absolute inset-0 bg-[#131314] flex items-center justify-center">
           <div className="text-xs font-mono text-[#dbfcff] animate-pulse">Loading panorama…</div>
+        </div>
+      )}
+
+      {!engine.loading && engine.error && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-amber-950/90 border border-amber-500/40 text-amber-200 text-xs font-mono flex items-center gap-2.5 shadow-lg">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>
+            Asset {room?.url} not found on server — Click to upload or select replacement.
+          </span>
         </div>
       )}
 
@@ -506,6 +727,187 @@ export function PanoramaViewport({
       {activeTool === 'connect' && (
         <div className="absolute bottom-3 left-1/2 transform -translate-x-1/2 bg-[#3B82F6]/20 backdrop-blur-sm rounded px-3 py-1.5 text-xs font-mono text-[#3B82F6]">
           Click to set connection origin, then choose target room
+        </div>
+      )}
+
+      {activeTool === 'floor-ring' && (
+        <div className="absolute bottom-3 left-1/2 transform -translate-x-1/2 bg-[#63D7E8]/20 backdrop-blur-sm rounded px-3 py-1.5 text-xs font-mono text-[#63D7E8]">
+          Click on the floor to stamp a Floor Ring waypoint
+        </div>
+      )}
+
+      {activeTool === 'mattertag' && (
+        <div className="absolute bottom-3 left-1/2 transform -translate-x-1/2 bg-[#63D7E8]/20 backdrop-blur-sm rounded px-3 py-1.5 text-xs font-mono text-[#63D7E8]">
+          Click anywhere on the panorama to place a 3D Mattertag
+        </div>
+      )}
+
+      {/* Floor Ring Target Room Modal */}
+      {pendingFloorRing && room && (
+        <div className="absolute inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-[#63D7E8]/40 bg-[#0d1424] p-5 space-y-4 text-xs text-white shadow-2xl">
+            <div className="font-display text-sm font-bold text-[#63D7E8]">
+              Link Floor Ring Waypoint
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-mono text-[#929BA4]">Target Room</label>
+              <select
+                value={floorRingTargetId}
+                onChange={(e) => setFloorRingTargetId(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-white/15 text-white font-mono"
+              >
+                {scenes
+                  .filter((s) => s.id !== room.id)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name || s.id}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-[#D5DDE3] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={floorRingReciprocal}
+                onChange={(e) => setFloorRingReciprocal(e.target.checked)}
+                className="accent-[#63D7E8]"
+              />
+              <span>Create reciprocal return ring in target room</span>
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingFloorRing(null)}
+                className="px-3 py-1.5 rounded-lg border border-white/15 text-[#929BA4] hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!floorRingTargetId) {
+                    setPendingFloorRing(null);
+                    return;
+                  }
+                  const target = scenes.find((s) => s.id === floorRingTargetId);
+                  const newId = `ring-${Date.now()}`;
+                  const forwardHotspot: TourHotspot = {
+                    id: newId,
+                    type: 'navigation',
+                    yaw: pendingFloorRing.yaw,
+                    pitch: pendingFloorRing.pitch,
+                    targetSceneId: floorRingTargetId,
+                    label: `To ${target?.name || floorRingTargetId}`,
+                  };
+                  updateScene(room.id, {
+                    hotspots: [...(room.hotspots || []), forwardHotspot],
+                  });
+                  if (floorRingReciprocal && target) {
+                    const reverseYaw = (pendingFloorRing.yaw + Math.PI) % (2 * Math.PI);
+                    const backHotspot: TourHotspot = {
+                      id: `ring-back-${Date.now()}`,
+                      type: 'navigation',
+                      yaw: reverseYaw,
+                      pitch: pendingFloorRing.pitch,
+                      targetSceneId: room.id,
+                      label: `To ${room.name || room.id}`,
+                    };
+                    updateScene(target.id, {
+                      hotspots: [...(target.hotspots || []), backHotspot],
+                    });
+                  }
+                  onSelectHotspot(newId);
+                  setPendingFloorRing(null);
+                  toast.success(`Linked floor ring to ${target?.name || floorRingTargetId}`);
+                }}
+                className="px-4 py-1.5 rounded-lg bg-[#63D7E8] text-[#090d16] font-bold cursor-pointer"
+              >
+                Place Floor Ring
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mattertag Inspector Modal */}
+      {pendingMattertag && room && (
+        <div className="absolute inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#63D7E8]/40 bg-[#0d1424] p-5 space-y-3 text-xs text-white shadow-2xl">
+            <div className="font-display text-sm font-bold text-[#63D7E8]">
+              Mattertag Hotspot Inspector
+            </div>
+            <input
+              type="text"
+              value={pendingMattertag.title}
+              onChange={(e) =>
+                setPendingMattertag({ ...pendingMattertag, title: e.target.value })
+              }
+              placeholder="Title (e.g. Custom Millwork Island)"
+              className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-white/15 text-white"
+            />
+            <textarea
+              rows={3}
+              value={pendingMattertag.description}
+              onChange={(e) =>
+                setPendingMattertag({ ...pendingMattertag, description: e.target.value })
+              }
+              placeholder="Description / Architectural details"
+              className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-white/15 text-white"
+            />
+            <input
+              type="text"
+              value={pendingMattertag.mediaUrl}
+              onChange={(e) =>
+                setPendingMattertag({ ...pendingMattertag, mediaUrl: e.target.value })
+              }
+              placeholder="Media Attachment URL (Image / MP4)"
+              className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-white/15 text-white font-mono"
+            />
+            <input
+              type="text"
+              value={pendingMattertag.linkUrl}
+              onChange={(e) =>
+                setPendingMattertag({ ...pendingMattertag, linkUrl: e.target.value })
+              }
+              placeholder="External CTA Link URL"
+              className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-white/15 text-white font-mono"
+            />
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingMattertag(null)}
+                className="px-3 py-1.5 rounded-lg border border-white/15 text-[#929BA4] hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const tagId = `tag-${Date.now()}`;
+                  const tagHotspot: TourHotspot = {
+                    id: tagId,
+                    type: 'info',
+                    yaw: pendingMattertag.yaw,
+                    pitch: pendingMattertag.pitch,
+                    title: pendingMattertag.title.trim() || 'Architectural Feature',
+                    label: pendingMattertag.title.trim() || 'Architectural Feature',
+                    description: pendingMattertag.description.trim(),
+                    imageUrl: pendingMattertag.mediaUrl.trim() || undefined,
+                    url: pendingMattertag.linkUrl.trim() || undefined,
+                  };
+                  updateScene(room.id, {
+                    hotspots: [...(room.hotspots || []), tagHotspot],
+                  });
+                  onSelectHotspot(tagId);
+                  setPendingMattertag(null);
+                  toast.success(`Placed Mattertag "${tagHotspot.title}"`);
+                }}
+                className="px-4 py-1.5 rounded-lg bg-[#63D7E8] text-[#090d16] font-bold cursor-pointer"
+              >
+                Save Mattertag
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

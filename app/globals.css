@@ -349,13 +349,17 @@
 .vz-marquee-track {
   display: flex;
   width: max-content;
-  animation: vz-marquee 34s linear infinite;
+  animation: vz-marquee 38s linear infinite;
   will-change: transform;
 }
 
-.vz-marquee-track:hover,
-.vz-marquee-track:focus-within {
-  animation-play-state: paused;
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* =========================================================================

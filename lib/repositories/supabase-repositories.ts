@@ -154,5 +154,63 @@ export function createSupabaseRepositoryFactory() {
         return ga4Base.update(id, mapped);
       },
     },
+    gtmSettings: {
+      async get() {
+        const { data, error } = await getSupabaseAdmin()
+          .from('gtm_settings')
+          .select('*')
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (error) throw new Error(error.message);
+        if (!data) return null;
+        return {
+          id: data.id,
+          containerId: data.container_id,
+          isEnabled: data.is_enabled,
+          defaultRule: data.default_rule || 'include_all',
+          pageRules: Array.isArray(data.page_rules) ? data.page_rules : [],
+          updatedAt: data.updated_at,
+        };
+      },
+      async update(payload: {
+        containerId: string;
+        isEnabled: boolean;
+        defaultRule: 'include_all' | 'exclude_all';
+        pageRules: unknown[];
+      }) {
+        const db = getSupabaseAdmin();
+        const { data: existing } = await db
+          .from('gtm_settings')
+          .select('id')
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        const rowPayload = {
+          container_id: payload.containerId,
+          is_enabled: payload.isEnabled,
+          default_rule: payload.defaultRule,
+          page_rules: payload.pageRules,
+          updated_by: 'super_admin',
+          updated_at: new Date().toISOString(),
+        };
+
+        const query = existing?.id
+          ? db.from('gtm_settings').update(rowPayload).eq('id', existing.id).select('*').single()
+          : db.from('gtm_settings').insert(rowPayload).select('*').single();
+
+        const { data, error } = await query;
+        if (error) throw new Error(error.message);
+        return {
+          id: data.id,
+          containerId: data.container_id,
+          isEnabled: data.is_enabled,
+          defaultRule: data.default_rule || 'include_all',
+          pageRules: Array.isArray(data.page_rules) ? data.page_rules : [],
+          updatedAt: data.updated_at,
+        };
+      },
+    },
   };
 }

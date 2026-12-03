@@ -14,7 +14,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: 'dark',
+  theme: 'system',
   resolvedTheme: 'dark',
   previewThemeId: null,
   setTheme: () => {},
@@ -44,13 +44,13 @@ function applyThemeToDOM(activeId: ThemeId, savedSetting: ThemeId) {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeId>('dark');
+  const [theme, setThemeState] = useState<ThemeId>('system');
   const [previewThemeId, setPreviewThemeId] = useState<ThemeId | null>(null);
   const [systemDark, setSystemDark] = useState(true);
 
   useEffect(() => {
     try {
-      const saved = (localStorage.getItem('viztr-theme') as ThemeId) || 'dark';
+      const saved = (localStorage.getItem('viztr-theme') as ThemeId) || 'system';
       setThemeState(saved);
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
       setSystemDark(mq.matches);

@@ -20,10 +20,26 @@ function makeCrudRepo() {
 
 export function createMockRepositoryFactorySync(): any {
   const repos = new Map<string, any>();
+  let mockGtmSettings = {
+    id: 'mock-gtm-1',
+    containerId: 'GTM-WL2Z8H5C',
+    isEnabled: true,
+    defaultRule: 'include_all' as 'include_all' | 'exclude_all',
+    pageRules: [] as any[],
+  };
   return new Proxy(
-    {},
     {
-      get(_target, prop: string) {
+      gtmSettings: {
+        get: async () => mockGtmSettings,
+        update: async (payload: any) => {
+          mockGtmSettings = { ...mockGtmSettings, ...payload };
+          return mockGtmSettings;
+        },
+      },
+    },
+    {
+      get(target: any, prop: string) {
+        if (prop in target) return target[prop];
         if (prop === 'then' || typeof prop === 'symbol') return undefined;
         if (!repos.has(prop)) repos.set(prop, makeCrudRepo());
         return repos.get(prop);

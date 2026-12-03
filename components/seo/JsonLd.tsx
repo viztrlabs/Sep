@@ -163,6 +163,140 @@ export function ProjectJsonLd(data: ProjectSchema) {
   );
 }
 
+export interface ProfessionalServiceSchema {
+  name?: string;
+  description?: string;
+  url?: string;
+  image?: string;
+  priceRange?: string;
+  areaServed?: string[];
+}
+
+export function ProfessionalServiceJsonLd(data: ProfessionalServiceSchema = {}) {
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': ['ProfessionalService', 'Corporation'],
+    name: data.name || 'VizTR Studio',
+    description:
+      data.description ||
+      'Architectural visualization and interactive spatial computing studio delivering 8K architectural renders, cinema walkthroughs, WebXR experiences, Tabletop AR, Virtual Tours, and VizSplat digital twins.',
+    url: data.url || 'https://viztr.com',
+    image: data.image || 'https://viztr.com/api/og?title=VizTR+Studio&category=Architectural+Visualization+%26+XR',
+    priceRange: data.priceRange || '$$$$',
+    areaServed: data.areaServed || ['Global', 'United States', 'UAE', 'United Kingdom', 'Europe'],
+    knowsAbout: [
+      'Architectural Visualization',
+      'Spatial Computing',
+      'Interactive WebXR',
+      'Virtual Reality Architecture',
+      'Tabletop AR',
+      'VizSplat Radiance Capture',
+    ],
+  };
+
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+    />
+  );
+}
+
+export interface OfferCatalogItem {
+  name: string;
+  description: string;
+  price: string;
+  priceCurrency?: string;
+  url?: string;
+}
+
+export interface OfferCatalogSchema {
+  name?: string;
+  description?: string;
+  url?: string;
+  offers: OfferCatalogItem[];
+}
+
+export function OfferCatalogJsonLd(data: OfferCatalogSchema) {
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: data.name || 'VizTR Architectural Visualization & Spatial Packages',
+    description:
+      data.description ||
+      'Fixed-milestone architectural visualization, WebXR, and spatial computing production packages for luxury real estate developments.',
+    url: data.url || 'https://viztr.com/packages',
+    brand: {
+      '@type': 'Brand',
+      name: 'VizTR Studio',
+    },
+    hasOfferCatalog: {
+      '@type': 'OfferCatalog',
+      name: 'Fixed-Milestone Studio & XR Packages',
+      itemListElement: data.offers.map((offer, index) => ({
+        '@type': 'Offer',
+        position: index + 1,
+        name: offer.name,
+        description: offer.description,
+        price: offer.price,
+        priceCurrency: offer.priceCurrency || 'USD',
+        availability: 'https://schema.org/InStock',
+        ...(offer.url ? { url: offer.url } : {}),
+      })),
+    },
+  };
+
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+    />
+  );
+}
+
+export interface CreativeWorkSchema {
+  name: string;
+  description: string;
+  url: string;
+  image?: string;
+  datePublished?: string;
+  creator?: string;
+  genre?: string;
+  locationCreated?: string;
+}
+
+export function CreativeWorkJsonLd(data: CreativeWorkSchema) {
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': ['CreativeWork', 'VisualArtwork'],
+    name: data.name,
+    description: data.description,
+    url: data.url,
+    ...(data.image ? { image: data.image } : {}),
+    ...(data.datePublished ? { datePublished: data.datePublished } : {}),
+    creator: {
+      '@type': 'Organization',
+      name: data.creator || 'VizTR Studio',
+    },
+    ...(data.genre ? { genre: data.genre } : {}),
+    ...(data.locationCreated
+      ? {
+          locationCreated: {
+            '@type': 'Place',
+            name: data.locationCreated,
+          },
+        }
+      : {}),
+  };
+
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+    />
+  );
+}
+
 export function WebSiteJsonLd(options: { name: string; url: string; searchUrl?: string }) {
   const schema = {
     '@context': 'https://schema.org',

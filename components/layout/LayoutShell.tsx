@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import { MessagingAgent } from '@/components/ui/MessagingAgent';
+import FrontendLiveEditBar from '@/components/admin/live-editor/FrontendLiveEditBar';
 
 export default function LayoutShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
@@ -16,15 +17,16 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
     pathname.startsWith('/client-dashboard');
   const isTourBuilder = pathname.startsWith('/xr-world/virtual-tour/tour-builder');
   const isTourEditor = pathname.startsWith('/xr-world/virtual-tour/editor');
+  const isVirtualTour = pathname.startsWith('/virtual-tour/');
   const isExperience =
     pathname === '/explore' ||
     pathname.startsWith('/explore/') ||
     pathname === '/experience' ||
     pathname.startsWith('/experience/');
   const isPublicPage =
-    !isEditor && !isDashboard && !isTourBuilder && !isTourEditor && !isExperience;
+    !isEditor && !isDashboard && !isTourBuilder && !isTourEditor && !isExperience && !isVirtualTour;
 
-  if (isEditor || isDashboard || isTourBuilder || isTourEditor || isExperience) {
+  if (isEditor || isDashboard || isTourBuilder || isTourEditor || isExperience || isVirtualTour) {
     return <>{children}</>;
   }
 
@@ -42,6 +44,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
       </div>
       <Footer />
       {isPublicPage && <MessagingAgent />}
+      {isPublicPage && <FrontendLiveEditBar />}
     </>
   );
 }

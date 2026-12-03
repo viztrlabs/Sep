@@ -20,6 +20,8 @@ import {
   NumberInput,
 } from './inspector-fields';
 import { getViewportView } from '@/lib/tour-builder/viewportView';
+import { interceptBase64AndUpload, isBase64ImageUrl } from '@/lib/tour-builder/media-upload';
+import { tourToast as toast } from '@/lib/tourToast';
 
 interface InspectorPanelProps {
   roomId: string;
@@ -83,7 +85,21 @@ export function InspectorPanel({ roomId }: InspectorPanelProps) {
           <Field label="Image URL">
             <TextInput
               value={room.url}
-              onChange={(v) => updateScene(room.id, { url: v })}
+              onChange={(v) => {
+                if (isBase64ImageUrl(v)) {
+                  toast.info('Uploading pasted panorama image to media library...');
+                  void interceptBase64AndUpload(v, room.name || 'panorama')
+                    .then((cdnUrl) => {
+                      updateScene(room.id, { url: cdnUrl, thumbnailUrl: cdnUrl });
+                      toast.success('Panorama uploaded and linked to CDN/static URL.');
+                    })
+                    .catch((err) => {
+                      toast.error(err instanceof Error ? err.message : 'Panorama upload failed');
+                    });
+                  return;
+                }
+                updateScene(room.id, { url: v });
+              }}
               placeholder="https://..."
             />
           </Field>

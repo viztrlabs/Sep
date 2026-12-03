@@ -62,7 +62,7 @@ import {
   FolderOpen
 } from 'lucide-react';
 
-type CMSTab =
+export type CMSTab =
   | 'pages'
   | 'blog'
   | 'services'
@@ -75,11 +75,15 @@ type CMSTab =
   | 'social'
   | 'forms';
 
-export default function SuperAdminCMSManager() {
+export default function SuperAdminCMSManager({
+  initialTab = 'pages',
+}: {
+  initialTab?: CMSTab;
+} = {}) {
   const { showToast } = useAppStore();
   const cms = useCMSStore();
 
-  const [activeTab, setActiveTab] = useState<CMSTab>('pages');
+  const [activeTab, setActiveTab] = useState<CMSTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modals / Editor States
@@ -128,8 +132,13 @@ export default function SuperAdminCMSManager() {
           themeCustomization: state.themeCustomization,
           navigationMenu: state.navigationMenu,
           socialLinks: state.socialLinks,
+          pages: state.pages,
+          blogPosts: state.blogPosts,
+          services: state.services,
           packages: state.packages,
+          projects: state.projects,
           testimonials: state.testimonials,
+          mediaItems: state.mediaLibrary,
           formSettings: state.formSettings,
           builderElements: state.builderElements,
         }),

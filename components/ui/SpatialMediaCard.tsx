@@ -57,7 +57,7 @@ export default function SpatialMediaCard({
         delay: Math.min(index * 0.05, 0.25),
         ease: [0.16, 1, 0.3, 1],
       }}
-      className={`vz-media-card group rounded-2xl ${aspectClass} w-full h-full flex flex-col justify-end select-none ${className}`}
+      className={`vz-media-card group rounded-2xl ${aspectClass} min-h-[320px] sm:min-h-[340px] w-full h-full flex flex-col justify-end select-none ${className}`}
     >
       {/* Full-bleed edge-to-edge visual layer */}
       <div className="absolute inset-0 w-full h-full overflow-hidden bg-[#151A1F]">
@@ -87,16 +87,8 @@ export default function SpatialMediaCard({
         />
       </div>
 
-      {/* Subtle corner arrow cue on hover */}
-      <div
-        className="absolute top-5 right-5 z-20 w-9 h-9 rounded-full border border-white/25 bg-[#101316]/60 backdrop-blur-md text-[#F3F0E9] flex items-center justify-center transition-all duration-200 group-hover:bg-[#63D7E8] group-hover:border-[#63D7E8] group-hover:text-[#101316] group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-        aria-hidden="true"
-      >
-        <ArrowUpRight className="w-4 h-4" />
-      </div>
-
       {/* Foreground Content + Smooth Hover Reveal Overlay */}
-      <div className="relative z-20 p-6 sm:p-7 flex flex-col justify-end gap-2.5 text-[#F3F0E9]">
+      <div className="relative z-20 p-5 sm:p-6 flex flex-col justify-end gap-2 text-[#F3F0E9]">
         {(kicker || (meta && meta.length > 0)) && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-[#D5DDE3]">
             {kicker && <span className="text-[#63D7E8] font-semibold">{kicker}</span>}

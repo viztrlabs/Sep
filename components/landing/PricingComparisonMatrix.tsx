@@ -34,21 +34,21 @@ const COMPARISON_ROWS: ComparisonRow[] = [
     flagship: '90s Director Cut + Social Cuts',
   },
   {
-    feature: 'Interactive 16K 360° Virtual Tour',
+    feature: 'Navigable 360° Tour with Floorplan Radar',
     category: 'Deliverable Formats',
     essential: false,
     developer: 'Included (Browser & QR)',
     flagship: 'Multi-Floor + Floorplan Radar',
   },
   {
-    feature: 'Real-Time WebXR / WebAR (GLB + USDZ)',
+    feature: 'Interactive Web 3D & Tabletop AR (Instant QR)',
     category: 'Deliverable Formats',
     essential: false,
     developer: 'Optional Add-On',
-    flagship: 'Included (iOS Quick Look + WebXR)',
+    flagship: 'Included (Web 3D + Tabletop AR)',
   },
   {
-    feature: 'Gaussian Splats (VizSplat)',
+    feature: 'Radiance Site Capture',
     category: 'Deliverable Formats',
     essential: false,
     developer: false,
@@ -102,8 +102,8 @@ const DELIVERABLE_OPTIONS: Array<{
     baseMin: 5800,
     baseMax: 8400,
   },
-  { id: 'virtual-tour', label: '360° Tour', spec: '16K Three.js SPHR + 60fps Radar', baseMin: 3400, baseMax: 5200 },
-  { id: 'webxr', label: 'Real-Time WebXR', spec: 'Interactive 3D + QR WebAR', baseMin: 6800, baseMax: 10500 },
+  { id: 'virtual-tour', label: '360° Tour', spec: 'Navigable 360° Tour with Floorplan Radar', baseMin: 3400, baseMax: 5200 },
+  { id: 'webxr', label: 'Interactive Web 3D', spec: 'Browser 3D & Instant QR Tabletop AR', baseMin: 6800, baseMax: 10500 },
 ];
 
 function formatUsd(value: number): string {
@@ -306,7 +306,7 @@ export default function PricingComparisonMatrix({ packages }: PricingComparisonM
           <table className="w-full min-w-[760px] text-left border-collapse">
             <thead>
               <tr className="border-b border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]/60">
-                <th className="py-4 px-6 text-xs font-semibold text-[var(--vz-text-secondary)] w-[31%]">
+                <th className="sticky left-0 z-20 bg-[var(--vz-bg-canvas)] py-4 px-6 text-xs font-semibold text-[var(--vz-text-secondary)] w-[31%] border-r border-[var(--vz-border)]">
                   Specification &amp; Deliverable
                 </th>
                 <th className="py-4 px-5 text-xs font-semibold text-[var(--vz-text-primary)] w-[23%]">
@@ -335,7 +335,7 @@ export default function PricingComparisonMatrix({ packages }: PricingComparisonM
             <tbody className="divide-y divide-[var(--vz-border)]">
               {COMPARISON_ROWS.map((row) => (
                 <tr key={row.feature} className="hover:bg-[var(--vz-bg-canvas)]/40 transition-colors">
-                  <td className="py-3.5 px-6">
+                  <td className="sticky left-0 z-10 bg-[var(--vz-bg-surface)] py-3.5 px-6 border-r border-[var(--vz-border)]">
                     <div className="text-sm font-medium text-[var(--vz-text-primary)]">{row.feature}</div>
                     <div className="text-[11px] text-[var(--vz-text-tertiary)]">{row.category}</div>
                   </td>
@@ -377,7 +377,7 @@ export default function PricingComparisonMatrix({ packages }: PricingComparisonM
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--vz-text-primary)]">
                 <Building2 className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
-                <span>01. Project Type</span>
+                <span>Project Type</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {PROJECT_TYPES.map((type) => {
@@ -406,7 +406,7 @@ export default function PricingComparisonMatrix({ packages }: PricingComparisonM
               <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--vz-text-primary)]">
                 <span className="flex items-center gap-2">
                   <Layers className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
-                  <span>02. Deliverables Needed</span>
+                  <span>Deliverables Needed</span>
                 </span>
                 <span className="font-mono text-[11px] font-normal text-[var(--vz-text-tertiary)]">
                   Select one or more formats
@@ -446,7 +446,7 @@ export default function PricingComparisonMatrix({ packages }: PricingComparisonM
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--vz-text-primary)]">
                 <Clock className="w-3.5 h-3.5 text-[var(--vz-accent)]" />
-                <span>03. Target Timeline</span>
+                <span>Target Timeline</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {[
@@ -500,9 +500,12 @@ export default function PricingComparisonMatrix({ packages }: PricingComparisonM
                 <span className="font-medium text-[var(--vz-text-primary)]">{estimate.typeLabel}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--vz-text-tertiary)]">Formats Selected</span>
-                <span className="font-mono font-semibold text-[var(--vz-text-primary)] tabular-nums">
-                  {selectedDeliverables.length} deliverables
+                <span className="text-[var(--vz-text-tertiary)]">Selected Scope</span>
+                <span className="font-medium text-[var(--vz-text-primary)] text-right">
+                  {selectedDeliverables
+                    .map((id) => DELIVERABLE_OPTIONS.find((d) => d.id === id)?.label)
+                    .filter(Boolean)
+                    .join(', ')}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -520,6 +523,18 @@ export default function PricingComparisonMatrix({ packages }: PricingComparisonM
             <Link
               href={estimate.quoteHref}
               prefetch={false}
+              onClick={(e) => {
+                const target = document.getElementById('quote-brief');
+                if (target) {
+                  e.preventDefault();
+                  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  window.dispatchEvent(
+                    new CustomEvent('viztr:autofill-quote', {
+                      detail: { href: estimate.quoteHref },
+                    })
+                  );
+                }
+              }}
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] font-display font-bold text-sm hover:opacity-90 transition-opacity whitespace-nowrap"
             >
               <span>Auto-Fill Quote Request</span>

@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
-import { ChevronDown, Menu, X, Sun, Moon, ArrowUpRight } from 'lucide-react';
+import { ChevronDown, Menu, X, ArrowUpRight, Sun, Moon } from 'lucide-react';
 import { useTheme } from '@/lib/theme-provider';
 import { useCMSStore, sanitizeSafeUrl } from '@/lib/cms-store';
 import { STUDIO_SERVICES, XR_WORLD_SERVICES } from '@/data/viztr-catalog';
@@ -12,7 +12,7 @@ import { ViztrLogoMark } from '@/components/ui/Logo';
 
 export default function Header() {
   const pathname = usePathname() || '/';
-  const { resolvedTheme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const cmsNavMenu = useCMSStore((s) => s.navigationMenu);
   const [mounted, setMounted] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -31,10 +31,6 @@ export default function Header() {
     setOpenDropdown(null);
     setMobileOpen(false);
   }, [pathname]);
-
-  const toggleTheme = () => {
-    setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
-  };
 
   const navLinkClass = (active: boolean) =>
     `text-sm font-medium transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 ${
@@ -122,9 +118,9 @@ export default function Header() {
               }
 
               const dropdownTitle = isStudio
-                ? 'VizTR Studio · 2 Services'
+                ? 'VizTR Studio'
                 : isXr
-                ? 'VizTR XR World · 5 Services'
+                ? 'VizTR XR World'
                 : item.label;
 
               return (
@@ -164,7 +160,7 @@ export default function Header() {
                               href={safeUrl}
                               className="text-xs font-semibold text-[var(--vz-accent)] hover:underline"
                             >
-                              Overview
+                              {isStudio ? 'VizTR Studio' : isXr ? 'VizTR XR World' : item.label}
                             </Link>
                           </div>
 
@@ -177,7 +173,7 @@ export default function Header() {
                                 >
                                   <div>
                                     <div className="text-sm font-semibold text-[var(--vz-text-primary)] group-hover:text-[var(--vz-accent)] transition-colors">
-                                      {svc.number}. {svc.title}
+                                      {svc.title}
                                     </div>
                                     <div className="text-xs text-[var(--vz-text-secondary)] line-clamp-1 mt-0.5">
                                       {svc.disciplines
@@ -197,10 +193,10 @@ export default function Header() {
                                 >
                                   <div>
                                     <div className="text-sm font-semibold text-[var(--vz-text-primary)] group-hover:text-[var(--vz-accent)] transition-colors">
-                                      {svc.number}. {svc.title}
+                                      {svc.title}
                                     </div>
                                     <div className="text-xs text-[var(--vz-text-secondary)] line-clamp-1 mt-0.5">
-                                      {svc.engineOrTool}
+                                      {svc.subtitle}
                                     </div>
                                   </div>
                                   <ArrowUpRight className="w-3.5 h-3.5 text-[var(--vz-text-secondary)] group-hover:text-[var(--vz-accent)] mt-1 shrink-0" />
@@ -228,26 +224,34 @@ export default function Header() {
           )}
         </nav>
 
-        {/* Zone 3: Theme Icon + Single Primary CTA + Mobile Trigger */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Auto-Detect Theme Toggle + Primary CTA + Mobile Trigger */}
+        <div className="inline-flex items-center gap-3 shrink-0">
           <button
             type="button"
-            onClick={toggleTheme}
+            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
             aria-label={
-              resolvedTheme === 'dark'
-                ? 'Switch to Warm Ivory light mode'
-                : 'Switch to Obsidian Spatial dark mode'
+              theme === 'system'
+                ? `Toggle theme (currently auto-detected ${resolvedTheme})`
+                : `Toggle theme (currently ${resolvedTheme})`
             }
-            title={resolvedTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="w-10 h-10 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] text-[var(--vz-text-primary)] hover:border-[var(--vz-accent)] hover:text-[var(--vz-accent)] transition-colors inline-flex items-center justify-center cursor-pointer shrink-0"
+            title={
+              theme === 'system'
+                ? `Auto-detected ${resolvedTheme === 'dark' ? 'Dark' : 'Light'} Mode — click to switch`
+                : `Switch to ${resolvedTheme === 'dark' ? 'Light' : 'Dark'} Mode`
+            }
+            className="w-9 h-9 rounded-full border border-[var(--vz-border)] bg-[var(--vz-bg-surface)]/75 hover:bg-[var(--vz-bg-elevated)] hover:border-[var(--vz-accent)]/60 backdrop-blur-sm flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
-            {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            {resolvedTheme === 'dark' ? (
+              <Moon className="w-4 h-4 text-cyan-400" />
+            ) : (
+              <Sun className="w-4 h-4 text-amber-400" />
+            )}
           </button>
 
           <Link
             href="/request-quote"
             prefetch={false}
-            className="hidden sm:inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[var(--vz-accent)] hover:bg-[var(--vz-accent-hover)] text-[var(--vz-accent-fg)] text-sm font-semibold shadow-sm transition-colors whitespace-nowrap shrink-0"
           >
             Request Quote
           </Link>
@@ -277,14 +281,14 @@ export default function Header() {
             <div className="vz-container py-6 space-y-6">
               <div>
                 <div className="text-xs font-semibold text-[var(--vz-text-secondary)] mb-2">
-                  VizTR Studio · 2 Services
+                  VizTR Studio
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   <Link
                     href="/studio"
                     className="px-3 py-2.5 rounded-lg text-sm font-semibold text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-surface)]"
                   >
-                    Studio Overview
+                    VizTR Studio
                   </Link>
                   {STUDIO_SERVICES.map((svc) => (
                     <Link
@@ -300,14 +304,14 @@ export default function Header() {
 
               <div>
                 <div className="text-xs font-semibold text-[var(--vz-text-secondary)] mb-2">
-                  VizTR XR World · 5 Services
+                  VizTR XR World
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   <Link
                     href="/xr-world"
                     className="px-3 py-2.5 rounded-lg text-sm font-semibold text-[var(--vz-text-primary)] hover:bg-[var(--vz-bg-surface)]"
                   >
-                    XR World Overview
+                    VizTR XR World
                   </Link>
                   {XR_WORLD_SERVICES.map((svc) => (
                     <Link

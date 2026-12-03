@@ -153,7 +153,7 @@ export default function Footer() {
             <ul className="space-y-2.5 text-sm">
               <li>
                 <Link href="/studio" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
-                  Studio Overview
+                  VizTR Studio
                 </Link>
               </li>
               {STUDIO_SERVICES.map((svc) => (
@@ -174,7 +174,7 @@ export default function Footer() {
             <ul className="space-y-2.5 text-sm">
               <li>
                 <Link href="/xr-world" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
-                  XR World Overview
+                  VizTR XR World
                 </Link>
               </li>
               {XR_WORLD_SERVICES.map((svc) => (

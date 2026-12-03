@@ -3,6 +3,9 @@ export {
   ServiceJsonLd,
   BlogPostingJsonLd,
   ProjectJsonLd,
+  ProfessionalServiceJsonLd,
+  OfferCatalogJsonLd,
+  CreativeWorkJsonLd,
   WebSiteJsonLd,
   generateMetadata,
 } from './JsonLd';
@@ -11,5 +14,9 @@ export type {
   ServiceSchema,
   BlogPostingSchema,
   ProjectSchema,
+  ProfessionalServiceSchema,
+  OfferCatalogItem,
+  OfferCatalogSchema,
+  CreativeWorkSchema,
   PageMetadata,
 } from './JsonLd';

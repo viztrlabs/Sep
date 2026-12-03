@@ -25,6 +25,7 @@ import {
   type ArchitecturalFinishVariant,
 } from '@/lib/xr/iwsdk-spatial-ui';
 import { MultiFormatSpatialModelLoader } from '@/lib/xr/spatial-model-loader';
+import { clampTextureToMaxGpuSize } from '@/lib/xr/texture-clamp';
 
 export type { VRSceneLayerMode, ArchitecturalFinishVariant };
 export type SpatialLightingMode = 'twilight' | 'golden' | 'clay';
@@ -1424,12 +1425,13 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
               tex.dispose();
               return;
             }
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.minFilter = THREE.LinearFilter;
-            tex.magFilter = THREE.LinearFilter;
+            const safeTex = clampTextureToMaxGpuSize(tex, renderer);
+            safeTex.colorSpace = THREE.SRGBColorSpace;
+            safeTex.minFilter = THREE.LinearFilter;
+            safeTex.magFilter = THREE.LinearFilter;
             const prev = vrPanoramaTex;
-            vrPanoramaTex = tex;
-            vrPanoramaMat.map = tex;
+            vrPanoramaTex = safeTex;
+            vrPanoramaMat.map = safeTex;
             vrPanoramaMat.needsUpdate = true;
             if (prev) prev.dispose();
             panoramaReady = true;
@@ -3306,8 +3308,8 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#090D16]/85 via-transparent to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 text-xs text-[#D6DADF] flex items-center justify-between">
-            <span>Interactive 3D preview requires WebGL2</span>
-            <span className="font-mono text-[#63D7E8]">Static Fallback</span>
+            <span>Interactive 3D preview requires hardware graphics acceleration</span>
+            <span className="font-mono text-[#63D7E8]">Static Preview</span>
           </div>
         </div>
       );

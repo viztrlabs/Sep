@@ -1,6 +1,7 @@
 'use client';
 
 import * as THREE from 'three';
+import { clampTextureToMaxGpuSize } from '@/lib/xr/texture-clamp';
 
 export interface PanoramaCoords {
   yaw: number;   // radians, 0 = -Z, +PI/2 = +X
@@ -197,8 +198,11 @@ export class ThreePanoramaEngine {
     }
   }
 
+  private pointerDownPos = { x: 0, y: 0 };
+
   private handlePointerDown = (e: PointerEvent) => {
     this.lastInteractionTs = performance.now();
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
     this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       this.renderer.domElement.setPointerCapture(e.pointerId);
@@ -217,7 +221,13 @@ export class ThreePanoramaEngine {
   };
 
   private handlePointerMove = (e: PointerEvent) => {
-    if (!this.activePointers.has(e.pointerId)) return;
+    if (!this.activePointers.has(e.pointerId)) {
+      if (!this.isDragging && this.floorRingVisuals.length > 0) {
+        const hit = this.raycastFloorRing(e.clientX, e.clientY);
+        this.setHoveredFloorRing(hit?.id ?? null);
+      }
+      return;
+    }
     this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (this.activePointers.size === 2) {
@@ -254,6 +264,18 @@ export class ThreePanoramaEngine {
   };
 
   private handlePointerUp = (e: PointerEvent) => {
+    const distMoved = Math.hypot(
+      e.clientX - this.pointerDownPos.x,
+      e.clientY - this.pointerDownPos.y
+    );
+    if (distMoved < 6 && this.floorRingVisuals.length > 0) {
+      const hitRing = this.raycastFloorRing(e.clientX, e.clientY);
+      if (hitRing) {
+        this.dollyToDisc(hitRing, (targetRoomId) => {
+          this.floorRingClickListeners.forEach((cb) => cb(targetRoomId));
+        });
+      }
+    }
     this.activePointers.delete(e.pointerId);
     try {
       if (this.renderer.domElement.hasPointerCapture(e.pointerId)) {
@@ -325,6 +347,7 @@ export class ThreePanoramaEngine {
         Math.abs(this.fov - prevFov) > 1e-5;
 
       this.applyCameraOrientation();
+      this.updateRingsAnimation(now);
       this.renderer.render(this.scene, this.camera);
       this.updateHotspotPositions();
 
@@ -353,47 +376,443 @@ export class ThreePanoramaEngine {
     this.viewListeners.forEach((cb) => cb(snapshot));
   }
 
-  public loadImage(url: string): Promise<void> {
-    return new Promise((resolve, reject) => {
+  private createProceduralGridTexture(label?: string): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = 'rgba(99, 215, 232, 0.25)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= canvas.width; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= canvas.height; y += 64) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(99, 215, 232, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(0, canvas.height / 2);
+      ctx.lineTo(canvas.width, canvas.height / 2);
+      ctx.stroke();
+      if (label) {
+        ctx.fillStyle = '#63D7E8';
+        ctx.font = 'bold 26px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, canvas.width / 2, canvas.height / 2 - 18);
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  public loadImage(url: string, label?: string): Promise<void> {
+    return new Promise((resolve) => {
       if (this.disposed) {
         resolve();
         return;
       }
-      if (!url) {
+
+      let settled = false;
+      const applyFallbackGrid = (reason?: string) => {
+        if (settled || this.disposed) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        if (reason) console.warn(`[TourEngine] ${reason}`);
+        const gridTex = this.createProceduralGridTexture(label || url);
+        const prev = this.currentTexture;
+        this.currentTexture = gridTex;
+        this.sphereMat.map = gridTex;
+        this.sphereMat.needsUpdate = true;
+        if (prev) prev.dispose();
+        this.renderer.render(this.scene, this.camera);
         resolve();
+      };
+
+      if (!url || url.trim() === '') {
+        applyFallbackGrid();
         return;
       }
-      this.textureLoader.load(
-        url,
-        (tex) => {
-          if (this.disposed) {
-            tex.dispose();
-            resolve();
-            return;
-          }
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.minFilter = THREE.LinearFilter;
-          tex.magFilter = THREE.LinearFilter;
-          tex.generateMipmaps = false;
 
-          const prev = this.currentTexture;
-          this.currentTexture = tex;
-          this.sphereMat.map = tex;
-          this.sphereMat.needsUpdate = true;
-          if (prev) prev.dispose();
-          this.renderer.render(this.scene, this.camera);
-          resolve();
-        },
-        undefined,
-        (err) => {
-          reject(err instanceof Error ? err : new Error(`Failed to load panorama: ${url}`));
-        }
-      );
+      const timer = setTimeout(() => {
+        applyFallbackGrid(`Texture load timed out (4s) for ${url}. Falling back to procedural grid.`);
+      }, 4000);
+
+      const loadWithFallback = (targetUrl: string, allowSupabaseRetry: boolean) => {
+        this.textureLoader.load(
+          targetUrl,
+          (tex) => {
+            if (settled) {
+              tex.dispose();
+              return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            if (this.disposed) {
+              tex.dispose();
+              resolve();
+              return;
+            }
+            const safeTex = clampTextureToMaxGpuSize(tex, this.renderer);
+            safeTex.colorSpace = THREE.SRGBColorSpace;
+            safeTex.minFilter = THREE.LinearFilter;
+            safeTex.magFilter = THREE.LinearFilter;
+            safeTex.generateMipmaps = false;
+
+            const prev = this.currentTexture;
+            this.currentTexture = safeTex;
+            this.sphereMat.map = safeTex;
+            this.sphereMat.needsUpdate = true;
+            if (prev) prev.dispose();
+            this.renderer.render(this.scene, this.camera);
+            resolve();
+          },
+          undefined,
+          () => {
+            if (allowSupabaseRetry && targetUrl.startsWith('/uploads/')) {
+              const filename = targetUrl.replace(/^\/uploads\//, '');
+              const supabaseUrl = `https://naludjmicbqcagrlsrba.supabase.co/storage/v1/object/public/viztr-assets/${filename}`;
+              loadWithFallback(supabaseUrl, false);
+              return;
+            }
+            applyFallbackGrid(`Texture load failed for ${targetUrl}. Falling back to procedural grid.`);
+          }
+        );
+      };
+
+      loadWithFallback(url, true);
     });
+  }
+
+  private measurementLine: THREE.Line | null = null;
+  private floorRingClickListeners = new Set<(targetRoomId: string) => void>();
+
+  public onFloorRingClick(listener: (targetRoomId: string) => void): () => void {
+    this.floorRingClickListeners.add(listener);
+    return () => {
+      this.floorRingClickListeners.delete(listener);
+    };
+  }
+
+  public raycastFloorRing(clientX: number, clientY: number) {
+    if (this.disposed || this.floorRingVisuals.length === 0) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(ndc, this.camera);
+    const targets: THREE.Object3D[] = [];
+    for (const v of this.floorRingVisuals) {
+      targets.push(v.coreMesh, v.borderMesh);
+    }
+    const hits = raycaster.intersectObjects(targets, false);
+    if (hits.length === 0) return null;
+    return (
+      this.floorRingVisuals.find(
+        (v) => v.coreMesh === hits[0].object || v.borderMesh === hits[0].object
+      ) ?? null
+    );
+  }
+
+  private floorRingVisuals: Array<{
+    id: string;
+    group: THREE.Group;
+    coreMesh: THREE.Mesh;
+    borderMesh: THREE.Mesh;
+    rippleMesh: THREE.Mesh;
+    selectionOutlineMesh: THREE.Mesh;
+    targetRoomId: string;
+    targetYaw: number;
+    targetPitch: number;
+  }> = [];
+
+  public createFloorRing(
+    position: THREE.Vector3,
+    targetRoomId: string,
+    targetYaw = 0,
+    targetPitch = 0,
+    id = `ring-${Date.now()}`
+  ): THREE.Group {
+    const ringGroup = new THREE.Group();
+    ringGroup.position.copy(position);
+    ringGroup.position.y = -1.6;
+
+    const coreGeo = new THREE.CircleGeometry(0.36, 48);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.3,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    coreMesh.rotation.x = -Math.PI / 2;
+
+    const borderGeo = new THREE.RingGeometry(0.34, 0.38, 48);
+    const borderMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const borderMesh = new THREE.Mesh(borderGeo, borderMat);
+    borderMesh.rotation.x = -Math.PI / 2;
+
+    const rippleGeo = new THREE.RingGeometry(0.38, 0.42, 48);
+    const rippleMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const rippleMesh = new THREE.Mesh(rippleGeo, rippleMat);
+    rippleMesh.rotation.x = -Math.PI / 2;
+    rippleMesh.visible = false;
+
+    const outlineGeo = new THREE.RingGeometry(0.42, 0.48, 48);
+    const outlineMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const selectionOutlineMesh = new THREE.Mesh(outlineGeo, outlineMat);
+    selectionOutlineMesh.rotation.x = -Math.PI / 2;
+    selectionOutlineMesh.visible = false;
+
+    ringGroup.add(coreMesh, borderMesh, rippleMesh, selectionOutlineMesh);
+    this.scene.add(ringGroup);
+
+    this.floorRingVisuals.push({
+      id,
+      group: ringGroup,
+      coreMesh,
+      borderMesh,
+      rippleMesh,
+      selectionOutlineMesh,
+      targetRoomId,
+      targetYaw,
+      targetPitch,
+    });
+
+    return ringGroup;
+  }
+
+  public setHoveredFloorRing(ringId: string | null): void {
+    for (const r of this.floorRingVisuals) {
+      const isHov = ringId !== null && r.id === ringId;
+      r.group.scale.set(isHov ? 1.08 : 1, 1, isHov ? 1.08 : 1);
+      (r.coreMesh.material as THREE.MeshBasicMaterial).opacity = isHov ? 0.6 : 0.3;
+    }
+    if (!this.disposed) {
+      this.renderer.domElement.style.cursor = ringId ? 'pointer' : '';
+    }
+  }
+
+  public dollyToDisc(
+    disc: { group: THREE.Group; targetRoomId: string },
+    onSceneSwitch: (targetRoomId: string) => void
+  ): void {
+    if (this.disposed) return;
+    const startPos = this.camera.position.clone();
+    const targetPos = new THREE.Vector3(
+      disc.group.position.x * 0.75,
+      startPos.y,
+      disc.group.position.z * 0.75
+    );
+    const duration = 650;
+    const startTime = performance.now();
+    let crossfaded = false;
+
+    const easeInOutCubic = (t: number) =>
+      t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+    const animateDolly = (now: number) => {
+      if (this.disposed) return;
+      const elapsed = now - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      const eased = easeInOutCubic(progress);
+
+      this.camera.position.lerpVectors(startPos, targetPos, eased);
+
+      if (progress >= 0.6 && !crossfaded) {
+        crossfaded = true;
+        onSceneSwitch(disc.targetRoomId);
+      }
+
+      if (progress < 1) {
+        requestAnimationFrame(animateDolly);
+      } else {
+        this.camera.position.set(0, 0, 0);
+      }
+    };
+
+    requestAnimationFrame(animateDolly);
+  }
+
+  public setSelectedFloorRing(ringId: string | null): void {
+    for (const r of this.floorRingVisuals) {
+      const isSel = ringId !== null && r.id === ringId;
+      r.selectionOutlineMesh.visible = isSel;
+      r.group.scale.set(isSel ? 1.2 : 1, 1, isSel ? 1.2 : 1);
+      (r.borderMesh.material as THREE.MeshBasicMaterial).color.setHex(
+        isSel ? 0xf59e0b : 0xffffff
+      );
+    }
+  }
+
+  public clearFloorRings(): void {
+    for (const item of this.floorRingVisuals) {
+      this.scene.remove(item.group);
+      item.group.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.geometry.dispose();
+          if (Array.isArray(child.material)) {
+            child.material.forEach((m) => m.dispose());
+          } else {
+            child.material.dispose();
+          }
+        }
+      });
+    }
+    this.floorRingVisuals = [];
+  }
+
+  public syncSceneFloorRings(
+    hotspots: Array<{ id?: string; targetSceneId?: string; yaw: number; pitch: number }>
+  ): void {
+    this.clearFloorRings();
+    for (const h of hotspots) {
+      if (!h.targetSceneId) continue;
+      const radius = 2.5;
+      const x = Math.sin(h.yaw) * radius;
+      const z = -Math.cos(h.yaw) * radius;
+      this.createFloorRing(
+        new THREE.Vector3(x, -1.6, z),
+        h.targetSceneId,
+        h.yaw,
+        h.pitch,
+        h.id
+      );
+    }
+  }
+
+  private updateRingsAnimation(nowMs: number): void {
+    if (this.floorRingVisuals.length === 0) return;
+    const wave = (nowMs * 0.0012) % 1;
+    const scale = 1 + wave * 0.6;
+    const opacity = 0.55 * (1 - wave);
+    for (const item of this.floorRingVisuals) {
+      item.rippleMesh.scale.set(scale, scale, 1);
+      (item.rippleMesh.material as THREE.MeshBasicMaterial).opacity = opacity;
+    }
+  }
+
+  public setCameraMode(mode: 'walkthrough' | 'dollhouse' | 'floorplan') {
+    if (this.disposed) return;
+    if (mode === 'walkthrough') {
+      this.camera.position.set(0, 0, 0);
+      this.setView({ fov: (75 * Math.PI) / 180 }, true);
+    } else if (mode === 'dollhouse') {
+      this.camera.position.set(0, 16, 24);
+      this.camera.lookAt(0, 0, 0);
+      this.setView({ fov: (35 * Math.PI) / 180 }, true);
+    } else if (mode === 'floorplan') {
+      this.camera.position.set(0, 30, 0);
+      this.targetPitch = -Math.PI / 2;
+      this.pitch = -Math.PI / 2;
+      this.camera.lookAt(0, 0, 0);
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  public raycastFloor(clientX: number, clientY: number): THREE.Vector3 | null {
+    if (this.disposed) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(ndc, this.camera);
+    const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1.6);
+    const target = new THREE.Vector3();
+    return raycaster.ray.intersectPlane(floorPlane, target);
+  }
+
+  public raycastSphere(clientX: number, clientY: number): [number, number, number] | null {
+    if (this.disposed) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(ndc, this.camera);
+    const hits = raycaster.intersectObjects(this.scene.children, false);
+    if (hits.length > 0) {
+      const p = hits[0].point;
+      return [p.x, p.y, p.z];
+    }
+    return null;
+  }
+
+  public setMeasurementLine(
+    p1: [number, number, number] | null,
+    p2: [number, number, number] | null
+  ) {
+    if (this.measurementLine) {
+      this.scene.remove(this.measurementLine);
+      this.measurementLine.geometry.dispose();
+      (this.measurementLine.material as THREE.Material).dispose();
+      this.measurementLine = null;
+    }
+    if (p1 && p2) {
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(p1[0], p1[1], p1[2]),
+        new THREE.Vector3(p2[0], p2[1], p2[2]),
+      ]);
+      const mat = new THREE.LineBasicMaterial({ color: 0x63d7e8 });
+      this.measurementLine = new THREE.Line(geo, mat);
+      this.scene.add(this.measurementLine);
+    }
+    if (!this.disposed) {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   public getView(): PanoramaViewParams {
     return { yaw: this.yaw, pitch: this.pitch, fov: this.fov };
+  }
+
+  public glideTo(targetYaw: number, targetPitch = 0): Promise<void> {
+    return new Promise((resolve) => {
+      this.targetYaw = targetYaw;
+      this.targetPitch = targetPitch;
+      this.targetFov = Math.max(this.limits.minFovRad, this.fov * 0.82);
+      setTimeout(() => {
+        this.targetFov = this.fov;
+        resolve();
+      }, 280);
+    });
   }
 
   public setView(params: Partial<PanoramaViewParams>, immediate = true) {
@@ -594,6 +1013,7 @@ export class ThreePanoramaEngine {
     dom.removeEventListener('webglcontextrestored', this.handleContextRestored);
 
     this.clearHotspots();
+    this.clearFloorRings();
     this.hotspotOverlay.remove();
     this.viewListeners.clear();
     this.contextRestoredListeners.clear();

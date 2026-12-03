@@ -35,7 +35,7 @@ export default function FeaturedSpatialShowcaseCard({
   const [live3DActive, setLive3DActive] = useState(false);
 
   return (
-    <article className="lg:col-span-2 rounded-2xl border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+    <article className="md:col-span-2 rounded-2xl border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
       {/* Interactive Visual / Embedded 3D Canvas */}
       <div className="lg:col-span-7 relative aspect-[16/10] lg:aspect-auto lg:min-h-[380px] bg-[#101316] overflow-hidden">
         {live3DActive ? (
@@ -72,7 +72,7 @@ export default function FeaturedSpatialShowcaseCard({
               </button>
 
               <span className="px-2.5 py-1.5 rounded-md bg-[#101316]/85 border border-white/15 text-[11px] font-mono text-[#D6DADF]">
-                Zero-Install WebGL2 · Click to Inspect
+                Interactive 3D · Click to Inspect
               </span>
             </div>
           </>
@@ -142,7 +142,7 @@ export default function FeaturedSpatialShowcaseCard({
             </button>
           </div>
 
-          <div className="flex items-center justify-between pt-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pt-2 text-xs">
             <Link
               href={`/portfolio/${project.id}`}
               prefetch={false}

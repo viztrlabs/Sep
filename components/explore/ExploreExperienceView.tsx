@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import * as THREE from 'three';
+import { clampTextureToMaxGpuSize } from '@/lib/xr/texture-clamp';
 import {
   ArrowLeft,
   Box,
@@ -1086,9 +1087,13 @@ function VirtualTourCanvasView() {
 
     const textureLoader = new THREE.TextureLoader();
     textureLoader.load(currentRoom.url, (texture) => {
-      if (disposed) return;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      const material = new THREE.MeshBasicMaterial({ map: texture });
+      if (disposed) {
+        texture.dispose();
+        return;
+      }
+      const safeTexture = clampTextureToMaxGpuSize(texture, renderer);
+      safeTexture.colorSpace = THREE.SRGBColorSpace;
+      const material = new THREE.MeshBasicMaterial({ map: safeTexture });
       const sphereMesh = new THREE.Mesh(sphereGeo, material);
       scene.add(sphereMesh);
     });

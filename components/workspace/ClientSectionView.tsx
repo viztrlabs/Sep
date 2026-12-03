@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useSearchParams } from 'next/navigation';
 import RoleLayout from '@/app/app/RoleLayout';
 import AccountProfileWorkspace from '@/components/account/AccountProfileWorkspace';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
@@ -96,7 +97,7 @@ const SEVEN_STAGES = [
   { num: '01', name: 'CAD / BIM Ingest', desc: 'Architectural geometry validation & scale calibration' },
   { num: '02', name: 'Clay & Camera Framing', desc: 'Primary viewpoints and composition lock' },
   { num: '03', name: 'Materials & Look-Dev', desc: 'Physically calibrated PBR shaders & solar lighting' },
-  { num: '04', name: 'Render & XR Build', desc: '8K plates, PlayCanvas WebXR, WebAR, Tours & VizSplat' },
+  { num: '04', name: 'Render & XR Build', desc: '8K plates, Three.js & IWSDK WebXR, WebAR, Tours & VizSplat' },
   { num: '05', name: 'Client Staging Review', desc: 'Interactive browser review and visual annotations' },
   { num: '06', name: 'Revisions & Sign-Off', desc: 'Final adjustments and stakeholder approval gates' },
   { num: '07', name: 'Published Delivery', desc: 'Live XR share links, QR codes & master archives' },
@@ -262,6 +263,8 @@ function ClientOperationalSectionView({
     },
   ]);
 
+  const sectionSearchParams = useSearchParams();
+  const readyOnly = section === 'projects' && sectionSearchParams?.get('filter') === 'ready';
   const copy = SECTION_COPY[section];
 
   const { rows, kpis } = useMemo<{
@@ -270,14 +273,21 @@ function ClientOperationalSectionView({
   }>(() => {
     switch (section) {
       case 'projects': {
+        const filteredProjects = readyOnly
+          ? state.projects.filter((p) =>
+              state.experiences.some(
+                (e) => e.projectId === p.id && (e.status === 'published' || e.status === 'staging')
+              )
+            )
+          : state.projects;
         const avgProgress = Math.round(
-          state.projects.reduce((sum, p) => sum + p.progressPercent, 0) /
-            Math.max(1, state.projects.length)
+          filteredProjects.reduce((sum, p) => sum + p.progressPercent, 0) /
+            Math.max(1, filteredProjects.length)
         );
-        const publishedCount = state.projects.filter((p) => p.status === 'published').length;
+        const publishedCount = filteredProjects.filter((p) => p.status === 'published').length;
         return {
           kpis: [
-            { label: 'Assigned Projects', value: String(state.projects.length), detail: 'Active & delivered' },
+            { label: readyOnly ? 'Ready XR Projects' : 'Assigned Projects', value: String(filteredProjects.length), detail: readyOnly ? 'With live XR experiences' : 'Active & delivered' },
             { label: 'Average Completion', value: `${avgProgress}%`, detail: 'Across milestones' },
             { label: 'Published', value: String(publishedCount), detail: 'Live client deliverables' },
             {
@@ -286,7 +296,7 @@ function ClientOperationalSectionView({
               detail: 'WebXR · WebAR · Tours · VizSplat',
             },
           ],
-          rows: state.projects.map((p) => ({
+          rows: filteredProjects.map((p) => ({
             id: p.id,
             title: p.title,
             detail: `${p.code} · ${p.location} · ${p.typology}`,
@@ -798,13 +808,63 @@ const TAB_FALLBACK_VIEWER: Record<string, { title: string; route: string; summar
   },
 };
 
+const SERVICE_TITLE_FALLBACKS: Record<string, string> = {
+  'still-renders': '8K Still Renders',
+  'walkthrough-animation': 'Walkthrough Cinema',
+  webxr: 'Interactive WebXR',
+  webar: 'Tabletop AR',
+  'virtual-reality': 'Virtual Reality',
+  'virtual-tour': 'Virtual Tour',
+  vizsplat: 'VizSplat',
+};
+
+function formatEngineBadge(engine: string): string {
+  const key = (engine || '').toLowerCase();
+  if (key === 'playcanvas' || key === 'threejs' || key === 'iwsdk') {
+    return 'Three.js & IWSDK';
+  }
+  if (key === 'vizsplat' || key === 'sparkjs') {
+    return 'SparkJS 2.0 (SPZ)';
+  }
+  if (key === 'marzipano' || key === 'three-sphr' || key === 'sphr') {
+    return 'Three.js SPHR (16K)';
+  }
+  return engine || 'Three.js & IWSDK';
+}
+
+function normalizeTabParam(raw: string | null, fallback: ClientProjectTabKey): ClientProjectTabKey {
+  if (!raw) return fallback;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === '3d' || normalized === '3d-view') return '3d-view';
+  const valid: ClientProjectTabKey[] = [
+    'overview',
+    'renders',
+    '3d-view',
+    'webxr',
+    'webar',
+    'virtual-tour',
+    'vizsplat',
+    'files',
+    'downloads',
+    'approvals',
+    'feedback',
+    'milestones',
+    'timeline',
+  ];
+  return valid.includes(normalized as ClientProjectTabKey)
+    ? (normalized as ClientProjectTabKey)
+    : fallback;
+}
+
 export function ClientProjectWorkspace({
   projectId,
-  tab,
+  tab: initialTab,
 }: {
   projectId: string;
   tab: ClientProjectTabKey;
 }) {
+  const searchParams = useSearchParams();
+  const tab = normalizeTabParam(searchParams?.get('tab') ?? null, initialTab);
   const {
     state,
     uiMode,
@@ -1085,7 +1145,7 @@ export function ClientProjectWorkspace({
                     <div key={svc.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <div className="text-sm font-semibold text-[var(--vz-text-primary)]">
-                          {svc.title}
+                          {svc.title || SERVICE_TITLE_FALLBACKS[svc.serviceKey] || 'Spatial Deliverable'}
                         </div>
                         <div className="text-xs text-[var(--vz-text-secondary)]">{svc.notes}</div>
                         <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
@@ -1127,7 +1187,7 @@ export function ClientProjectWorkspace({
                               {exp.title}
                             </div>
                             <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)] mt-0.5">
-                              {exp.engine} · {exp.config.hotspots.length} hotspot
+                              {formatEngineBadge(exp.engine)} · {exp.config.hotspots.length} hotspot
                               {exp.config.hotspots.length === 1 ? '' : 's'}
                             </div>
                           </div>

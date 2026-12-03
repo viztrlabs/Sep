@@ -13,7 +13,16 @@ import {
 } from 'lucide-react';
 import { tourToast as toast } from '@/lib/tourToast';
 import { useTourStore } from '@/lib/tourClientStore';
+import { uploadPanoramaFile, safeLocalStorageSet } from '@/lib/tour-builder/media-upload';
 import { TourGraphView } from './TourGraphView';
+import { Phase5ThemePanel } from './Phase5ThemePanel';
+import { Phase6ContentPanel } from './Phase6ContentPanel';
+import { Phase7FloorplanModal } from './Phase7FloorplanModal';
+import { Phase8LeadFormPanel } from './Phase8LeadFormPanel';
+import { Phase9MarketingPanel } from './Phase9MarketingPanel';
+import { Phase10DollhouseModal } from './Phase10DollhouseModal';
+import { Phase11CollabStoragePanel } from './Phase11CollabStoragePanel';
+import { Phase12EnterprisePanel } from './Phase12EnterprisePanel';
 import { validateTour } from './ValidationPanel';
 import { resolveExperienceId } from '@/lib/experienceResolver';
 
@@ -26,6 +35,7 @@ interface TourToolbarProps {
   onToggleLeft: () => void;
   onToggleRight: () => void;
   onToggleValidation: () => void;
+  onPreview?: () => void;
   selectedRoomId?: string;
   onSelectRoom?: (id: string) => void;
 }
@@ -39,30 +49,65 @@ export function TourToolbar({
   onToggleLeft,
   onToggleRight,
   onToggleValidation,
+  onPreview,
   selectedRoomId = '',
   onSelectRoom = () => {},
 }: TourToolbarProps) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [showGraph, setShowGraph] = useState(false);
+  const [activePhasePanel, setActivePhasePanel] = useState<
+    'theme' | 'content' | 'floorplan' | 'leads' | 'marketing' | 'dollhouse' | 'collab' | 'enterprise' | null
+  >(null);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
   const [publishUrl, setPublishUrl] = useState('');
   const scenes = useTourStore((s) => s.scenes);
+  const tourSettings = useTourStore((s) => s.tourSettings);
   const setScenes = useTourStore((s) => s.setScenes);
   const addRoom = useTourStore((s) => s.addRoom);
+  const updateScene = useTourStore((s) => s.updateScene);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const prevScenesRef = useRef<string>('');
+
+  const syncTourToCloud = React.useCallback(async () => {
+    setSyncStatus('saving');
+    try {
+      const tourId = experienceId || projectId || 'default-tour';
+      const res = await fetch('/api/tours/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tourId,
+          title: tourId,
+          scenes: useTourStore.getState().scenes,
+          tourSettings: useTourStore.getState().tourSettings,
+        }),
+      });
+      if (!res.ok) throw new Error('Sync failed');
+      setSyncStatus('saved');
+      setDirty(false);
+    } catch {
+      setSyncStatus('error');
+    }
+  }, [experienceId, projectId]);
 
   useEffect(() => {
     const scenesStr = JSON.stringify(scenes);
     if (prevScenesRef.current && scenesStr !== prevScenesRef.current) {
       setDirty(true);
+      const timer = setTimeout(() => {
+        void syncTourToCloud();
+      }, 1500);
+      prevScenesRef.current = scenesStr;
+      return () => clearTimeout(timer);
     }
     prevScenesRef.current = scenesStr;
-  }, [scenes]);
+    return undefined;
+  }, [scenes, tourSettings, syncTourToCloud]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -112,61 +157,94 @@ export function TourToolbar({
       return;
     }
 
-    if (!confirm('Publish this tour? This will make it live.')) return;
+    if (scenes.length === 0) {
+      toast.error('Add or load at least one room before publishing.');
+      return;
+    }
+
     setPublishing(true);
     try {
-      await handleSave();
-
-      // Experience Config sync — surfaced, non-blocking.
-      const expId = experienceId || (await resolveExperienceId({ projectId })).experienceId || undefined;
-      if (expId) {
-        try {
-          const { serializeTourForExperienceConfig } = await import('@/lib/marzipano/tour-config-serializer');
-          const config = serializeTourForExperienceConfig(scenes as any, null, projectId, expId);
-          const res = await fetch('/api/experience-configs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({
-              experience_id: expId,
-              config: { tour: config.tour },
-              assets: config.assets,
-              settings: {
-                tour: config.settings,
-                assets: config.assets,
-                metadata: config.metadata,
-              },
-            }),
-          });
-          if (!res.ok && res.status !== 401) {
-            toast.error('Tour saved, but Experience Config sync failed.');
-          }
-        } catch {
-          toast.error('Tour saved, but Experience Config sync failed.');
-        }
-      }
-
       const url = new URL(window.location.href);
-      const tourParam = url.searchParams.get('tour') || localStorage.getItem('viztr_active_tour') || '';
-      const setRes = await fetch(`/api/tour/settings${tourParam ? `?tour=${encodeURIComponent(tourParam)}` : ''}`, {
-        method: 'PUT',
+      const tourParam =
+        url.searchParams.get('tour') ||
+        localStorage.getItem('viztr_active_tour') ||
+        'obsidian-pavilion-tour';
+      const safeSlug = tourParam.replace(/[^a-zA-Z0-9._-]/g, '-') || 'obsidian-pavilion-tour';
+
+      const floorRings = scenes.flatMap((s) =>
+        (s.hotspots || [])
+          .filter((h) => h.type === 'navigation' && h.targetSceneId)
+          .map((h) => ({
+            id: h.id,
+            roomId: s.id,
+            x: Math.sin((h.yaw * Math.PI) / 180) * 3,
+            y: -1.6,
+            z: -Math.cos((h.yaw * Math.PI) / 180) * 3,
+            targetRoomId: h.targetSceneId!,
+            label: h.label || 'Move',
+          }))
+      );
+
+      const mattertags = scenes.flatMap((s) =>
+        (s.hotspots || [])
+          .filter((h) => h.type !== 'navigation')
+          .map((h) => ({
+            id: h.id,
+            roomId: s.id,
+            x: Math.sin((h.yaw * Math.PI) / 180) * 4,
+            y: Math.sin((h.pitch * Math.PI) / 180) * 4,
+            z: -Math.cos((h.yaw * Math.PI) / 180) * 4,
+            title: h.label || 'Annotation',
+            description: h.description || '',
+          }))
+      );
+
+      const saveRes = await fetch('/api/tours/save', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ live: true, accessLevel: 'public' }),
+        body: JSON.stringify({
+          tourId: safeSlug,
+          title: safeSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+          published: true,
+          scenes: scenes.map((s) => ({
+            id: s.id,
+            name: s.name,
+            type: s.type || '360',
+            url: s.url || '/360-images/00.jpg',
+            thumbnailUrl: s.thumbnailUrl || s.url || '/360-images/00.jpg',
+            initialYaw: s.initialYaw ?? 0,
+            initialPitch: s.initialPitch ?? 0,
+            initialFov: s.initialFov ?? 75,
+            hotspots: s.hotspots ?? [],
+          })),
+          tourSettings,
+          presenter: {
+            name: 'Mark Simpson',
+            title: 'VizTR Architectural Showcase',
+            phone: '770-877-1126',
+            email: 'mark@marksimpsonrealty.com',
+          },
+          floorRings,
+          mattertags,
+          measurements: [],
+        }),
       });
-      if (!setRes.ok) {
-        const body = await setRes.json().catch(() => null);
-        throw new Error(body?.error || `Publish failed (${setRes.status})`);
+
+      if (!saveRes.ok) {
+        const body = await saveRes.json().catch(() => null);
+        throw new Error(body?.error || `Publish failed (${saveRes.status})`);
       }
-      const setData = await setRes.json();
-      const slug = setData?.slug || tourParam;
-      if (slug) localStorage.setItem('viztr_active_tour', slug);
-      const publicUrl = `/virtual-tour/${slug}`;
+
+      const saveData = await saveRes.json();
+      const publicUrl = saveData?.publicUrl || `/virtual-tour/${safeSlug}`;
+      safeLocalStorageSet('viztr_active_tour', safeSlug);
       setPublished(true);
       setPublishUrl(publicUrl);
-      toast.success('Tour published!');
+      setSyncStatus('saved');
+      setDirty(false);
+      toast.success(`Tour Published Successfully! Live at ${publicUrl}`);
     } catch (e: any) {
       toast.error(e?.message || 'Publish failed');
-      alert(e?.message || 'Publish failed');
     } finally {
       setPublishing(false);
     }
@@ -237,7 +315,7 @@ export function TourToolbar({
         toast.info('Tour loaded (0 rooms).');
       }
       if (data.slug) {
-        localStorage.setItem('viztr_active_tour', String(data.slug));
+        safeLocalStorageSet('viztr_active_tour', String(data.slug));
         const next = new URL(window.location.href);
         next.searchParams.set('tour', String(data.slug));
         if (projectId) next.searchParams.set('project', projectId);
@@ -249,29 +327,39 @@ export function TourToolbar({
     }
   };
 
-  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const url = event.target?.result as string;
-        const name = file.name.replace(/\.[^/.]+$/, '');
-        addRoom({
-          name,
+    const fileList = Array.from(files).filter((f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(f.name));
+    if (fileInputRef.current) fileInputRef.current.value = '';
+
+    await Promise.all(
+      fileList.map(async (file, idx) => {
+        const previewUrl = URL.createObjectURL(file);
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        const roomName = cleanName || `Room ${String(scenes.length + idx + 1).padStart(2, '0')}`;
+        const roomId = addRoom({
+          name: roomName,
           type: '360',
-          url,
-          thumbnailUrl: url,
+          url: previewUrl,
+          thumbnailUrl: previewUrl,
           initialYaw: 0,
           initialPitch: 0,
           initialFov: 75,
           hotspots: [],
         });
-      };
-      reader.readAsDataURL(file);
-    });
-    if (fileInputRef.current) fileInputRef.current.value = '';
+
+        try {
+          const cdnUrl = await uploadPanoramaFile(file);
+          updateScene(roomId, { url: cdnUrl, thumbnailUrl: cdnUrl });
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : `Failed to upload ${file.name}`);
+        } finally {
+          URL.revokeObjectURL(previewUrl);
+        }
+      })
+    );
   };
 
   const handleExport = () => {
@@ -326,15 +414,65 @@ export function TourToolbar({
           <span className="text-xs font-mono text-[#71717A]">Tour Builder</span>
           <span className="text-[10px] font-mono text-[#52525B]">&bull;</span>
           <span className="text-[10px] font-mono text-[#52525B]">{scenes.length} rooms</span>
+          <span className="text-[10px] font-mono text-[#52525B]">&bull;</span>
+          {syncStatus === 'saved' && (
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-mono">
+              Saved to Cloud ✓
+            </span>
+          )}
+          {syncStatus === 'saving' && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-mono">
+              Saving changes... ⟳
+            </span>
+          )}
+          {syncStatus === 'error' && (
+            <button
+              type="button"
+              onClick={() => void syncTourToCloud()}
+              className="px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-mono hover:bg-rose-500/25 cursor-pointer"
+            >
+              Sync error - Click to retry
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
+          <div className="hidden xl:flex items-center gap-1 mr-1">
+            {(
+              [
+                { id: 'theme', label: 'Theme' },
+                { id: 'content', label: 'Boundaries' },
+                { id: 'floorplan', label: 'Floorplan' },
+                { id: 'leads', label: 'Lead Form' },
+                { id: 'marketing', label: 'Marketing' },
+                { id: 'dollhouse', label: 'Dollhouse' },
+                { id: 'collab', label: 'Collab & S3' },
+                { id: 'enterprise', label: 'Enterprise' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() =>
+                  setActivePhasePanel((prev) => (prev === tab.id ? null : tab.id))
+                }
+                className={`px-2 py-1 rounded text-[11px] font-mono border cursor-pointer ${
+                  activePhasePanel === tab.id
+                    ? 'bg-[#63D7E8] text-[#090d16] border-[#63D7E8] font-bold'
+                    : 'bg-[#201f20] text-[#D5DDE3] border-[#353436] hover:border-[#63D7E8]/50'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
           <button
             onClick={() => setShowGraph(true)}
-            className="p-1.5 rounded hover:bg-white/5"
-            title="Tour Map"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#201f20] hover:bg-[#353436] border border-[#353436] text-xs font-mono text-[#dbfcff]"
+            title="Node Canvas Map"
           >
-            <Map className="w-4 h-4" />
+            <Map className="w-3.5 h-3.5" />
+            <span>Node Canvas Map</span>
           </button>
           <button
             onClick={onToggleValidation}
@@ -344,6 +482,13 @@ export function TourToolbar({
             <CheckCircle className="w-4 h-4" />
           </button>
           <div className="h-4 w-px bg-[#353436]" />
+          <button
+            onClick={onPreview}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#63D7E8] hover:bg-[#82E2F0] text-[#090d16] text-xs font-mono font-bold cursor-pointer"
+            title="Test Tour"
+          >
+            <span>Test Tour ↗</span>
+          </button>
           <button
             onClick={handleSave}
             disabled={saving}
@@ -404,6 +549,35 @@ export function TourToolbar({
           onSelectRoom={onSelectRoom}
           onClose={() => setShowGraph(false)}
         />
+      )}
+
+      {activePhasePanel === 'theme' && (
+        <Phase5ThemePanel onClose={() => setActivePhasePanel(null)} />
+      )}
+      {activePhasePanel === 'content' && (
+        <Phase6ContentPanel onClose={() => setActivePhasePanel(null)} />
+      )}
+      {activePhasePanel === 'floorplan' && (
+        <Phase7FloorplanModal
+          selectedRoomId={selectedRoomId}
+          onSelectRoom={onSelectRoom}
+          onClose={() => setActivePhasePanel(null)}
+        />
+      )}
+      {activePhasePanel === 'leads' && (
+        <Phase8LeadFormPanel onClose={() => setActivePhasePanel(null)} />
+      )}
+      {activePhasePanel === 'marketing' && (
+        <Phase9MarketingPanel onClose={() => setActivePhasePanel(null)} />
+      )}
+      {activePhasePanel === 'dollhouse' && (
+        <Phase10DollhouseModal onClose={() => setActivePhasePanel(null)} />
+      )}
+      {activePhasePanel === 'collab' && (
+        <Phase11CollabStoragePanel onClose={() => setActivePhasePanel(null)} />
+      )}
+      {activePhasePanel === 'enterprise' && (
+        <Phase12EnterprisePanel onClose={() => setActivePhasePanel(null)} />
       )}
     </>
   );

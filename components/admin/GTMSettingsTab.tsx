@@ -63,6 +63,12 @@ export default function GTMSettingsTab({
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
+  useEffect(() => {
+    void onRefresh();
+    // Fetch latest persisted GTM config on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Sync state when props update
   useEffect(() => {
     if (settings) {

@@ -23,12 +23,16 @@ import type { TourScene, TourHotspot, HotspotType } from '@/lib/tourClientStore'
 export async function uploadAsset(file: File): Promise<{ url: string; tileUrl?: string | null }> {
   const form = new FormData();
   form.append('file', file);
-  const res = await fetch('/api/tour/upload', { method: 'POST', body: form });
+  const res = await fetch('/api/media', { method: 'POST', body: form });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || 'Upload failed');
   }
-  return res.json();
+  const data = await res.json();
+  return {
+    url: data?.media?.url || data?.storage?.url || data?.url,
+    tileUrl: data?.tileUrl ?? null,
+  };
 }
 
 export function ImageInput({ onUpdate }: { onUpdate: (patch: Partial<TourHotspot>) => void }) {

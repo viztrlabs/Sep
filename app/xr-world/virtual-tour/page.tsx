@@ -22,7 +22,7 @@ export default function VirtualTourServicePage() {
       }}
       secondaryAction={{
         label: 'Open Tour Studio',
-        href: '/xr-world/virtual-tour/editor',
+        href: '/xr-world/virtual-tour/tour-builder',
       }}
       gallery={[
         {

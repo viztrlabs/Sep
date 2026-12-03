@@ -15,6 +15,7 @@ import {
 import { ExperienceShareDialog } from '@/components/dashboard/ExperienceShareDialog';
 import {
   Button,
+  Dialog,
   EmptyState,
   ErrorState,
   PageHeader,
@@ -22,8 +23,9 @@ import {
   SkeletonBlock,
   StatusLabel,
   Surface,
+  Textarea,
 } from '@/components/ui';
-import type { Experience, Project } from '@/lib/frontend/types';
+import type { Experience, Project, RevisionApproval } from '@/lib/frontend/types';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -83,6 +85,9 @@ function ClientDashboardContent() {
   const { showToast } = useAppStore();
 
   const [meetingOpen, setMeetingOpen] = useState(false);
+  const [confirmApproval, setConfirmApproval] = useState<RevisionApproval | null>(null);
+  const [approvalComment, setApprovalComment] = useState('Signed off from Client Experience Portal.');
+  const [approving, setApproving] = useState(false);
   const [shareContext, setShareContext] = useState<{
     project: Project;
     experience?: Experience | null;
@@ -153,57 +158,65 @@ function ClientDashboardContent() {
 
       {/* KPI STRIP */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Surface padding="sm" className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
-            <span>Active Commissions</span>
-            <FolderOpen className="w-4 h-4 text-[var(--vz-accent)]" />
-          </div>
-          <div className="text-2xl font-display font-semibold font-mono tabular-nums">
-            {state.projects.length}
-          </div>
-          <div className="text-xs text-[var(--vz-text-secondary)]">
-            Studio &amp; XR World engagements
-          </div>
-        </Surface>
+        <Link href="/app/client/projects" className="block group">
+          <Surface padding="sm" className="space-y-1.5 transition-colors group-hover:border-[var(--vz-accent)]">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
+              <span>Active Commissions</span>
+              <FolderOpen className="w-4 h-4 text-[var(--vz-accent)]" />
+            </div>
+            <div className="text-2xl font-display font-semibold font-mono tabular-nums">
+              {state.projects.length}
+            </div>
+            <div className="text-xs text-[var(--vz-text-secondary)]">
+              Studio &amp; XR World engagements
+            </div>
+          </Surface>
+        </Link>
 
-        <Surface padding="sm" className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
-            <span>Pending Sign-Offs</span>
-            <CheckCircle2 className="w-4 h-4 text-[var(--vz-warning)]" />
-          </div>
-          <div className="text-2xl font-display font-semibold font-mono tabular-nums">
-            {pendingApprovals.length}
-          </div>
-          <div className="text-xs text-[var(--vz-text-secondary)]">
-            Synced live with Admin approvals
-          </div>
-        </Surface>
+        <Link href="/app/client/approvals" className="block group">
+          <Surface padding="sm" className="space-y-1.5 transition-colors group-hover:border-[var(--vz-accent)]">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
+              <span>Pending Sign-Offs</span>
+              <CheckCircle2 className="w-4 h-4 text-[var(--vz-warning)]" />
+            </div>
+            <div className="text-2xl font-display font-semibold font-mono tabular-nums">
+              {pendingApprovals.length}
+            </div>
+            <div className="text-xs text-[var(--vz-text-secondary)]">
+              Synced live with Admin approvals
+            </div>
+          </Surface>
+        </Link>
 
-        <Surface padding="sm" className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
-            <span>Ready XR Experiences</span>
-            <Globe className="w-4 h-4 text-[var(--vz-success)]" />
-          </div>
-          <div className="text-2xl font-display font-semibold font-mono tabular-nums">
-            {liveExperiences.length}
-          </div>
-          <div className="text-xs text-[var(--vz-text-secondary)]">
-            WebXR · WebAR · Tours · VizSplat
-          </div>
-        </Surface>
+        <Link href="/app/client/projects?filter=ready" className="block group">
+          <Surface padding="sm" className="space-y-1.5 transition-colors group-hover:border-[var(--vz-accent)]">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
+              <span>Ready XR Experiences</span>
+              <Globe className="w-4 h-4 text-[var(--vz-success)]" />
+            </div>
+            <div className="text-2xl font-display font-semibold font-mono tabular-nums">
+              {liveExperiences.length}
+            </div>
+            <div className="text-xs text-[var(--vz-text-secondary)]">
+              WebXR · WebAR · Tours · VizSplat
+            </div>
+          </Surface>
+        </Link>
 
-        <Surface padding="sm" className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
-            <span>Upcoming Reviews</span>
-            <Calendar className="w-4 h-4 text-[var(--vz-accent)]" />
-          </div>
-          <div className="text-2xl font-display font-semibold font-mono tabular-nums">
-            {scheduledMeetings.length}
-          </div>
-          <div className="text-xs text-[var(--vz-text-secondary)]">
-            Co-walkthroughs &amp; sign-offs
-          </div>
-        </Surface>
+        <Link href="/app/client/meetings" className="block group">
+          <Surface padding="sm" className="space-y-1.5 transition-colors group-hover:border-[var(--vz-accent)]">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-tertiary)]">
+              <span>Upcoming Reviews</span>
+              <Calendar className="w-4 h-4 text-[var(--vz-accent)]" />
+            </div>
+            <div className="text-2xl font-display font-semibold font-mono tabular-nums">
+              {scheduledMeetings.length}
+            </div>
+            <div className="text-xs text-[var(--vz-text-secondary)]">
+              Co-walkthroughs &amp; sign-offs
+            </div>
+          </Surface>
+        </Link>
       </div>
 
       {uiMode === 'error' ? (
@@ -447,7 +460,7 @@ function ClientDashboardContent() {
                       </div>
                       <div className="flex items-center justify-end gap-2">
                         <Link
-                          href={`/app/client/projects/${encodeURIComponent(item.projectId)}/approvals`}
+                          href={`/app/client/approvals/${encodeURIComponent(item.id)}`}
                         >
                           <Button size="sm" variant="ghost">
                             Review Notes
@@ -457,13 +470,8 @@ function ClientDashboardContent() {
                           size="sm"
                           variant="secondary"
                           onClick={() => {
-                            submitApprovalDecision(
-                              item.id,
-                              'approved',
-                              'Signed off from Client Experience Portal.',
-                              activeProfile.name
-                            );
-                            showToast(`Approved "${item.targetTitle}".`, 'success');
+                            setApprovalComment('Signed off from Client Experience Portal.');
+                            setConfirmApproval(item);
                           }}
                         >
                           <Check className="w-3.5 h-3.5" />
@@ -552,6 +560,78 @@ function ClientDashboardContent() {
       )}
 
       <ScheduleMeetingDialog open={meetingOpen} onClose={() => setMeetingOpen(false)} />
+
+      <Dialog
+        open={Boolean(confirmApproval)}
+        onClose={() => !approving && setConfirmApproval(null)}
+        title="Confirm Milestone Sign-Off"
+        description={
+          confirmApproval
+            ? `Approve "${confirmApproval.targetTitle}" and lock this milestone in the VizTR production log.`
+            : undefined
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={approving}
+              onClick={() => setConfirmApproval(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              disabled={approving}
+              onClick={async () => {
+                if (!confirmApproval) return;
+                setApproving(true);
+                try {
+                  await fetch('/api/projects/milestones/approve', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      approvalId: confirmApproval.id,
+                      projectId: confirmApproval.projectId,
+                      targetTitle: confirmApproval.targetTitle,
+                      decision: 'approved',
+                      note: approvalComment.trim() || 'Signed off from Client Experience Portal.',
+                      approvedBy: activeProfile.name,
+                    }),
+                  });
+                } catch {
+                  // Local state update still proceeds
+                } finally {
+                  submitApprovalDecision(
+                    confirmApproval.id,
+                    'approved',
+                    approvalComment.trim() || 'Signed off from Client Experience Portal.',
+                    activeProfile.name
+                  );
+                  showToast(`Approved "${confirmApproval.targetTitle}".`, 'success');
+                  setApproving(false);
+                  setConfirmApproval(null);
+                }
+              }}
+            >
+              <Check className="w-3.5 h-3.5" />
+              {approving ? 'Approving…' : 'Confirm Sign-Off'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div className="text-xs text-[var(--vz-text-secondary)]">
+            Add an optional sign-off note for the studio &amp; spatial engineering team:
+          </div>
+          <Textarea
+            value={approvalComment}
+            onChange={(e) => setApprovalComment(e.target.value)}
+            rows={3}
+            placeholder="Sign-off confirmation note..."
+          />
+        </div>
+      </Dialog>
 
       {shareContext && (
         <ExperienceShareDialog

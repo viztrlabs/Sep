@@ -13,32 +13,64 @@ import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admi
 import { getSupabaseRepository } from '@/lib/repositories';
 import { CreateProjectSchema, ProjectTypeSchema, type ManagedProject } from '@/lib/api/contracts/schemas';
 
+function mapProjectStatus(raw: unknown): string {
+  const s = String(raw || '').toUpperCase();
+  if (s === 'COMPLETE' || s === 'COMPLETED') return 'Complete';
+  if (s === 'IN_PRODUCTION' || s === 'WIP' || s === 'WORK IN PROGRESS') return 'Work in Progress';
+  if (s === 'CLIENT_REVIEW' || s === 'CLIENT REVIEW') return 'Client Review';
+  if (s === 'ON_HOLD' || s === 'HOLD') return 'Hold';
+  if (s === 'BRIEF_RECEIVED' || s === 'AWAITED') return 'Awaited';
+  return typeof raw === 'string' && raw ? raw : 'Work in Progress';
+}
+
+function mapProjectCategoryToType(raw: unknown): string {
+  const s = String(raw || '').toLowerCase();
+  if (s.includes('webar')) return 'WebAR';
+  if (s.includes('virtual reality') || s === 'vr') return 'Virtual Reality';
+  if (s.includes('tour') || s.includes('360')) return 'Virtual Tour 360';
+  if (s.includes('anim')) return 'Animation';
+  if (s.includes('arch') || s.includes('still')) return 'Still Renders';
+  return 'WebXR';
+}
+
 function mapSupabaseProject(row: any): ManagedProject {
+  const estimated = Number(row.estimated_hours ?? row.metadata?.estimatedHours ?? 0);
+  const spent = Number(row.hours_spent ?? row.metadata?.hoursSpent ?? 0);
+  const rawType = row.project_type || row.service_slug || row.serviceCategory;
   return {
     id: row.id,
     name: row.name,
-    clientName: row.client_name || row.metadata?.clientName || '',
-    projectType: ProjectTypeSchema.safeParse(row.project_type || row.service_slug).success
-      ? (row.project_type || row.service_slug)
-      : 'Other',
-    status: row.status || 'Work in Progress',
-    startDate: row.start_date || row.created_at || '',
-    endDate: row.end_date || row.due_date || '',
-    estimatedHours: Number(row.estimated_hours ?? row.metadata?.estimatedHours ?? 0),
+    clientName: row.client_name || row.clientName || row.metadata?.clientName || '',
+    projectType: ProjectTypeSchema.safeParse(rawType).success
+      ? rawType
+      : mapProjectCategoryToType(rawType),
+    status: mapProjectStatus(row.status),
+    startDate: row.start_date || row.startDate || row.created_at || row.createdAt || '',
+    endDate: row.end_date || row.endDate || row.due_date || '',
+    estimatedHours: estimated,
     assignedTeam: Array.isArray(row.assigned_team) ? row.assigned_team : [],
     hoursMonitoring: {
-      estimatedHours: Number(row.estimated_hours ?? row.metadata?.estimatedHours ?? 0),
-      hoursSpent: Number(row.hours_spent ?? row.metadata?.hoursSpent ?? 0),
-      hoursRemaining: Math.max(
-        0,
-        Number(row.estimated_hours ?? row.metadata?.estimatedHours ?? 0) -
-          Number(row.hours_spent ?? row.metadata?.hoursSpent ?? 0)
-      ),
+      estimatedHours: estimated,
+      hoursSpent: spent,
+      hoursRemaining: Math.max(0, estimated - spent),
       timesheetEntries: Array.isArray(row.metadata?.timesheetEntries) ? row.metadata.timesheetEntries : [],
     },
-    bookingAmount: Number(row.booking_amount ?? row.budget_amount ?? 0),
-    paymentStatus: row.payment_status || 'Pending',
+    bookingAmount: Number(row.booking_amount ?? row.budget_amount ?? row.metadata?.bookingAmount ?? 0),
+    paymentStatus: row.payment_status || row.metadata?.paymentStatus || 'Pending',
     notes: row.notes || row.description || '',
+  };
+}
+
+function buildPipelineSummary(projects: ManagedProject[]) {
+  return {
+    total: projects.length,
+    complete: projects.filter((p) => p.status === 'Complete').length,
+    wip: projects.filter((p) => p.status === 'Work in Progress').length,
+    clientReview: projects.filter((p) => p.status === 'Client Review').length,
+    awaited: projects.filter((p) => p.status === 'Awaited').length,
+    hold: projects.filter((p) => p.status === 'Hold').length,
+    totalHoursLogged: projects.reduce((acc, p) => acc + (p.hoursMonitoring?.hoursSpent ?? 0), 0),
+    totalEstimatedHours: projects.reduce((acc, p) => acc + (p.hoursMonitoring?.estimatedHours ?? 0), 0),
   };
 }
 
@@ -71,7 +103,7 @@ export async function GET(request: NextRequest) {
       qb = qb.range(start, start + pageSize - 1).order('created_at', { ascending: false });
 
       const { data, error, count } = await qb;
-      if (!error && data) {
+      if (!error && data && data.length > 0) {
         const projects = data.map(mapSupabaseProject);
         return addRequestIdHeaders(
           successResponse(
@@ -81,8 +113,37 @@ export async function GET(request: NextRequest) {
               page,
               pageSize,
               totalPages: Math.max(1, Math.ceil((count ?? projects.length) / pageSize)),
+              summary: buildPipelineSummary(projects),
             },
-            { requestId }
+            200
+          ) as NextResponse,
+          requestId
+        );
+      }
+
+      // Fallback to Prisma-managed `Project` table when `projects` is empty
+      let prismaQb = getSupabaseAdmin().from('Project').select('*', { count: 'exact' });
+      if (search) {
+        prismaQb = prismaQb.ilike('name', `%${search}%`);
+      }
+      const startPrisma = (page - 1) * pageSize;
+      const { data: prismaData, error: prismaError, count: prismaCount } = await prismaQb
+        .range(startPrisma, startPrisma + pageSize - 1)
+        .order('createdAt', { ascending: false });
+
+      if (!prismaError && prismaData) {
+        const projects = prismaData.map(mapSupabaseProject);
+        return addRequestIdHeaders(
+          successResponse(
+            {
+              data: projects,
+              total: prismaCount ?? projects.length,
+              page,
+              pageSize,
+              totalPages: Math.max(1, Math.ceil((prismaCount ?? projects.length) / pageSize)),
+              summary: buildPipelineSummary(projects),
+            },
+            200
           ) as NextResponse,
           requestId
         );
@@ -91,19 +152,19 @@ export async function GET(request: NextRequest) {
 
     const repo = getSupabaseRepository();
     const list = await repo.projects.list({ page, limit: pageSize });
-    return addRequestIdHeaders(
-      successResponse(
-        {
-          data: list.items || [],
-          total: list.total || 0,
-          page,
-          pageSize,
-          totalPages: Math.max(1, Math.ceil((list.total || 0) / pageSize)),
-        },
-        { requestId }
-      ) as NextResponse,
-      requestId
-    );
+      return addRequestIdHeaders(
+        successResponse(
+          {
+            data: list.items || [],
+            total: list.total || 0,
+            page,
+            pageSize,
+            totalPages: Math.max(1, Math.ceil((list.total || 0) / pageSize)),
+          },
+          200
+        ) as NextResponse,
+        requestId
+      );
   } catch (error) {
     return addRequestIdHeaders(handleApiError(error), requestId);
   }

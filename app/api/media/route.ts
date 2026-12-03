@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireStaff } from '@/lib/api-guard';
+import { readLocalMediaLibrary, uploadMediaAsset } from '@/lib/media-storage';
 
 export interface MediaAssetRecord {
   id: string;
@@ -85,7 +86,21 @@ export async function GET(req: NextRequest) {
   const projectId = searchParams.get('projectId');
   const query = searchParams.get('q')?.toLowerCase();
 
-  let filtered = [...MEDIA_DB];
+  const stored = await readLocalMediaLibrary();
+  const storedMapped: MediaAssetRecord[] = stored.map((item) => ({
+    id: item.id,
+    name: item.name,
+    type: item.spatialMeta ? '3d_model' : 'image',
+    url: item.url,
+    fileSize: item.fileSize,
+    format: item.spatialMeta?.format || item.mimeType || 'Asset',
+    uploadedAt: item.uploadedAt,
+    uploadedBy: 'VizTR Admin',
+    tags: item.spatialMeta ? [item.spatialMeta.format, item.spatialMeta.compressionType] : ['Uploaded'],
+    category: item.spatialMeta ? '3D Models' : 'Renders',
+  }));
+
+  let filtered = [...storedMapped, ...MEDIA_DB];
   if (type && type !== 'ALL') {
     filtered = filtered.filter((m) => m.type === type);
   }
@@ -111,6 +126,39 @@ export async function POST(req: NextRequest) {
   const guard = await requireStaff(req);
   if (guard.error) return guard.error;
   try {
+    const contentType = req.headers.get('content-type') || '';
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await req.formData();
+      const file = formData.get('file');
+      if (!file || !(file instanceof File)) {
+        return NextResponse.json({ success: false, error: 'Missing file field' }, { status: 400 });
+      }
+      const arrayBuf = await file.arrayBuffer();
+      const stored = await uploadMediaAsset({
+        filename: file.name,
+        buffer: Buffer.from(arrayBuf),
+        mimeType: file.type || 'application/octet-stream',
+      });
+      const newAsset: MediaAssetRecord = {
+        id: stored.id,
+        name: stored.name,
+        type: stored.spatialMeta ? '3d_model' : 'image',
+        url: stored.url,
+        fileSize: stored.fileSize,
+        format: stored.spatialMeta?.format || stored.mimeType || 'Asset',
+        uploadedAt: stored.uploadedAt,
+        uploadedBy: guard.user?.email || 'VizTR Admin',
+        tags: stored.spatialMeta
+          ? [stored.spatialMeta.format, stored.spatialMeta.compressionType]
+          : ['Uploaded'],
+        category: stored.spatialMeta ? '3D Models' : 'Renders',
+      };
+      return NextResponse.json(
+        { success: true, media: newAsset, storage: stored },
+        { status: 201 }
+      );
+    }
+
     const body = await req.json();
     const newAsset: MediaAssetRecord = {
       id: `med_${Date.now()}`,

@@ -15,6 +15,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
+import { BlogPostingJsonLd } from '@/components/seo';
 
 export default function BlogPostPage({ params }: { params: Promise<{ slug: string }> }) {
   const resolvedParams = use(params);
@@ -58,6 +59,15 @@ export default function BlogPostPage({ params }: { params: Promise<{ slug: strin
 
   return (
     <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] pt-28 pb-24 px-4 sm:px-6 lg:px-8">
+      <BlogPostingJsonLd
+        title={post.title}
+        description={post.excerpt || post.title}
+        url={`https://viztr.com/blog/${post.slug}`}
+        image={post.coverImage || '/api/og?title=' + encodeURIComponent(post.title)}
+        datePublished={post.publishedAt || '2026-01-01'}
+        author={post.author || 'VizTR Editorial'}
+        keywords={post.tags}
+      />
       <div className="max-w-4xl mx-auto space-y-8">
         <div className="flex items-center justify-between">
           <Link

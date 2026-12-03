@@ -5,7 +5,7 @@ import { ThemeProvider } from '@/lib/theme-provider';
 import LayoutShell from '@/components/layout/LayoutShell';
 import GlobalViewers from '@/components/layout/GlobalViewers';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
-import { GoogleTagManager } from '@/components/analytics/GoogleTagManager';
+import { TagManagerInjector } from '@/components/analytics/TagManagerInjector';
 import { OrganizationJsonLd, WebSiteJsonLd } from '@/components/seo';
 import ConsentModalWrapper from '@/components/analytics/ConsentModalWrapper';
 import CMSRuntimeBridge from '@/components/providers/CMSRuntimeBridge';
@@ -69,7 +69,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             __html: `
               (function() {
                 try {
-                  var saved = localStorage.getItem('viztr-theme') || 'dark';
+                  var saved = localStorage.getItem('viztr-theme') || 'system';
                   var systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
                   var mode = saved === 'system' ? (systemDark ? 'dark' : 'light') : (saved === 'light' ? 'light' : 'dark');
                   var themeId = saved === 'system' ? mode : saved;
@@ -97,7 +97,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <GlobalViewers />
           </FrontendDataProvider>
         </ThemeProvider>
-        <GoogleTagManager />
+        <TagManagerInjector />
         {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
           <GoogleAnalytics measurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
         )}

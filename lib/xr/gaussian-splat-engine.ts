@@ -871,6 +871,8 @@ export class VizSplatEngine {
   private isDisposed = false;
   private initPromise: Promise<void> | null = null;
   private activeObjectUrlRevoke: (() => void) | null = null;
+  private colliderMesh: THREE.Object3D | null = null;
+  private colliderUrl: string | null = null;
 
   // Camera-proximity coarse-to-fine LoD state
   private splatBoundsCenter = new THREE.Vector3(0, 2.2, 0);
@@ -1269,14 +1271,33 @@ export class VizSplatEngine {
       // Reset SparkRenderer into coarse-base-first mode before streaming a new splat
       this.resetCoarseLodPhase();
 
+      const isConstrainedDevice =
+        typeof navigator !== 'undefined' &&
+        /Android|iPhone|iPad|iPod|Quest|Oculus|Mobile/i.test(navigator.userAgent);
+      const targetLodScale = isConstrainedDevice ? 0.6 : 1.0;
+
+      // Offline pre-baked `-lod.spz` detection for near-instant mobile/VR startup
+      let effectiveUrl = resolved.url;
+      if (isConstrainedDevice && /\.spz(\?|$)/i.test(url) && !/-lod\.spz(\?|$)/i.test(url)) {
+        const lodCandidate = url.replace(/\.spz(\?.*)?$/i, '-lod.spz$1');
+        try {
+          const headRes = await fetch(lodCandidate, { method: 'HEAD' });
+          if (headRes.ok) {
+            effectiveUrl = lodCandidate;
+          }
+        } catch {
+          // Keep original URL if -lod.spz is not present
+        }
+      }
+
       this.callbacks.onProgress?.(resolved.fromCache ? 45 : 10);
       const nextMesh = new SplatMesh({
-        url: resolved.url,
+        url: effectiveUrl,
         fileType,
         fileName: label || url,
         lod: true,
         enableLod: true,
-        lodScale: 1.0,
+        lodScale: targetLodScale,
         onProgress: (ev) => {
           if (ev.lengthComputable && ev.total > 0) {
             const pct = Math.min(96, Math.round((ev.loaded / ev.total) * 86) + 10);
@@ -1622,11 +1643,88 @@ export class VizSplatEngine {
     return animating;
   }
 
+  /**
+   * Loads a complementary architectural `.glb`/`.gltf` collision mesh (`meshUrl`)
+   * with `visible: false` for raycasting, ground snapping, and floor measurement tools.
+   */
+  public async loadColliderMesh(meshUrl: string): Promise<THREE.Object3D | null> {
+    if (!meshUrl || this.isDisposed) return null;
+    try {
+      const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(meshUrl);
+      if (this.isDisposed) return null;
+
+      this.disposeColliderMesh();
+      const collider = gltf.scene;
+      collider.name = 'viztr-splat-collider';
+      collider.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.visible = false;
+          mesh.castShadow = false;
+          mesh.receiveShadow = false;
+        }
+      });
+      collider.visible = false;
+      this.colliderMesh = collider;
+      this.colliderUrl = meshUrl;
+      this.rootGroup.add(collider);
+      return collider;
+    } catch {
+      return null;
+    }
+  }
+
+  public async loadCollisionMesh(meshUrl: string): Promise<THREE.Object3D | null> {
+    return this.loadColliderMesh(meshUrl);
+  }
+
+  public getColliderMesh(): THREE.Object3D | null {
+    return this.colliderMesh;
+  }
+
+  public getColliderUrl(): string | null {
+    return this.colliderUrl;
+  }
+
+  /**
+   * Raycasts against the invisible collision hull (or a `y = 0` ground plane fallback)
+   * for teleportation, ground snapping, and measurement tape anchoring.
+   */
+  public raycastCollider(raycaster: THREE.Raycaster): THREE.Vector3 | null {
+    if (this.colliderMesh) {
+      const hits = raycaster.intersectObject(this.colliderMesh, true);
+      if (hits.length > 0) {
+        return hits[0].point.clone();
+      }
+    }
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hitPoint = new THREE.Vector3();
+    return raycaster.ray.intersectPlane(groundPlane, hitPoint) ? hitPoint : null;
+  }
+
+  public disposeColliderMesh(): void {
+    if (!this.colliderMesh) return;
+    this.rootGroup.remove(this.colliderMesh);
+    this.colliderMesh.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.geometry?.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => m?.dispose?.());
+      }
+    });
+    this.colliderMesh = null;
+    this.colliderUrl = null;
+  }
+
   public dispose(): void {
     if (this.isDisposed) return;
     this.isDisposed = true;
     this.pendingHighResPromotion = null;
     this.disposeActiveMesh();
+    this.disposeColliderMesh();
 
     if (this.sparkRenderer) {
       this.rootGroup.remove(this.sparkRenderer);
@@ -1647,3 +1745,5 @@ export class VizSplatEngine {
     this.sparkModule = null;
   }
 }
+
+export { VizSplatEngine as GaussianSplatEngine };

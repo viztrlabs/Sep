@@ -196,7 +196,7 @@ export default function StaticHostingPage() {
                   No published 360° tours are staged yet. Publish a tour from the Virtual Tour Editor to generate an instant URL.
                 </p>
                 <Link
-                  href="/xr-world/virtual-tour/editor"
+                  href="/xr-world/virtual-tour/tour-builder"
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-contrast)] text-xs font-semibold"
                 >
                   <span>Open Virtual Tour Editor</span>

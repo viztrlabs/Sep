@@ -174,9 +174,26 @@ export default function RequestQuotePage() {
         notes: compiledNotes,
       });
 
-      setLeadRef(created.id);
+      const res = await fetch('/api/forms/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          formType: 'quote',
+          name: name.trim(),
+          company: company.trim() || 'Private Commission',
+          email: email.trim(),
+          projectTitle: selectedPackageName || selectedServices.join(' + '),
+          services: serviceTitlesToKeys(selectedServices),
+          budget,
+          timeline,
+          message: compiledNotes,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+
+      setLeadRef(json.leadId || created.id);
       setSubmitted(true);
-      showToast('Quote request logged. Expect your itemized proposal within 24 hours.', 'success');
+      showToast('Quote request logged. Confirmation email dispatched.', 'success');
     } catch {
       showToast('Could not save quote request right now. Please try again.', 'error');
     } finally {

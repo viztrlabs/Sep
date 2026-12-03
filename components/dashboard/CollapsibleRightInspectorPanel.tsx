@@ -26,12 +26,21 @@ import {
 import { ManagedProject, TimesheetEntry, DisciplineHours } from '@/lib/projects-data';
 import { useAppStore } from '@/lib/store';
 
+interface FleetSummary {
+  totalHoursLogged: number;
+  totalEstimatedHours: number;
+  wipCount: number;
+  completeCount: number;
+  totalCount: number;
+}
+
 interface CollapsibleRightInspectorPanelProps {
   isOpen: boolean;
   onToggle: () => void;
   project: ManagedProject;
   onLogHours?: (projectId: string, entry: Omit<TimesheetEntry, 'id'>) => void;
   userRole?: 'SUPER_ADMIN' | 'ADMIN' | 'CLIENT' | 'USER';
+  fleetSummary?: FleetSummary;
 }
 
 export default function CollapsibleRightInspectorPanel({
@@ -40,6 +49,7 @@ export default function CollapsibleRightInspectorPanel({
   project,
   onLogHours,
   userRole = 'CLIENT',
+  fleetSummary,
 }: CollapsibleRightInspectorPanelProps) {
   const [activeTab, setActiveTab] = useState<'hours' | 'pipeline'>('hours');
   const [showLogModal, setShowLogModal] = useState(false);
@@ -193,6 +203,32 @@ export default function CollapsibleRightInspectorPanel({
           {/* TAB 1: HOURS SPENT MONITORING */}
           {activeTab === 'hours' && (
             <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs font-mono">
+              {fleetSummary && (
+                <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase tracking-wider text-[#dbfcff] font-bold">
+                      Fleet Pipeline Totals ({fleetSummary.totalCount})
+                    </span>
+                    <span className="text-[9px] text-[#A1A1AA]">
+                      WIP {fleetSummary.wipCount} · Done {fleetSummary.completeCount}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="p-2 rounded-lg bg-[#201f20] border border-[#353436]">
+                      <div className="text-[9px] text-[#71717A]">FLEET HOURS LOGGED</div>
+                      <div className="text-sm font-bold text-white">
+                        {fleetSummary.totalHoursLogged.toFixed(1)} hrs
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#201f20] border border-[#353436]">
+                      <div className="text-[9px] text-[#71717A]">FLEET EST. BUDGET</div>
+                      <div className="text-sm font-bold text-white">
+                        {fleetSummary.totalEstimatedHours.toFixed(1)} hrs
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
               {/* PRIMARY HOURS BURN GAUGE CARD */}
               <div className="p-3.5 rounded-xl bg-[#131314] border border-[#353436] space-y-3">
                 <div className="flex items-center justify-between">

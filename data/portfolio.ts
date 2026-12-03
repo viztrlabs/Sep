@@ -233,7 +233,7 @@ export const portfolioProjects: PortfolioProject[] = [
     architect: 'Mori & Associates',
     location: 'Tokyo, Japan',
     shortDescription:
-      'Zero-install Three.js & IWSDK WebXR digital twin paired with conference-table WebAR scale projection.',
+      'Zero-install interactive 3D digital twin paired with conference-table AR scale projection.',
     longDescription:
       'Engineered for sub-2-second browser loading with Draco-compressed geometry, real-time elevation markers, and instant mobile QR WebAR launch.',
     challenge:
@@ -246,6 +246,42 @@ export const portfolioProjects: PortfolioProject[] = [
     year: '2026',
     area: '14,200 m²',
     impactMetric: '1.7s average mobile launch time globally',
+  },
+  {
+    id: 'azure-horizon-tabletop-ar',
+    title: 'Azure Horizon Residence AR',
+    slug: 'azure-horizon-residence-ar',
+    division: 'xr-world',
+    serviceId: 'webar',
+    secondaryServiceIds: ['webxr'],
+    featuredImage: '/images/viztr/xr-webar.jpg',
+    galleryImages: [
+      '/images/viztr/xr-webar.jpg',
+      '/images/viztr/xr-webxr.jpg',
+      '/images/viztr/studio-exterior.jpg',
+    ],
+    model3d: 'glb-azure-horizon',
+    category: 'xr',
+    categoryLabel: 'Tabletop AR',
+    tags: ['Tabletop AR', 'Instant QR', 'Solar Study', '1:50 Scale'],
+    client: 'Azure Horizon Developments',
+    clientName: 'Azure Horizon Developments',
+    architect: 'Atelier Mirage',
+    location: 'Dubai, UAE',
+    shortDescription:
+      'True-to-scale interactive tabletop architectural projection with instant smartphone QR launch and real-time solar study toggling.',
+    longDescription:
+      'Engineered for VIP sales galleries and investor boardrooms, allowing buyers to place the residence at 1:50 tabletop scale or 1:1 site scale directly from a smartphone camera.',
+    challenge:
+      'Delivering crisp facade materiality and real-time solar angle toggles over mobile browsers with zero app installation.',
+    solution:
+      'Paired instant QR mobile launch with lightweight surface-anchored projection and interactive daylight presets.',
+    services: ['Tabletop AR', 'WebXR'],
+    deliverables: ['Instant Mobile QR Kit', '1:50 Tabletop AR Experience', 'Solar Study Presets'],
+    featured: false,
+    year: '2026',
+    area: '11,800 m²',
+    impactMetric: '42% Phase 1 reservations closed via mobile AR',
   },
   {
     id: 'alpine-gallery-vr',

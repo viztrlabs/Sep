@@ -23,19 +23,18 @@ export type UnifiedServiceMode =
 export interface TickerServiceItem {
   id: UnifiedServiceMode;
   label: string;
-  code: string;
   division: 'Studio' | 'XR World';
   icon: React.ComponentType<{ className?: string }>;
 }
 
 export const TICKER_SERVICES: TickerServiceItem[] = [
-  { id: 'still-renders', label: 'STILL RENDERS', code: 'ST 01', division: 'Studio', icon: Camera },
-  { id: 'walkthrough-animation', label: 'WALKTHROUGH & ANIMATION', code: 'ST 02', division: 'Studio', icon: Film },
-  { id: 'webxr', label: 'WebXR', code: 'XR 01', division: 'XR World', icon: Box },
-  { id: 'webar', label: 'WebAR', code: 'XR 02', division: 'XR World', icon: Smartphone },
-  { id: 'virtual-reality', label: 'VIRTUAL REALITY', code: 'XR 03', division: 'XR World', icon: Glasses },
-  { id: 'virtual-tour', label: 'VIRTUAL TOUR', code: 'XR 04', division: 'XR World', icon: Compass },
-  { id: 'vizsplat', label: 'GAUSSIAN SPLAT', code: 'XR 05', division: 'XR World', icon: Sparkles },
+  { id: 'still-renders', label: 'Still Renders', division: 'Studio', icon: Camera },
+  { id: 'walkthrough-animation', label: 'Walkthrough Film', division: 'Studio', icon: Film },
+  { id: 'webxr', label: 'WebXR', division: 'XR World', icon: Box },
+  { id: 'webar', label: 'Tabletop AR', division: 'XR World', icon: Smartphone },
+  { id: 'virtual-reality', label: 'Virtual Reality', division: 'XR World', icon: Glasses },
+  { id: 'virtual-tour', label: 'Virtual Tour', division: 'XR World', icon: Compass },
+  { id: 'vizsplat', label: 'VizSplat', division: 'XR World', icon: Sparkles },
 ];
 
 interface ServiceTickerStripProps {
@@ -47,8 +46,13 @@ export default function ServiceTickerStrip({
   activeService,
   onSelectService,
 }: ServiceTickerStripProps) {
-  // Duplicate array twice so CSS translate3d(-50%) loops seamlessly
-  const loopItems = [...TICKER_SERVICES, ...TICKER_SERVICES];
+  // Duplicate array 4x so CSS translate3d(-50%) loops seamlessly across ultra-wide viewports
+  const loopItems = [
+    ...TICKER_SERVICES,
+    ...TICKER_SERVICES,
+    ...TICKER_SERVICES,
+    ...TICKER_SERVICES,
+  ];
 
   return (
     <section
@@ -82,7 +86,6 @@ export default function ServiceTickerStrip({
               }`}
             >
               <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-cyan-300' : 'text-[#63D7E8]/70'}`} />
-              <span className="text-[10px] text-white/45">{item.code}</span>
               <span>{item.label}</span>
             </button>
           );

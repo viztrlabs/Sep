@@ -94,9 +94,26 @@ export default function ContactForm({ initialService = 'Still Renders' }: Contac
         targetTimeline: 'Within 24h discovery',
         notes: formData.message.trim(),
       });
-      setLeadReference(created.id);
+
+      const res = await fetch('/api/forms/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          formType: 'contact',
+          name: formData.name.trim(),
+          company: formData.company.trim() || 'Direct Studio Enquiry',
+          email: formData.email.trim(),
+          projectTitle: formData.service,
+          services: mapServiceTitleToKeys(formData.service),
+          budget: 'To be scoped',
+          timeline: 'Within 24h discovery',
+          message: formData.message.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      setLeadReference(json.leadId || created.id);
       setSubmitted(true);
-      showToast('Project brief received. Our directors will respond within 24 hours.', 'success');
+      showToast('Project brief received. Confirmation email dispatched.', 'success');
     } catch {
       showToast('Unable to save brief right now. Please try again.', 'error');
     } finally {

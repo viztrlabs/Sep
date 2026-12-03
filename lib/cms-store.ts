@@ -756,9 +756,10 @@ const DEFAULT_NAV_MENU: CMSNavItem[] = [
       { id: 'nav-xr-5', label: '05. VizSplat', url: '/xr-world/vizsplat' },
     ],
   },
-  { id: 'nav-portfolio', label: 'Portfolio', url: '/portfolio', isExternal: false, isVisible: true, order: 3 },
-  { id: 'nav-about', label: 'About', url: '/about', isExternal: false, isVisible: true, order: 4 },
-  { id: 'nav-contact', label: 'Contact', url: '/contact', isExternal: false, isVisible: true, order: 5 },
+  { id: 'nav-packages', label: 'Packages', url: '/packages', isExternal: false, isVisible: true, order: 3 },
+  { id: 'nav-portfolio', label: 'Portfolio', url: '/portfolio', isExternal: false, isVisible: true, order: 4 },
+  { id: 'nav-about', label: 'About', url: '/about', isExternal: false, isVisible: true, order: 5 },
+  { id: 'nav-contact', label: 'Contact', url: '/contact', isExternal: false, isVisible: true, order: 6 },
 ];
 
 const DEFAULT_SOCIAL_LINKS: CMSSocialLink[] = [
@@ -783,13 +784,13 @@ const DEFAULT_THEME: CMSThemeCustomization = {
   layoutMode: 'Spaced Architectural',
   sectionOrder: [
     { id: 'hero', name: 'Hero Banner', description: 'Full-bleed architectural hero and primary CTAs', isVisible: true },
-    { id: 'proof-strip', name: 'Capability Metrics Strip', description: '4-column studio & XR capability summary', isVisible: true },
-    { id: 'studio', name: 'VizTR Studio (2 Services)', description: 'Still Renders & Walkthrough & Animation showcase', isVisible: true },
-    { id: 'xr-world', name: 'VizTR XR World (5 Services)', description: 'WebXR, WebAR, VR, Virtual Tour & VizSplat bento grid', isVisible: true },
-    { id: 'portfolio', name: 'Selected Portfolio Archive', description: 'Filterable commission cards with Lightbox, 360° & 3D', isVisible: true },
     { id: 'packages', name: 'Production Packages', description: 'Editable Studio & XR fixed-milestone packages with inquiry CTAs', isVisible: true },
+    { id: 'proof-strip', name: 'Capability Metrics Strip', description: '4-column studio & XR capability summary', isVisible: true },
+    { id: 'studio', name: 'VizTR Studio', description: 'Exterior & Interior Stills and Architectural Cinema showcase', isVisible: true },
+    { id: 'xr-world', name: 'VizTR XR World', description: 'WebXR, Tabletop AR, VR, Virtual Tour & VizSplat bento grid', isVisible: true },
+    { id: 'portfolio', name: 'Selected Portfolio Archive', description: 'Filterable commission cards with Lightbox, 360° & 3D', isVisible: true },
     { id: 'testimonials', name: 'Client Testimonials', description: 'Attributable quotes from architects and real estate developers', isVisible: true },
-    { id: 'platform-process', name: 'Central Platform & 4-Stage Process', description: 'End-to-end delivery flow and studio process stages', isVisible: true },
+    { id: 'platform-process', name: 'Central Platform & Process', description: 'End-to-end delivery flow and studio process stages', isVisible: true },
     { id: 'track-project', name: 'Live Client Project Tracker', description: 'Frontend project ID lookup connecting to milestone tracking', isVisible: true },
     { id: 'custom-blocks', name: 'Live Builder Custom Elements', description: 'Animated headings, rich copy, buttons, images & videos created in Live Editor', isVisible: true },
     { id: 'final-cta', name: 'Final Conversion Banner', description: 'Full-width project quote & consultation call to action', isVisible: true },

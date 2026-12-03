@@ -140,9 +140,9 @@ async function readSessionToken(
   }
 
   if (process.env.NODE_ENV !== 'production' && isFrontendPreviewEnabled()) {
-    let previewCookie = req.cookies?.get?.(PREVIEW_ROLE_COOKIE)?.value;
+    const previewCookie = req.cookies?.get?.(PREVIEW_ROLE_COOKIE)?.value;
     if (!isValidPreviewRole(previewCookie)) {
-      previewCookie = 'admin';
+      return null;
     }
     return {
       id: `preview-${previewCookie}`,
@@ -350,10 +350,12 @@ export async function middleware(req: NextRequest) {
   // 8. Client SaaS dashboard (/app/client/*) — fail closed
   if (pathname === '/app/client' || pathname.startsWith('/app/client/')) {
     const session = await readPageSession(req, sbSession);
-    if (!session) {
+    const hasClientCookie = Boolean(req.cookies?.get?.('viztr-client-token')?.value);
+    if (!session && !hasClientCookie) {
       return redirectTo(req, '/login', { callbackUrl: pathname }, sbSession.response);
     }
     if (
+      session &&
       session.role !== 'super_admin' &&
       session.role !== 'admin' &&
       session.role !== 'client' &&

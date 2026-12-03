@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { useTourStore } from '@/lib/tourClientStore';
 import type { TourScene } from '@/lib/tourClientStore';
+import { uploadPanoramaFile } from '@/lib/tour-builder/media-upload';
+import { tourToast as toast } from '@/lib/tourToast';
 
 function parseFilename(name: string): { floor?: string; room?: string } {
   const base = name.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' ');
@@ -131,14 +133,13 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
     dragIdRef.current = '';
   };
 
-  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const url = event.target?.result as string;
+    for (const file of Array.from(files)) {
+      try {
+        const url = await uploadPanoramaFile(file);
         const parsed = parseFilename(file.name);
         const name = parsed.room || file.name.replace(/\.[^/.]+$/, '');
         const id = addRoom({
@@ -153,9 +154,10 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
           ...(parsed.floor ? { floor: parsed.floor } : {}),
         } as any);
         onSelectRoom(id);
-      };
-      reader.readAsDataURL(file);
-    });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : `Failed to upload ${file.name}`);
+      }
+    }
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -164,6 +166,27 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
       <div className="flex items-center justify-between px-3 py-2 border-b border-[#353436]">
         <span className="text-xs font-mono font-bold text-white">ROOMS</span>
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              const id = addRoom({
+                name: `Room ${String(scenes.length + 1).padStart(2, '0')}`,
+                type: '360',
+                url: '',
+                thumbnailUrl: '',
+                initialYaw: 0,
+                initialPitch: 0,
+                initialFov: 75,
+                hotspots: [],
+              });
+              onSelectRoom(id);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#63D7E8]/15 hover:bg-[#63D7E8]/25 text-[#63D7E8] text-[10px] font-mono font-bold cursor-pointer"
+            title="Add Room"
+          >
+            <Plus className="w-3 h-3" />
+            <span>Add Room</span>
+          </button>
           <button
             onClick={() => {
               const allExpanded = Object.values(expandedFloors).every(Boolean);

@@ -119,7 +119,7 @@ export default function MarzipanoShowcasePage() {
                 <span>Launch 360° Tour</span>
               </button>
               <Link
-                href="/xr-world/virtual-tour/editor"
+                href="/xr-world/virtual-tour/tour-builder"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)] text-xs font-medium text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
               >
                 <span>Open Tour Studio</span>

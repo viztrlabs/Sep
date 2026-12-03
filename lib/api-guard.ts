@@ -198,14 +198,13 @@ async function resolveSessionFromRequest(
     // Request may run outside Next.js cookies() context (e.g., unit tests); fail closed.
   }
 
-  // 3. In non-production preview mode, resolve from PREVIEW_ROLE_COOKIE or default to admin
+  // 3. In non-production preview mode, resolve ONLY when an explicit PREVIEW_ROLE_COOKIE is present
   if (process.env.NODE_ENV !== 'production' && isFrontendPreviewEnabled()) {
-    let previewValue: string | null = null;
     const cookieHeader = typeof req?.headers?.get === 'function' ? req.headers.get('cookie') : '';
     const match = cookieHeader?.split('; ')?.find((row: string) => row.startsWith(`${PREVIEW_ROLE_COOKIE}=`));
-    previewValue = match ? decodeURIComponent(match.split('=')[1] ?? '') : null;
+    const previewValue = match ? decodeURIComponent(match.split('=')[1] ?? '') : null;
     if (!isValidPreviewRole(previewValue)) {
-      previewValue = 'admin';
+      return null;
     }
     const role = mapPreviewRoleToRbac(previewValue as PreviewRole);
     return {

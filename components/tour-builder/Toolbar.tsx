@@ -15,6 +15,8 @@ import {
   Sparkles,
   Crosshair,
   MoreHorizontal,
+  Music,
+  Package,
 } from 'lucide-react';
 
 interface ToolbarProps {
@@ -26,9 +28,13 @@ const tools = [
   { id: 'select', icon: MousePointer2, label: 'Select', shortcut: 'V' },
   { id: 'move', icon: Move, label: 'Move', shortcut: 'M' },
   { id: 'hotspot', icon: MapPin, label: 'Add Hotspot', shortcut: 'H' },
+  { id: 'floor-ring', icon: Sparkles, label: 'Floor Ring', shortcut: 'R' },
+  { id: 'mattertag', icon: Info, label: 'Mattertag', shortcut: 'M' },
   { id: 'connect', icon: Link, label: 'Connect Rooms', shortcut: 'C' },
   { id: 'info', icon: Info, label: 'Info Hotspot', shortcut: 'F' },
   { id: 'link', icon: Link2, label: 'Link Hotspot', shortcut: 'L' },
+  { id: 'audio', icon: Music, label: 'Sound Hotspot', shortcut: 'U' },
+  { id: 'product', icon: Package, label: 'Product Hotspot', shortcut: 'P' },
   { id: 'gallery', icon: Images, label: 'Gallery', shortcut: 'G' },
   { id: 'icon', icon: Sparkles, label: 'Icon Hotspot', shortcut: 'I' },
   { id: 'model3d', icon: Box, label: '3D Model', shortcut: '3' },

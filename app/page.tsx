@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -20,21 +20,22 @@ import ServiceTickerStrip, { type UnifiedServiceMode } from '@/components/landin
 import LiveXRWorldDashboard from '@/components/landing/LiveXRWorldDashboard';
 import FeaturedSpatialShowcaseCard from '@/components/landing/FeaturedSpatialShowcaseCard';
 import ClayVsFinalSlider from '@/components/landing/ClayVsFinalSlider';
-import PricingComparisonMatrix from '@/components/landing/PricingComparisonMatrix';
 import MilestoneTrackerPreview from '@/components/landing/MilestoneTrackerPreview';
 import SpatialQRPopover, { type SpatialQRTarget } from '@/components/landing/SpatialQRPopover';
-import { STUDIO_SERVICES, XR_WORLD_SERVICES, PROCESS_STAGES } from '@/data/viztr-catalog';
+import IndustrySolutionsSection from '@/components/landing/IndustrySolutionsSection';
+import { PROCESS_STAGES } from '@/data/viztr-catalog';
 import { portfolioProjects, type PortfolioProject } from '@/data/portfolio';
 import { useAppStore } from '@/lib/store';
 import { useCMSStore } from '@/lib/cms-store';
+import { ProfessionalServiceJsonLd } from '@/components/seo';
 
 const PRODUCTION_STANDARDS = [
-  { name: 'Three.js & IWSDK', role: 'WebGL2 & WebXR Engine' },
-  { name: 'SparkJS 2.0', role: '3D Gaussian Splatting' },
-  { name: 'Three.js SPHR', role: '16K 360° Spatial Tours' },
-  { name: 'Corona Renderer', role: 'Physically Spectral 8K' },
-  { name: '3ds Max', role: 'Architectural CAD Pipeline' },
-  { name: 'Apple Quick Look (USDZ)', role: 'Native iOS Tabletop AR' },
+  { name: '8K Spectral Stills', role: 'Print & Monograph Mastering' },
+  { name: '4K 60fps Cinema', role: 'Walkthrough Storytelling' },
+  { name: 'Interactive Web 3D', role: 'Zero-Install Browser Viewing' },
+  { name: 'Tabletop AR', role: 'Instant QR Projection' },
+  { name: '1:1 Virtual Reality', role: 'Human-Scale Immersion' },
+  { name: 'Radiance Site Capture', role: 'Photorealistic Spatial Twins' },
 ];
 
 interface DeliverableLinkMeta {
@@ -52,8 +53,8 @@ function resolveTestimonialDeliverable(
   const key = `${clientName} ${projectName || ''}`.toLowerCase();
   if (key.includes('amira') || key.includes('azure') || key.includes('webar')) {
     return {
-      label: 'Azure Horizon — WebAR Walkthrough',
-      format: 'WebAR · iOS Quick Look & QR',
+      label: 'Azure Horizon — Tabletop AR Walkthrough',
+      format: 'Tabletop AR · Instant QR',
       href: '/experience/monolith-facade-webar',
       thumbnail: '/images/viztr/xr-webar.jpg',
       qrPath: '/experience/monolith-facade-webar',
@@ -61,8 +62,8 @@ function resolveTestimonialDeliverable(
   }
   if (key.includes('henrik') || key.includes('nordic')) {
     return {
-      label: 'Nordic Cliffside Pavilion — Interactive WebXR',
-      format: '8K Stills + Real-Time WebXR',
+      label: 'Nordic Cliffside Pavilion — Interactive Web 3D',
+      format: '8K Stills + Interactive Web 3D',
       href: '/experience/nordic-pavilion-webxr',
       thumbnail: '/images/viztr/hero-pavilion.jpg',
       qrPath: '/experience/nordic-pavilion-webxr',
@@ -100,22 +101,15 @@ function resolveProjectExperiencePath(project: PortfolioProject): string {
 }
 
 export default function HomePage() {
-  const [mounted, setMounted] = useState(false);
   const [activeServiceMode, setActiveServiceMode] = useState<UnifiedServiceMode>('webxr');
   const [portfolioFilter, setPortfolioFilter] = useState<'all' | 'studio' | 'xr-world'>('all');
   const [qrTarget, setQrTarget] = useState<SpatialQRTarget | null>(null);
   const { openLightbox, openPanorama } = useAppStore();
 
-  const sectionOrder = useCMSStore((s) => s.themeCustomization.sectionOrder);
-  const cmsPackages = useCMSStore((s) => s.packages);
   const cmsTestimonials = useCMSStore((s) => s.testimonials);
   const builderElements = useCMSStore((s) => s.builderElements);
+  const sectionOrder = useCMSStore((s) => s.themeCustomization.sectionOrder);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const visiblePackages = cmsPackages.filter((pkg) => pkg.status === 'published');
   const visibleTestimonials = cmsTestimonials.filter((t) => t.isVisible);
   const hasVisibleBuilderBlocks = builderElements.some(
     (el) => el.pageId === 'home' && el.isVisible
@@ -129,11 +123,16 @@ export default function HomePage() {
     portfolioFilter === 'all'
       ? filteredPortfolio.find((p) => p.id === 'apex-pavilion-webxr') || filteredPortfolio[0]
       : filteredPortfolio[0];
-  const secondaryPortfolio = filteredPortfolio
+  const secondarySource =
+    portfolioFilter === 'all'
+      ? [
+          ...filteredPortfolio.filter((p) => p.division === 'xr-world'),
+          ...filteredPortfolio.filter((p) => p.division !== 'xr-world'),
+        ]
+      : filteredPortfolio;
+  const secondaryPortfolio = secondarySource
     .filter((p) => p.id !== primaryShowcaseProject?.id)
-    .slice(0, portfolioFilter === 'xr-world' ? 3 : 4);
-
-  const orderedSections = sectionOrder.filter((sec) => sec.isVisible);
+    .slice(0, 4);
 
   const handleSelectTickerService = (serviceId: UnifiedServiceMode) => {
     setActiveServiceMode(serviceId);
@@ -175,18 +174,18 @@ export default function HomePage() {
             <div className="vz-container py-8 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
               <div>
                 <div className="font-mono text-2xl font-semibold text-[var(--vz-text-primary)] tabular-nums">
-                  02 Studio Services
+                  VizTR Studio
                 </div>
                 <p className="text-xs sm:text-sm text-[var(--vz-text-secondary)] mt-1">
-                  Still Renders (Exterior &amp; Interior) &amp; Walkthrough &amp; Animation
+                  Exterior &amp; Interior Stills and Architectural Cinema Walkthroughs
                 </p>
               </div>
               <div>
                 <div className="font-mono text-2xl font-semibold text-[var(--vz-text-primary)] tabular-nums">
-                  05 XR Formats
+                  Spatial Formats
                 </div>
                 <p className="text-xs sm:text-sm text-[var(--vz-text-secondary)] mt-1">
-                  WebXR, WebAR, Virtual Reality, Virtual Tour &amp; VizSplat
+                  WebXR, Tabletop AR, Virtual Reality, Virtual Tour &amp; VizSplat
                 </p>
               </div>
               <div>
@@ -207,11 +206,11 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Subtle Monochrome Industry & Production Standards Logo Bar */}
+            {/* Subtle Monochrome Industry & Deliverable Standards Bar */}
             <div className="border-t border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]/55">
               <div className="vz-container py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="text-xs font-mono text-[var(--vz-text-tertiary)] whitespace-nowrap shrink-0">
-                  Production Standards &amp; Runtimes
+                  Studio &amp; Spatial Deliverables
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap items-center gap-x-7 gap-y-2.5">
                   {PRODUCTION_STANDARDS.map((std, idx) => (
@@ -240,151 +239,12 @@ export default function HomePage() {
           </section>
         );
 
-      case 'studio':
-        return (
-          <section key="studio" className="py-20 sm:py-28">
-            <div className="vz-container space-y-12">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-                <div className="space-y-3 max-w-2xl">
-                  <div className="text-sm font-semibold text-[var(--vz-accent)]">
-                    01. VizTR Studio · 2 Services
-                  </div>
-                  <h2 className="font-display vz-section-title font-bold text-[var(--vz-text-primary)]">
-                    Still Renders &amp; Architectural Walkthrough &amp; Animation
-                  </h2>
-                  <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
-                    Exterior &amp; Interior Still Renders alongside continuous eye-level walkthroughs
-                    and 4K cinema films—crafted for architects, interior studios, and flagship
-                    developments.
-                  </p>
-                </div>
-
-                <Link
-                  href="/studio"
-                  prefetch={false}
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
-                >
-                  <span>View Studio Division</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {STUDIO_SERVICES.map((svc, idx) => (
-                  <SpatialMediaCard
-                    key={svc.id}
-                    index={idx}
-                    kicker={`${svc.number} · ${svc.divisionLabel}`}
-                    meta={[svc.deliveryFormat, svc.turnaround]}
-                    title={svc.title}
-                    subtitle={svc.subtitle}
-                    description={svc.engineOrTool}
-                    image={svc.image}
-                    href={svc.href}
-                    actionLabel="Explore Service"
-                    aspectClass="aspect-[16/10]"
-                  />
-                ))}
-              </div>
-            </div>
-          </section>
-        );
-
-      case 'xr-world':
-        return (
-          <section
-            key="xr-world"
-            className="py-20 sm:py-28 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)]"
-          >
-            <div className="vz-container space-y-12">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-                <div className="space-y-3 max-w-2xl">
-                  <div className="text-sm font-semibold text-[var(--vz-accent)]">
-                    02. VizTR XR World · 5 Services
-                  </div>
-                  <h2 className="font-display vz-section-title font-bold text-[var(--vz-text-primary)]">
-                    Five Browser-Native Spatial Computing Formats
-                  </h2>
-                  <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
-                    Zero app downloads, instant QR distribution, and isolated lightweight
-                    viewers—built on Three.js, IWSDK, SPHR, and SparkJS 2.0.
-                  </p>
-                </div>
-
-                <Link
-                  href="/xr-world"
-                  prefetch={false}
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
-                >
-                  <span>Explore XR World</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-6">
-                {XR_WORLD_SERVICES.map((svc, idx) => {
-                  const spanClass = idx < 2 ? 'lg:col-span-3' : 'lg:col-span-2';
-                  const aspectClass = idx < 2 ? 'aspect-[16/10]' : 'aspect-[4/3]';
-                  return (
-                    <div key={svc.id} className={spanClass}>
-                      <SpatialMediaCard
-                        index={idx}
-                        kicker={`${svc.number} · ${svc.divisionLabel}`}
-                        meta={[svc.deliveryFormat]}
-                        title={svc.title}
-                        subtitle={svc.subtitle}
-                        description={svc.engineOrTool}
-                        image={svc.image}
-                        href={svc.href}
-                        actionLabel="View Format"
-                        aspectClass={aspectClass}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        );
-
-      case 'packages':
-        if (visiblePackages.length === 0) return null;
-        return (
-          <section key="packages" className="py-20 sm:py-28">
-            <div className="vz-container space-y-12">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-                <div className="space-y-3 max-w-2xl">
-                  <div className="text-sm font-semibold text-[var(--vz-accent)]">
-                    Studio &amp; XR Packages
-                  </div>
-                  <h2 className="font-display vz-section-title font-bold text-[var(--vz-text-primary)]">
-                    Fixed-Milestone Visualization Packages
-                  </h2>
-                  <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
-                    Transparent deliverables for architectural competitions, luxury pre-sale
-                    launches, and flagship masterplan sales galleries.
-                  </p>
-                </div>
-                <Link
-                  href="#custom-scope"
-                  prefetch={false}
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap shrink-0"
-                >
-                  <span>Build Custom Scope</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
-
-              <PricingComparisonMatrix packages={visiblePackages} />
-            </div>
-          </section>
-        );
-
       case 'portfolio':
         return (
           <section
             key="portfolio"
-            className="py-20 sm:py-28 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)]"
+            id="portfolio-section"
+            className="py-20 sm:py-28 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)] scroll-mt-32 sm:scroll-mt-36"
           >
             <div className="vz-container space-y-10">
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
@@ -434,7 +294,7 @@ export default function HomePage() {
                     prefetch={false}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-xs font-semibold text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
                   >
-                    <span>All {portfolioProjects.length} Projects</span>
+                    <span>View All Projects</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
@@ -528,7 +388,8 @@ export default function HomePage() {
         return (
           <section
             key="platform-process"
-            className="py-20 sm:py-28 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)]"
+            id="process-section"
+            className="py-20 sm:py-28 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)] scroll-mt-32 sm:scroll-mt-36"
           >
             <div className="vz-container space-y-12">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
@@ -555,8 +416,8 @@ export default function HomePage() {
                           Branded Experience Hub &amp; Print QR
                         </h3>
                         <p className="text-sm text-[var(--vz-text-secondary)] mt-0.5">
-                          Switch seamlessly between published WebXR, WebAR, Virtual Reality, Virtual
-                          Tour, and VizSplat modules from one URL.
+                          Switch seamlessly between published Interactive 3D, Tabletop AR, Virtual
+                          Reality, Virtual Tour, and Radiance Capture modules from one URL.
                         </p>
                       </div>
                     </div>
@@ -610,7 +471,7 @@ export default function HomePage() {
                     kicker="Public Experience Delivery"
                     meta={['Branded URL', 'QR Code', 'Multi-Service Switcher']}
                     title="Share Unbuilt Spaces in One Click"
-                    subtitle="Launch WebXR, WebAR, Virtual Reality, Three.js SPHR Virtual Tours, and SparkJS 2.0 VizSplat captures directly from any browser with automatic device fallbacks."
+                    subtitle="Launch Interactive 3D, Tabletop AR, Virtual Reality, 360° Virtual Tours, and Radiance Captures directly from any browser with automatic device fallbacks."
                     image="/images/viztr/xr-webar.jpg"
                     href="/xr-world"
                     actionLabel="Explore Spatial Delivery"
@@ -651,8 +512,7 @@ export default function HomePage() {
                       className="p-6 rounded-xl bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] space-y-3"
                     >
                       <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-secondary)]">
-                        <span className="text-[var(--vz-accent)] font-semibold">{stage.step}</span>
-                        <span>{stage.duration}</span>
+                        <span className="text-[var(--vz-accent)] font-semibold">{stage.duration}</span>
                       </div>
                       <h4 className="font-display text-base font-bold text-[var(--vz-text-primary)]">
                         {stage.title}
@@ -667,6 +527,9 @@ export default function HomePage() {
             </div>
           </section>
         );
+
+      case 'industry-solutions':
+        return <IndustrySolutionsSection key="industry-solutions" />;
 
       case 'testimonials':
         if (visibleTestimonials.length === 0) return null;
@@ -780,9 +643,11 @@ export default function HomePage() {
 
       case 'final-cta':
         return (
-          <section key="final-cta" className="py-20 sm:py-24">
+          <section key="final-cta" id="quote-brief" className="py-20 sm:py-24 scroll-mt-32 sm:scroll-mt-36">
             <div className="vz-container">
-              <div className="relative overflow-hidden rounded-2xl border border-[var(--vz-border)] bg-[#101316] text-[#F3F0E9] p-10 sm:p-16">
+              <div
+                className="relative overflow-hidden rounded-2xl border bg-[#101316] text-[#F3F0E9] p-10 sm:p-16 transition-all duration-500"
+              >
                 <div className="absolute inset-0 z-0">
                   <Image
                     src="/images/viztr/studio-animation.jpg"
@@ -845,23 +710,45 @@ export default function HomePage() {
   const defaultSectionIds = [
     'hero',
     'proof-strip',
-    'studio',
-    'xr-world',
     'portfolio',
-    'packages',
+    'industry-solutions',
     'testimonials',
     'platform-process',
     'track-project',
     'final-cta',
   ];
 
-  const activeSectionIds = mounted ? orderedSections.map((sec) => sec.id) : defaultSectionIds;
+  const orderedFromCMS = (sectionOrder || [])
+    .filter((s) => defaultSectionIds.includes(s.id))
+    .filter((s) => s.isVisible)
+    .map((s) => s.id);
+
+  const configuredIds = new Set((sectionOrder || []).map((s) => s.id));
+  const missingDefaults = defaultSectionIds.filter((id) => !configuredIds.has(id));
+  const mergedSectionIds =
+    orderedFromCMS.length > 0 || (sectionOrder && sectionOrder.length > 0)
+      ? [...orderedFromCMS, ...missingDefaults]
+      : defaultSectionIds;
+
+  // Ensure industry-solutions sits immediately above testimonials if not explicitly ordered in CMS
+  const activeSectionIds = (() => {
+    if (configuredIds.has('industry-solutions')) return mergedSectionIds;
+    const without = mergedSectionIds.filter((id) => id !== 'industry-solutions');
+    const testimonialsIdx = without.indexOf('testimonials');
+    if (testimonialsIdx >= 0) {
+      without.splice(testimonialsIdx, 0, 'industry-solutions');
+    } else {
+      without.push('industry-solutions');
+    }
+    return without;
+  })();
 
   return (
     <main
       id="viztr-homepage"
       className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]"
     >
+      <ProfessionalServiceJsonLd />
       {activeSectionIds.map((id) => renderSection(id))}
       <SpatialQRPopover target={qrTarget} onClose={() => setQrTarget(null)} />
     </main>

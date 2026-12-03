@@ -103,6 +103,12 @@ export default function SuperAdminPanel({
     }
   }, [initialTab]);
 
+  // Hydrate feature toggles from Supabase on mount
+  useEffect(() => {
+    void superAdmin.fetchFeatureToggles();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Search & Filter States for Users
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');

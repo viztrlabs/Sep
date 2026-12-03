@@ -2,7 +2,6 @@
 
 import React, { useCallback, useRef, useState } from 'react';
 import Image from 'next/image';
-import { MoveHorizontal } from 'lucide-react';
 
 interface ComparisonStudy {
   id: string;
@@ -18,7 +17,7 @@ const COMPARISON_STUDIES: ComparisonStudy[] = [
     id: 'nordic-pavilion',
     label: 'Nordic Cliffside Pavilion',
     location: 'Oslo Fjord, Norway',
-    spec: 'Corona 8K Spectral Pass · Board-Formed Concrete',
+    spec: '8K Spectral Exterior Pass · Board-Formed Concrete',
     image: '/images/viztr/hero-pavilion.jpg',
     alt: 'Nordic Cliffside Pavilion 3D clay pass compared with final 8K ray-traced lighting',
   },
@@ -180,10 +179,10 @@ export default function ClayVsFinalSlider() {
 
         {/* Quiet Edge Labels */}
         <div className="pointer-events-none absolute top-4 left-4 z-10 px-3 py-1.5 rounded-lg bg-[#101316]/85 border border-white/15 text-xs font-mono text-[#F3F0E9]">
-          01. 3D Clay &amp; Wireframe
+          Clay &amp; Wireframe Study
         </div>
         <div className="pointer-events-none absolute top-4 right-4 z-10 px-3 py-1.5 rounded-lg bg-[#101316]/85 border border-[#63D7E8]/45 text-xs font-mono text-[#63D7E8]">
-          02. Final 8K Ray-Traced Master
+          Final Lighting Master
         </div>
 
         {/* Draggable Divider Line & Handle */}
@@ -191,8 +190,10 @@ export default function ClayVsFinalSlider() {
           className="pointer-events-none absolute top-0 bottom-0 z-20 w-[2px] bg-[#63D7E8]"
           style={{ left: `${splitPercent}%`, transform: 'translateX(-50%)' }}
         >
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-[#101316] border-2 border-[#63D7E8] text-[#F3F0E9] shadow-lg flex items-center justify-center">
-            <MoveHorizontal className="w-4 h-4 text-[#63D7E8]" />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-[#101316] border-2 border-[#63D7E8] text-[#63D7E8] shadow-[0_0_24px_rgba(99,215,232,0.55)] ring-4 ring-[#63D7E8]/20 flex items-center justify-center">
+            <span className="text-base font-bold leading-none select-none" aria-hidden="true">
+              ↔
+            </span>
           </div>
         </div>
 

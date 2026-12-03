@@ -45,6 +45,20 @@ export interface EngineApi {
   zoomBy: (factor: number) => void;
   screenToCoordinates: (x: number, y: number) => { yaw: number; pitch: number } | null;
   setAutorotate: (enabled: boolean, speedDegPerSec?: number) => void;
+  resize: (width: number, height: number) => void;
+  setCameraMode: (mode: 'walkthrough' | 'dollhouse' | 'floorplan') => void;
+  raycastSphere: (clientX: number, clientY: number) => [number, number, number] | null;
+  setMeasurementLine: (
+    p1: [number, number, number] | null,
+    p2: [number, number, number] | null
+  ) => void;
+  syncSceneFloorRings: (
+    hotspots: Array<{ id?: string; targetSceneId?: string; yaw: number; pitch: number }>
+  ) => void;
+  clearFloorRings: () => void;
+  setHoveredFloorRing: (ringId: string | null) => void;
+  setSelectedFloorRing: (ringId: string | null) => void;
+  raycastFloorRing: (clientX: number, clientY: number) => { id: string; targetRoomId: string } | null;
   reload: () => void;
 }
 
@@ -201,6 +215,12 @@ export function useTourEngine(
         }
       });
 
+      const unsubRing = engine.onFloorRingClick((targetRoomId) => {
+        if (!cancelled) {
+          optsRef.current.onSceneChange?.(targetRoomId);
+        }
+      });
+
       const unsubRestore = engine.onContextRestored(() => {
         if (!cancelled) {
           setReloadKey((k) => k + 1);
@@ -214,6 +234,7 @@ export function useTourEngine(
       return () => {
         cancelled = true;
         unsubView();
+        unsubRing();
         unsubRestore();
         for (const { method } of controlMethodsRef.current.values()) {
           method?.__cleanup?.();
@@ -240,7 +261,9 @@ export function useTourEngine(
     }
   }, [reloadKey, containerRef]);
 
-  // --- Scene switch on activeSceneId change ---
+  const activeSceneUrl = opts.scenes.find((s) => s.id === opts.activeSceneId)?.url || '';
+
+  // --- Scene switch on activeSceneId or url change ---
   useEffect(() => {
     const engine = engineRef.current;
     if (!ready || !engine || !opts.activeSceneId) return;
@@ -285,9 +308,11 @@ export function useTourEngine(
         engine.setView({ yaw, pitch, fov }, true);
 
         const imageUrl = scene.url || scene.tileUrl || '';
-        if (imageUrl) {
-          await engine.loadImage(imageUrl);
-        }
+        await engine.loadImage(imageUrl, scene.name || scene.id);
+        engine.syncSceneFloorRings(
+          (scene.hotspots || []).filter((h) => h.type === 'navigation' || h.targetSceneId)
+        );
+        engine.resize();
         if (cancelled) return;
 
         hotspotSyncRef.current = { sceneId: null, sig: '' };
@@ -304,6 +329,10 @@ export function useTourEngine(
         if (!cancelled) {
           setError(err instanceof Error ? err.message : 'Failed to load panorama scene');
         }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
@@ -312,7 +341,7 @@ export function useTourEngine(
     return () => {
       cancelled = true;
     };
-  }, [ready, opts.activeSceneId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, opts.activeSceneId, activeSceneUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- Hotspot & alignment marker sync for the active scene ---
   useEffect(() => {
@@ -335,6 +364,10 @@ export function useTourEngine(
     }
     const created: { handle: ThreePanoramaHotspotHandle; el: HTMLElement }[] = [];
     for (const hs of scene.hotspots || []) {
+      // Navigation / floor hotspots are rendered as 3D frosted ground discs via syncSceneFloorRings.
+      if (hs.type === 'navigation' || hs.type === 'floor' || hs.targetSceneId) {
+        continue;
+      }
       const el = renderViewerHotspot(hs, () => onHotspotClick?.(scene.id, hs.id));
       const handle = engine.createHotspot(el, { yaw: hs.yaw, pitch: hs.pitch });
       created.push({ handle, el });
@@ -376,6 +409,49 @@ export function useTourEngine(
     setAutorotateState({ enabled, speed: speedDegPerSec ?? 1 });
   }, []);
 
+  const resize = useCallback((_width?: number, _height?: number) => {
+    engineRef.current?.resize();
+  }, []);
+
+  const setCameraMode = useCallback((mode: 'walkthrough' | 'dollhouse' | 'floorplan') => {
+    engineRef.current?.setCameraMode(mode);
+  }, []);
+
+  const raycastSphere = useCallback((clientX: number, clientY: number) => {
+    return engineRef.current?.raycastSphere(clientX, clientY) ?? null;
+  }, []);
+
+  const setMeasurementLine = useCallback(
+    (p1: [number, number, number] | null, p2: [number, number, number] | null) => {
+      engineRef.current?.setMeasurementLine(p1, p2);
+    },
+    []
+  );
+
+  const syncSceneFloorRings = useCallback(
+    (hotspots: Array<{ id?: string; targetSceneId?: string; yaw: number; pitch: number }>) => {
+      engineRef.current?.syncSceneFloorRings(hotspots);
+    },
+    []
+  );
+
+  const clearFloorRings = useCallback(() => {
+    engineRef.current?.clearFloorRings();
+  }, []);
+
+  const setHoveredFloorRing = useCallback((ringId: string | null) => {
+    engineRef.current?.setHoveredFloorRing(ringId);
+  }, []);
+
+  const setSelectedFloorRing = useCallback((ringId: string | null) => {
+    engineRef.current?.setSelectedFloorRing(ringId);
+  }, []);
+
+  const raycastFloorRing = useCallback((clientX: number, clientY: number) => {
+    const hit = engineRef.current?.raycastFloorRing(clientX, clientY);
+    return hit ? { id: hit.id, targetRoomId: hit.targetRoomId } : null;
+  }, []);
+
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
   return {
@@ -389,6 +465,15 @@ export function useTourEngine(
     lookTo,
     zoomBy,
     screenToCoordinates,
+    setCameraMode,
+    raycastSphere,
+    setMeasurementLine,
+    syncSceneFloorRings,
+    clearFloorRings,
+    setHoveredFloorRing,
+    setSelectedFloorRing,
+    raycastFloorRing,
+    resize,
     setAutorotate,
     reload,
   };

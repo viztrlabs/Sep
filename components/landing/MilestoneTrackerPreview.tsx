@@ -54,15 +54,36 @@ export default function MilestoneTrackerPreview() {
   const [trackCode, setTrackCode] = useState('');
   const [demoActive, setDemoActive] = useState(false);
   const [selectedStep, setSelectedStep] = useState<string>('03');
+  const [liveLookupError, setLiveLookupError] = useState<string | null>(null);
+  const [liveProjectTitle, setLiveProjectTitle] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = trackCode.trim();
+    if (!cleaned) {
+      router.push('/track-project');
+      return;
+    }
     if (cleaned.toUpperCase() === 'VIZTR-DEMO' && !demoActive) {
+      setLiveLookupError(null);
+      setLiveProjectTitle(null);
       setDemoActive(true);
       return;
     }
-    router.push(cleaned ? `/track-project?id=${encodeURIComponent(cleaned)}` : '/track-project');
+
+    setLiveLookupError(null);
+    try {
+      const res = await fetch(`/api/projects/track?id=${encodeURIComponent(cleaned)}`);
+      const json = await res.json();
+      if (res.ok && json.success && json.project) {
+        setLiveProjectTitle(`${json.project.name} (${json.project.progressPercentage}%)`);
+        setDemoActive(true);
+        return;
+      }
+      setLiveLookupError(json.error || `Project "${cleaned}" not found.`);
+    } catch {
+      router.push(`/track-project?id=${encodeURIComponent(cleaned)}`);
+    }
   };
 
   const handleTryDemo = () => {
@@ -117,6 +138,18 @@ export default function MilestoneTrackerPreview() {
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
+
+            {liveLookupError && (
+              <p className="text-xs font-mono text-amber-400">{liveLookupError}</p>
+            )}
+            {liveProjectTitle && (
+              <p className="text-xs font-mono text-[var(--vz-accent)]">
+                Live Match: {liveProjectTitle} ·{' '}
+                <Link href={`/track-project?id=${encodeURIComponent(trackCode.trim())}`} className="underline">
+                  Open Full Timeline →
+                </Link>
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <button

@@ -6,6 +6,8 @@ import Image from 'next/image';
 import { motion } from 'motion/react';
 import { Check, ArrowRight, Calculator, ShieldCheck, Calendar } from 'lucide-react';
 import { STUDIO_SERVICES, XR_WORLD_SERVICES, ALL_SERVICES } from '@/data/viztr-catalog';
+import { useCMSStore } from '@/lib/cms-store';
+import PricingComparisonMatrix from '@/components/landing/PricingComparisonMatrix';
 
 type PricingDivision = 'all' | 'studio' | 'xr-world' | 'combined';
 type ScaleKey = 'boutique' | 'tower' | 'masterplan';
@@ -158,6 +160,7 @@ export default function PricingPage() {
     'webxr',
   ]);
   const [scale, setScale] = useState<ScaleKey>('tower');
+  const cmsPackages = useCMSStore((s) => s.packages);
 
   const visibleTiers = useMemo(() => {
     if (activeDivision === 'all') return PRICING_TIERS;
@@ -570,6 +573,13 @@ export default function PricingPage() {
               <span>Final pricing is itemized within 24 hours of reviewing CAD/BIM drawings.</span>
             </div>
           </aside>
+        </div>
+      </section>
+
+      {/* FIXED-MILESTONE PACKAGES */}
+      <section id="fixed-milestone-packages" className="py-20 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)]">
+        <div className="vz-container space-y-12">
+          <PricingComparisonMatrix packages={cmsPackages.filter((p) => p.status === 'published')} />
         </div>
       </section>
     </main>

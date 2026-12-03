@@ -1,3 +1,6 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
 export interface SendEmailPayload {
   to: string;
   subject: string;
@@ -10,6 +13,25 @@ export interface SendEmailResult {
   ok: boolean;
   provider: 'resend' | 'log';
   id?: string;
+}
+
+const EMAIL_LOG_FILE = path.join(process.cwd(), '.data', 'email-dispatch-log.json');
+
+async function appendEmailLog(entry: Record<string, unknown>): Promise<void> {
+  try {
+    await fs.mkdir(path.dirname(EMAIL_LOG_FILE), { recursive: true });
+    let existing: Array<Record<string, unknown>> = [];
+    try {
+      const raw = await fs.readFile(EMAIL_LOG_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) existing = parsed;
+    } catch {
+      existing = [];
+    }
+    await fs.writeFile(EMAIL_LOG_FILE, JSON.stringify([entry, ...existing].slice(0, 100), null, 2), 'utf8');
+  } catch {
+    // Non-fatal in read-only environments
+  }
 }
 
 export async function sendEmail(payload: SendEmailPayload): Promise<SendEmailResult> {
@@ -42,11 +64,109 @@ export async function sendEmail(payload: SendEmailPayload): Promise<SendEmailRes
     }
   }
 
+  const fallbackId = `mail_${Date.now().toString(36)}`;
+  await appendEmailLog({
+    id: fallbackId,
+    to: payload.to,
+    subject: payload.subject,
+    text: payload.text,
+    provider: 'log',
+    sentAt: new Date().toISOString(),
+  });
+
   return {
     ok: true,
     provider: 'log',
-    id: `mail_${Date.now().toString(36)}`,
+    id: fallbackId,
   };
+}
+
+export async function sendFormSubmissionNotifications(submission: {
+  id: string;
+  formType: string;
+  name: string;
+  email: string;
+  company?: string;
+  budget?: string;
+  timeline?: string;
+  services?: string[];
+  message?: string;
+}): Promise<{ adminEmailId?: string; clientReceiptId?: string }> {
+  const adminInbox = process.env.ADMIN_NOTIFICATION_EMAIL || 'viztr.studio@gmail.com';
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const deliverablesText = submission.services?.length
+    ? submission.services.join(', ')
+    : 'Custom Architectural & Spatial Scope';
+
+  const adminRes = await sendEmail({
+    to: adminInbox,
+    subject: `[VizTR Lead ${submission.id}] ${submission.formType.toUpperCase()} — ${submission.name}`,
+    text: [
+      `Client: ${submission.name} (${submission.email})`,
+      submission.company ? `Organization: ${submission.company}` : null,
+      submission.budget ? `Estimated Budget: ${submission.budget}` : null,
+      submission.timeline ? `Timeline: ${submission.timeline}` : null,
+      `Requested Deliverables: ${deliverablesText}`,
+      submission.message ? `\nBrief:\n${submission.message}` : null,
+      `\nReview Lead: ${appUrl}/admin/leads`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    html: `<div style="background:#090d16;color:#f3f0e9;padding:24px;font-family:sans-serif;border-radius:12px;">
+      <h2 style="color:#63D7E8;margin:0 0 12px;">New VizTR ${submission.formType} Submission</h2>
+      <p><strong>Client:</strong> ${submission.name} (${submission.email})</p>
+      ${submission.company ? `<p><strong>Organization:</strong> ${submission.company}</p>` : ''}
+      ${submission.budget ? `<p><strong>Estimated Budget:</strong> ${submission.budget}</p>` : ''}
+      <p><strong>Deliverables:</strong> ${deliverablesText}</p>
+      <p style="margin-top:16px;"><a href="${appUrl}/admin/leads" style="color:#090d16;background:#63D7E8;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold;">Review Lead in Admin</a></p>
+    </div>`,
+    replyTo: submission.email,
+  });
+
+  let clientReceiptId: string | undefined;
+  if (submission.email?.includes('@')) {
+    const receiptRes = await sendEmail({
+      to: submission.email,
+      subject: `VizTR Studio — Brief Received (${submission.id})`,
+      text: `Hello ${submission.name},\n\nThank you for submitting your architectural visualization brief (${submission.id}).\nDeliverables: ${deliverablesText}\nAssigned PM Contact: Devon Park (devon@viztr.studio)\nPreview Client Portal: ${appUrl}/app/client\n\nWe will respond within 24 hours.`,
+      html: `<div style="background:#090d16;color:#f3f0e9;padding:28px;font-family:sans-serif;border-radius:12px;border:1px solid #1e293b;">
+        <div style="color:#63D7E8;font-size:12px;font-weight:bold;letter-spacing:0.08em;">VIZTR STUDIO &amp; XR WORLD</div>
+        <h2 style="margin:8px 0 12px;">We Received Your Project Brief</h2>
+        <p style="color:#d6dadf;">Hello ${submission.name}, your reference ID is <strong>${submission.id}</strong>.</p>
+        <p style="color:#d6dadf;"><strong>Scope:</strong> ${deliverablesText}</p>
+        ${submission.budget ? `<p style="color:#d6dadf;"><strong>Target Investment:</strong> ${submission.budget}</p>` : ''}
+        <p style="color:#d6dadf;"><strong>Assigned PM:</strong> Devon Park · Senior Visualization Producer</p>
+        <p style="margin-top:18px;"><a href="${appUrl}/app/client" style="color:#090d16;background:#63D7E8;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold;">Preview Client Portal</a></p>
+      </div>`,
+    });
+    clientReceiptId = receiptRes.id;
+  }
+
+  return { adminEmailId: adminRes.id, clientReceiptId };
+}
+
+export async function sendMilestoneApprovalNotification(approval: {
+  approvalId: string;
+  projectId: string;
+  targetTitle?: string;
+  decision: string;
+  approvedBy?: string;
+  note?: string;
+}): Promise<void> {
+  const adminInbox = process.env.ADMIN_NOTIFICATION_EMAIL || 'viztr.studio@gmail.com';
+  await sendEmail({
+    to: adminInbox,
+    subject: `[VizTR Milestone ${approval.decision.toUpperCase()}] ${approval.targetTitle || approval.approvalId}`,
+    text: [
+      `Project: ${approval.projectId}`,
+      `Milestone: ${approval.targetTitle || approval.approvalId}`,
+      `Decision: ${approval.decision}`,
+      approval.approvedBy ? `Signed Off By: ${approval.approvedBy}` : null,
+      approval.note ? `Notes: ${approval.note}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  });
 }
 
 export async function sendContactNotification(contact: {
