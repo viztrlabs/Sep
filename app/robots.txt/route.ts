@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
+import { getBaseUrl } from '@/lib/utils/url';
 
-const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://viztr.com';
+const BASE_URL = getBaseUrl();
 
 export async function GET() {
   const robots = `User-agent: *

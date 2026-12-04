@@ -13,6 +13,7 @@ import {
   Check,
   X,
 } from 'lucide-react';
+import { buildPublicHttpsUrl } from '@/lib/utils/url';
 
 interface TourFleetItem {
   id: string;
@@ -55,8 +56,8 @@ export default function TourShowcaseFleet() {
   }, [loadFleet]);
 
   const getEmbedSnippet = (slug: string) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://viztr.vercel.app';
-    return `<iframe src="${origin}/virtual-tour/${slug}" width="100%" height="600" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
+    const embedUrl = buildPublicHttpsUrl(`/virtual-tour/${encodeURIComponent(slug)}`);
+    return `<iframe src="${embedUrl}" width="100%" height="600" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
   };
 
   const handleCopyEmbed = () => {

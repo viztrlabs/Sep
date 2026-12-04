@@ -1,8 +1,10 @@
+import { PRODUCTION_BASE_URL } from '@/lib/utils/url';
+
 export const NORDIC_PAVILION_GLB_PATH = '/models/nordic-pavilion.glb';
 export const NORDIC_PAVILION_USDZ_PATH = '/models/nordic-pavilion.usdz';
 
 export const ANDROID_SCENE_VIEWER_INTENT_URL =
-  'intent://arvr.google.com/scene-viewer/1.0?file=https://viztr.vercel.app/models/nordic-pavilion.glb&mode=ar_preferred&title=Nordic+Cliffside+Pavilion#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=https://viztr.vercel.app/ar-launch;end;';
+  `intent://arvr.google.com/scene-viewer/1.0?file=${PRODUCTION_BASE_URL}/models/nordic-pavilion.glb&mode=ar_preferred&title=Nordic+Cliffside+Pavilion#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=${PRODUCTION_BASE_URL}/ar-launch;end;`;
 
 export interface ARPlatformCapabilities {
   isIOS: boolean;

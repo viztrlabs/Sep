@@ -27,6 +27,10 @@ export function TagManagerInjector() {
       try {
         if (!configRef.current) {
           const res = await fetch('/api/gtm/config', { cache: 'no-store' });
+          const contentType = res.headers.get('content-type') || '';
+          if (!res.ok || !contentType.includes('application/json')) {
+            return;
+          }
           const data = await res.json();
           if (data?.success && data?.data) {
             configRef.current = data.data;

@@ -3,6 +3,12 @@ import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/api-guard';
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
+import {
+  IMMUTABLE_CACHE_CONTROL_HTTP,
+  SUPABASE_ASSETS_BUCKET,
+  SUPABASE_IMMUTABLE_CACHE_CONTROL,
+} from '@/lib/storage/cdn-headers';
+import { enforceHttpsAssetUrl } from '@/lib/utils/url';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,16 +42,23 @@ export async function POST(req: NextRequest) {
       try {
         const db = getSupabaseAdmin();
         const { error } = await db.storage
-          .from('viztr-assets')
+          .from(SUPABASE_ASSETS_BUCKET)
           .upload(storagePath, buffer, {
             contentType: file.type || 'application/octet-stream',
+            cacheControl: SUPABASE_IMMUTABLE_CACHE_CONTROL,
             upsert: true,
           });
         if (!error) {
-          const { data: pub } = db.storage.from('viztr-assets').getPublicUrl(storagePath);
+          const { data: pub } = db.storage.from(SUPABASE_ASSETS_BUCKET).getPublicUrl(storagePath);
           if (pub?.publicUrl) {
             return NextResponse.json(
-              { success: true, url: pub.publicUrl, storage: 'supabase', fileName: safeName },
+              {
+                success: true,
+                url: enforceHttpsAssetUrl(pub.publicUrl),
+                storage: 'supabase',
+                fileName: safeName,
+                cacheControl: IMMUTABLE_CACHE_CONTROL_HTTP,
+              },
               { status: 201 }
             );
           }
@@ -61,7 +74,13 @@ export async function POST(req: NextRequest) {
     await fs.writeFile(path.join(localDir, localName), buffer);
 
     return NextResponse.json(
-      { success: true, url: `/uploads/splats/${localName}`, storage: 'local', fileName: safeName },
+      {
+        success: true,
+        url: `/uploads/splats/${localName}`,
+        storage: 'local',
+        fileName: safeName,
+        cacheControl: IMMUTABLE_CACHE_CONTROL_HTTP,
+      },
       { status: 201 }
     );
   } catch (err: unknown) {

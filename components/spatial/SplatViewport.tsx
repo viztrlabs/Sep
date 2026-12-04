@@ -18,12 +18,21 @@ import {
   createDecoupledRaycastCamera,
   patchCameraCloneForSparkLod,
   syncDecoupledRaycastCamera,
+  type SplatLodTier,
   type SplatLodTelemetry,
 } from '@/lib/xr/gaussian-splat-engine';
 import {
   WebXRLocomotionManager,
   type LocomotionMode,
 } from '@/lib/xr/webxr-locomotion';
+import {
+  bindWebGLContextEvents,
+  disposeThreeScene,
+  isSoftwareWebGL,
+  prefersReducedMotion,
+} from '@/lib/xr/webgl-lifecycle';
+import { WebGLPerfSampler } from '@/lib/xr/webgl-perf-monitor';
+import type { SpatialSplatTelemetry, WebGLPerfSnapshot } from '@/lib/xr/universal-state';
 
 export interface SpatialMattertagPin {
   id: string;
@@ -38,8 +47,13 @@ export interface SplatViewportProps {
   colliderUrl?: string;
   collisionMeshUrl?: string;
   scale?: number;
+  lodScale?: number;
+  flyInNonce?: number;
+  hideInternalDock?: boolean;
   presenter?: { name: string; title?: string };
   mattertags?: SpatialMattertagPin[];
+  onTelemetryChange?: (telemetry: SpatialSplatTelemetry) => void;
+  onPerfSample?: (snapshot: WebGLPerfSnapshot) => void;
 }
 
 const DEFAULT_MATTERTAGS: SpatialMattertagPin[] = [
@@ -57,24 +71,43 @@ const DEFAULT_MATTERTAGS: SpatialMattertagPin[] = [
   },
 ];
 
+function mapScaleToLodTier(val: number): SplatLodTier {
+  if (val >= 1.5) return 'ultra';
+  if (val >= 1.0) return 'high';
+  if (val >= 0.5) return 'medium';
+  return 'low';
+}
+
 export default function SplatViewport({
   title,
   splatUrl,
   colliderUrl,
   collisionMeshUrl,
   scale = 1,
+  lodScale,
+  flyInNonce = 0,
+  hideInternalDock = false,
   presenter,
   mattertags = DEFAULT_MATTERTAGS,
+  onTelemetryChange,
+  onPerfSample,
 }: SplatViewportProps) {
   const resolvedColliderUrl = collisionMeshUrl || colliderUrl;
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<GaussianSplatEngine | null>(null);
   const locomotionRef = useRef<WebXRLocomotionManager | null>(null);
+  const onTelemetryRef = useRef(onTelemetryChange);
+  onTelemetryRef.current = onTelemetryChange;
+  const onPerfRef = useRef(onPerfSample);
+  onPerfRef.current = onPerfSample;
 
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [contextLost, setContextLost] = useState(false);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [splatCount, setSplatCount] = useState(0);
+  const fpsRef = useRef<number>(0);
   const [lodTelemetry, setLodTelemetry] = useState<SplatLodTelemetry | null>(null);
   const [mode, setMode] = useState<LocomotionMode>('orbit');
   const [xrSupported, setXrSupported] = useState(false);
@@ -85,8 +118,8 @@ export default function SplatViewport({
     const container = containerRef.current;
     if (!container) return;
 
-    let disposed = false;
-    const width = container.clientWidth || window.innerWidth;
+    let disposing = false;
+    const width = Math.max(container.clientWidth || window.innerWidth, 1);
     const height = Math.max(container.clientHeight || window.innerHeight, 1);
 
     const scene = new THREE.Scene();
@@ -97,35 +130,55 @@ export default function SplatViewport({
     );
     const raycastCamera = createDecoupledRaycastCamera(camera);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: false,
-      powerPreference: 'high-performance',
-    });
+    const softwareGl = isSoftwareWebGL();
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !softwareGl,
+        alpha: false,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      setWebglUnavailable(true);
+      setLoading(false);
+      return;
+    }
     renderer.xr.enabled = true;
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softwareGl ? 1 : 2));
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     container.appendChild(renderer.domElement);
 
-    const engine = new GaussianSplatEngine(renderer, true, {
+    const effectiveLodScale = lodScale ?? scale;
+    const initialTier = mapScaleToLodTier(effectiveLodScale);
+
+    const engine = new GaussianSplatEngine(renderer, softwareGl, {
       onProgress: (pct) => {
-        if (!disposed) setProgress(pct);
+        if (!disposing) setProgress(pct);
       },
       onLodTierChange: (telemetry) => {
-        if (!disposed) setLodTelemetry(telemetry);
+        if (disposing) return;
+        setLodTelemetry(telemetry);
+        onTelemetryRef.current?.({
+          splatCount: telemetry.splatCount,
+          tier: telemetry.tier,
+          renderScale: telemetry.lodRenderScale,
+          fps: fpsRef.current,
+        });
       },
     });
     engineRef.current = engine;
-    engine.setVisible(true);
-    if (scale > 0 && scale !== 1) {
-      engine.rootGroup.scale.setScalar(scale);
-    }
+    void engine.setVisible(true);
+    engine.applyTuning({
+      splatScale: effectiveLodScale,
+      scale: effectiveLodScale,
+      lodTier: initialTier,
+    });
     scene.add(engine.rootGroup);
 
-    // Depth-layered 3D Mattertag pins (renderOrder = 999, depthTest = true, depthWrite = false)
+    // Depth-layered 3D Mattertag pins
     const tagGroup = new THREE.Group();
     tagGroup.name = 'viztr-splat-mattertags';
     const tagMeshes: THREE.Mesh[] = [];
@@ -172,15 +225,14 @@ export default function SplatViewport({
       raycastFloor: (rc) => engine.raycastCollider(rc),
       eyeHeightMeters: 1.6,
       onSessionChange: (presenting) => {
-        if (!disposed) setXrPresenting(presenting);
+        if (!disposing) setXrPresenting(presenting);
       },
     });
     locomotionRef.current = locomotion;
     locomotion.isXRSupported().then((supported) => {
-      if (!disposed) setXrSupported(supported);
+      if (!disposing) setXrSupported(supported);
     });
 
-    // Click raycast against Mattertag beacons
     const raycaster = new THREE.Raycaster();
     let downX = 0;
     let downY = 0;
@@ -206,29 +258,46 @@ export default function SplatViewport({
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
+    const unbindContext = bindWebGLContextEvents(renderer.domElement, {
+      isDisposing: () => disposing,
+      onContextLost: () => setContextLost(true),
+      onContextRestored: () => setContextLost(false),
+    });
+
     const handleResize = () => {
-      if (!container || disposed) return;
-      const w = container.clientWidth || window.innerWidth;
+      if (!container || disposing) return;
+      const w = Math.max(container.clientWidth || window.innerWidth, 1);
       const h = Math.max(container.clientHeight || window.innerHeight, 1);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+    resizeObserver?.observe(container);
     window.addEventListener('resize', handleResize);
 
-    // Load Gaussian splat + optional .glb collision hull
+    const reducedMotion = prefersReducedMotion();
+
     Promise.all([
       engine.loadSplatUrl(splatUrl, title),
       resolvedColliderUrl ? engine.loadCollisionMesh(resolvedColliderUrl) : Promise.resolve(null),
     ])
       .then(([res, collider]) => {
-        if (disposed) return;
+        if (disposing) return;
         if (collider) {
           locomotion.setCollisionMesh(collider);
         }
         if (res.ok) {
           setSplatCount(res.splatCount);
-          engine.triggerFlyIn(1200);
+          onTelemetryRef.current?.({
+            splatCount: res.splatCount,
+            tier: engine.getLodTelemetry().tier,
+            renderScale: effectiveLodScale,
+          });
+          if (!reducedMotion) {
+            engine.triggerFlyIn(1200);
+          }
           setError(null);
         } else {
           setError(res.error || 'Unable to load Gaussian splat');
@@ -236,21 +305,47 @@ export default function SplatViewport({
         setLoading(false);
       })
       .catch((err) => {
-        if (!disposed) {
+        if (!disposing) {
           setError(err instanceof Error ? err.message : 'Failed to load splat');
           setLoading(false);
         }
       });
 
+    const perfSampler = new WebGLPerfSampler(softwareGl, (snap) => {
+      if (!disposing) onPerfRef.current?.(snap);
+    });
+
     let lastTime = performance.now();
+    let lastSoftwareRender = 0;
+    let fpsFrames = 0;
+    let fpsWindowStart = performance.now();
     renderer.setAnimationLoop(() => {
-      if (disposed) return;
+      if (disposing) return;
       const now = performance.now();
       const dtSec = Math.min(0.1, (now - lastTime) / 1000);
       lastTime = now;
 
       locomotion.tick(dtSec);
-      // Billboard Mattertag halos toward camera
+      if (softwareGl && !renderer.xr.isPresenting && now - lastSoftwareRender < 65) {
+        return;
+      }
+      lastSoftwareRender = now;
+      fpsFrames += 1;
+      if (now - fpsWindowStart >= 1000) {
+        const computedFps = Math.round((fpsFrames * 1000) / (now - fpsWindowStart));
+        fpsRef.current = computedFps;
+        fpsFrames = 0;
+        fpsWindowStart = now;
+        const current = engine.getLodTelemetry();
+        if (current.splatCount > 0) {
+          onTelemetryRef.current?.({
+            splatCount: current.splatCount,
+            tier: current.tier,
+            renderScale: current.lodRenderScale,
+            fps: computedFps,
+          });
+        }
+      }
       for (const mesh of tagMeshes) {
         if (mesh.children[0]) {
           mesh.children[0].quaternion.copy(camera.quaternion);
@@ -258,26 +353,58 @@ export default function SplatViewport({
       }
       engine.tick(camera, renderer.xr.isPresenting);
       renderer.render(scene, camera);
+      // Attribute packed Gaussian Splat GPU buffers (~48 bytes/splat) when SparkJS manages buffers internally
+      const extraSplatBytes = engine.splatCount > 0 ? engine.splatCount * 48 : 0;
+      perfSampler.recordFrame(now, renderer, scene, { extraGeometryBytes: extraSplatBytes });
     });
 
     return () => {
-      disposed = true;
-      renderer.setAnimationLoop(null);
+      disposing = true;
+      perfSampler.reset();
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+      unbindContext();
       locomotion.dispose();
+      locomotionRef.current = null;
       engine.dispose();
-      tagMeshes.forEach((m) => {
-        m.geometry.dispose();
-        (m.material as THREE.Material).dispose();
+      engineRef.current = null;
+      disposeThreeScene({
+        scene,
+        renderer,
+        container,
+        forceContextRelease: true,
       });
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [splatUrl, resolvedColliderUrl, scale, title, mattertags]);
+
+  // Apply live LoD tuning changes from AdaptiveDockControls
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || typeof lodScale !== 'number') return;
+    const tier = mapScaleToLodTier(lodScale);
+    engine.applyTuning({
+      splatScale: lodScale,
+      scale: lodScale,
+      lodTier: tier,
+    });
+    const current = engine.getLodTelemetry();
+    setLodTelemetry(current);
+    onTelemetryRef.current?.({
+      splatCount: current.splatCount,
+      tier,
+      renderScale: lodScale,
+      fps: fpsRef.current,
+    });
+  }, [lodScale]);
+
+  // Trigger live Dyno Fly-In animation from AdaptiveDockControls
+  useEffect(() => {
+    if (!flyInNonce || !engineRef.current) return;
+    engineRef.current.triggerFlyIn(1200);
+  }, [flyInNonce]);
 
   const handleModeSwitch = (nextMode: LocomotionMode) => {
     setMode(nextMode);
@@ -288,7 +415,6 @@ export default function SplatViewport({
     <div className="relative w-full h-full bg-[#090d16] overflow-hidden select-none">
       <div ref={containerRef} className="w-full h-full" />
 
-      {/* Loading Overlay */}
       {loading && (
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#090d16]/85 backdrop-blur-md text-white space-y-3">
           <Loader2 className="w-8 h-8 text-[#63D7E8] animate-spin" />
@@ -298,38 +424,50 @@ export default function SplatViewport({
         </div>
       )}
 
+      {contextLost && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#090d16]/90 text-xs font-mono text-amber-300">
+          WebGL context interrupted — awaiting GPU restoration...
+        </div>
+      )}
+
+      {webglUnavailable && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#090d16]/95 px-6 text-center text-xs font-mono text-amber-300">
+          Hardware-accelerated WebGL2 is unavailable in this browser — enable GPU acceleration to render SparkJS 2.0 Splats.
+        </div>
+      )}
+
       {error && !loading && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl bg-rose-950/90 border border-rose-700/60 text-xs font-mono text-rose-200">
           {error}
         </div>
       )}
 
-      {/* Top Left Title & Presenter Glass Card */}
-      <div className="absolute top-4 left-4 z-10 max-w-xs rounded-2xl bg-[#090d16]/80 backdrop-blur-md border border-white/10 p-4 space-y-1.5">
-        <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-[#63D7E8]">
-          <Box className="w-3.5 h-3.5" />
-          <span>VizSplat · Spatial 3D</span>
-        </div>
-        <h1 className="text-sm font-bold text-white truncate">{title}</h1>
-        {presenter?.name && (
-          <p className="text-[11px] font-mono text-[#A1A1AA]">
-            {presenter.name}
-            {presenter.title ? ` · ${presenter.title}` : ''}
-          </p>
-        )}
-        <div className="flex items-center gap-2 pt-1 text-[10px] font-mono text-[#71717A]">
-          <span>{splatCount.toLocaleString('en-US')} splats</span>
-          {lodTelemetry && (
-            <span className="px-1.5 py-0.5 rounded bg-white/5 text-[#63D7E8]">
-              LoD: {lodTelemetry.tier} ({lodTelemetry.lodSplatScale}x)
-            </span>
+      {!hideInternalDock && (
+        <div className="absolute top-4 left-4 z-10 max-w-xs rounded-2xl bg-[#090d16]/80 backdrop-blur-md border border-white/10 p-4 space-y-1.5">
+          <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-[#63D7E8]">
+            <Box className="w-3.5 h-3.5" />
+            <span>VizSplat · Spatial 3D</span>
+          </div>
+          <h1 className="text-sm font-bold text-white truncate">{title}</h1>
+          {presenter?.name && (
+            <p className="text-[11px] font-mono text-[#A1A1AA]">
+              {presenter.name}
+              {presenter.title ? ` · ${presenter.title}` : ''}
+            </p>
           )}
+          <div className="flex items-center gap-2 pt-1 text-[10px] font-mono text-[#71717A]">
+            <span>{splatCount.toLocaleString('en-US')} splats</span>
+            {lodTelemetry && (
+              <span className="px-1.5 py-0.5 rounded bg-white/5 text-[#63D7E8]">
+                LoD: {lodTelemetry.tier}
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Active Mattertag Annotation Card */}
       {activeTag && (
-        <div className="absolute top-4 right-4 z-20 w-72 rounded-2xl bg-[#090d16]/90 backdrop-blur-md border border-[#63D7E8]/40 p-4 space-y-2 shadow-2xl">
+        <div className="absolute top-20 right-4 z-20 w-72 rounded-2xl bg-[#090d16]/90 backdrop-blur-md border border-[#63D7E8]/40 p-4 space-y-2 shadow-2xl">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-[#63D7E8]">
               <MapPin className="w-3.5 h-3.5" />
@@ -347,55 +485,56 @@ export default function SplatViewport({
         </div>
       )}
 
-      {/* Bottom Controls Dock */}
-      <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#090d16]/85 backdrop-blur-md border border-white/15 shadow-2xl">
-        <button
-          type="button"
-          onClick={() => handleModeSwitch('orbit')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer ${
-            mode === 'orbit'
-              ? 'bg-[#63D7E8] text-[#090d16] font-bold'
-              : 'text-[#A1A1AA] hover:text-white'
-          }`}
-        >
-          <Compass className="w-3.5 h-3.5" />
-          <span>Orbit</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => handleModeSwitch('walk')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer ${
-            mode === 'walk'
-              ? 'bg-[#63D7E8] text-[#090d16] font-bold'
-              : 'text-[#A1A1AA] hover:text-white'
-          }`}
-        >
-          <Footprints className="w-3.5 h-3.5" />
-          <span>Walk (1.6m)</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => engineRef.current?.triggerFlyIn(1200)}
-          className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-mono text-white flex items-center gap-1.5 transition-colors cursor-pointer"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-[#63D7E8]" />
-          <span>Fly-In</span>
-        </button>
-        {xrSupported && (
+      {!hideInternalDock && (
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#090d16]/85 backdrop-blur-md border border-white/15 shadow-2xl">
           <button
             type="button"
-            onClick={() =>
-              xrPresenting
-                ? void locomotionRef.current?.exitXRSession()
-                : void locomotionRef.current?.enterXRSession()
-            }
-            className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-mono font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+            onClick={() => handleModeSwitch('orbit')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer ${
+              mode === 'orbit'
+                ? 'bg-[#63D7E8] text-[#090d16] font-bold'
+                : 'text-[#A1A1AA] hover:text-white'
+            }`}
           >
-            <Headset className="w-3.5 h-3.5" />
-            <span>{xrPresenting ? 'Exit VR' : 'Enter VR'}</span>
+            <Compass className="w-3.5 h-3.5" />
+            <span>Orbit</span>
           </button>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={() => handleModeSwitch('walk')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer ${
+              mode === 'walk'
+                ? 'bg-[#63D7E8] text-[#090d16] font-bold'
+                : 'text-[#A1A1AA] hover:text-white'
+            }`}
+          >
+            <Footprints className="w-3.5 h-3.5" />
+            <span>Walk (1.6m)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => engineRef.current?.triggerFlyIn(1200)}
+            className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-mono text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#63D7E8]" />
+            <span>Fly-In</span>
+          </button>
+          {xrSupported && (
+            <button
+              type="button"
+              onClick={() =>
+                xrPresenting
+                  ? void locomotionRef.current?.exitXR()
+                  : void locomotionRef.current?.enterXR()
+              }
+              className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-mono font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Headset className="w-3.5 h-3.5" />
+              <span>{xrPresenting ? 'Exit VR' : 'Enter VR'}</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

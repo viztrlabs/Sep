@@ -18,6 +18,7 @@ import AIModelSettings from './AIModelSettings';
 import GA4CredentialsTab from './GA4CredentialsTab';
 import GTMSettingsTab from './GTMSettingsTab';
 import DashboardPerformanceSection from '@/components/workspace/DashboardPerformanceSection';
+import SuperAdminTelemetryCard from './SuperAdminTelemetryCard';
 import {
   Shield,
   Users,
@@ -759,6 +760,7 @@ export default function SuperAdminPanel({
       {/* ============================================================ */}
       {activeTab === 'analytics' && (
         <div className="space-y-6" id="super-admin-analytics-tab">
+          <SuperAdminTelemetryCard />
           <DashboardPerformanceSection />
           {/* Top KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

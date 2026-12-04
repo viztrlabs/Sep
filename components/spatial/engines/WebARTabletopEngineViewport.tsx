@@ -1,83 +1,140 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MultiFormatSpatialModelLoader } from '@/lib/xr/spatial-model-loader';
+import {
+  bindWebGLContextEvents,
+  disposeThreeScene,
+  isSoftwareWebGL,
+  isValidSpatialAssetUrl,
+  prefersReducedMotion,
+} from '@/lib/xr/webgl-lifecycle';
+import { WebGLPerfSampler } from '@/lib/xr/webgl-perf-monitor';
+import type { ArScalePreset, WebGLPerfSnapshot } from '@/lib/xr/universal-state';
 
 interface WebARTabletopEngineViewportProps {
   glbUrl?: string;
   usdzUrl?: string;
-  scalePreset: '1:1' | '1:50' | '1:100';
+  scalePreset: ArScalePreset;
+  onPerfSample?: (snapshot: WebGLPerfSnapshot) => void;
 }
 
-const SCALE_FACTOR: Record<'1:1' | '1:50' | '1:100', number> = {
+const SCALE_FACTOR: Record<ArScalePreset, number> = {
   '1:1': 1.35,
   '1:50': 0.95,
   '1:100': 0.65,
 };
 
 /**
- * AR Engine Viewport: Tabletop scale projection preview with ground reference grid & GLB/USDZ support.
+ * AR Engine Viewport: Calibrated tabletop AR scale pedestal + RoomEnvironment PBR + USDZ/GLB preview.
  */
 export default function WebARTabletopEngineViewport({
   glbUrl,
+  usdzUrl,
   scalePreset,
+  onPerfSample,
 }: WebARTabletopEngineViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const modelGroupRef = useRef<THREE.Group | null>(null);
+  const pedestalRingRef = useRef<THREE.Mesh | null>(null);
+  const onPerfRef = useRef(onPerfSample);
+  onPerfRef.current = onPerfSample;
+  const [contextLost, setContextLost] = useState(false);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    let disposed = false;
-    const width = container.clientWidth || window.innerWidth;
+    let disposing = false;
+    const width = Math.max(container.clientWidth || window.innerWidth, 1);
     const height = Math.max(container.clientHeight || window.innerHeight, 1);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#080b12');
+    scene.fog = new THREE.FogExp2('#080b12', 0.035);
 
-    const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 150);
-    camera.position.set(0, 4.2, 6.8);
-    camera.lookAt(0, 0.8, 0);
+    const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 150);
+    camera.position.set(0, 4.3, 6.9);
+    camera.lookAt(0, 0.85, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const softwareGl = isSoftwareWebGL();
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !softwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      setWebglUnavailable(true);
+      return;
+    }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softwareGl ? 1 : 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
     container.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight('#ffffff', '#1e293b', 1.1));
-    const keyLight = new THREE.DirectionalLight('#63d7e8', 1.6);
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envScene = new RoomEnvironment();
+    const pmremTarget = pmremGenerator.fromScene(envScene, 0.04);
+    envScene.dispose();
+    scene.environment = pmremTarget.texture;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.8, 0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI / 2 - 0.05;
+    controls.minDistance = 2.6;
+    controls.maxDistance = 16;
+    controls.update();
+
+    scene.add(new THREE.HemisphereLight('#ffffff', '#1e293b', 0.85));
+    const keyLight = new THREE.DirectionalLight('#fff5e6', 1.8);
     keyLight.position.set(5, 9, 6);
     scene.add(keyLight);
 
-    // Tabletop AR Reference Grid & Pedestal Ring
+    const rimLight = new THREE.DirectionalLight('#63d7e8', 0.9);
+    rimLight.position.set(-6, 5, -5);
+    scene.add(rimLight);
+
+    // Tabletop AR Reference Grid & Pedestal Calibration Ring
     const grid = new THREE.GridHelper(12, 24, '#63d7e8', '#1e293b');
     scene.add(grid);
 
-    const ringGeo = new THREE.RingGeometry(2.55, 2.65, 64);
+    const ringGeo = new THREE.RingGeometry(2.55, 2.68, 64);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
       color: '#26d0ce',
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.7,
       side: THREE.DoubleSide,
     });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.position.y = 0.01;
     scene.add(ring);
+    pedestalRingRef.current = ring;
 
     const modelGroup = new THREE.Group();
     const bodyMat = new THREE.MeshStandardMaterial({
       color: '#e2e8f0',
       roughness: 0.35,
-      metalness: 0.15,
+      metalness: 0.14,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: '#63d7e8',
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.44,
       roughness: 0.1,
+      metalness: 0.05,
     });
     const tower = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.5, 2.0), bodyMat);
     tower.position.y = 0.75;
@@ -88,88 +145,125 @@ export default function WebARTabletopEngineViewport({
     modelGroup.add(canopy);
 
     modelGroup.scale.setScalar(SCALE_FACTOR[scalePreset]);
+    ring.scale.setScalar(SCALE_FACTOR[scalePreset]);
     scene.add(modelGroup);
     modelGroupRef.current = modelGroup;
 
-    if (glbUrl && glbUrl.startsWith('http')) {
-      import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => {
-        if (disposed) return;
-        new GLTFLoader().load(
-          glbUrl,
-          (gltf) => {
-            if (disposed) return;
-            modelGroup.clear();
-            modelGroup.add(gltf.scene);
-          },
-          undefined,
-          () => {
-            // Keep procedural tabletop model fallback
-          }
-        );
-      });
+    const modelLoader = new MultiFormatSpatialModelLoader(renderer);
+    if (isValidSpatialAssetUrl(glbUrl)) {
+      modelLoader
+        .load(glbUrl)
+        .then((res) => {
+          if (disposing || !res.ok || !res.root) return;
+          modelGroup.clear();
+          modelGroup.add(res.root);
+        })
+        .catch(() => {
+          // Keep procedural tabletop massing fallback
+        });
     }
 
-    let dragging = false;
-    let lastX = 0;
-    const onDown = (e: PointerEvent) => {
-      dragging = true;
-      lastX = e.clientX;
+    let isUserInteracting = false;
+    const onControlStart = () => {
+      isUserInteracting = true;
     };
-    const onMove = (e: PointerEvent) => {
-      if (!dragging) return;
-      modelGroup.rotation.y += (e.clientX - lastX) * 0.008;
-      lastX = e.clientX;
+    const onControlEnd = () => {
+      isUserInteracting = false;
     };
-    const onUp = () => {
-      dragging = false;
-    };
+    controls.addEventListener('start', onControlStart);
+    controls.addEventListener('end', onControlEnd);
 
-    renderer.domElement.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    const unbindContext = bindWebGLContextEvents(renderer.domElement, {
+      isDisposing: () => disposing,
+      onContextLost: () => setContextLost(true),
+      onContextRestored: () => setContextLost(false),
+    });
 
-    const onResize = () => {
-      if (!container || disposed) return;
-      const w = container.clientWidth || window.innerWidth;
+    const handleResize = () => {
+      if (!container || disposing) return;
+      const w = Math.max(container.clientWidth || window.innerWidth, 1);
       const h = Math.max(container.clientHeight || window.innerHeight, 1);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
-    window.addEventListener('resize', onResize);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+    resizeObserver?.observe(container);
+    window.addEventListener('resize', handleResize);
 
-    let raf = 0;
-    const animate = () => {
-      if (disposed) return;
-      raf = requestAnimationFrame(animate);
-      if (!dragging) {
-        modelGroup.rotation.y += 0.003;
+    const perfSampler = new WebGLPerfSampler(softwareGl, (snap) => {
+      if (!disposing) onPerfRef.current?.(snap);
+    });
+
+    const reducedMotion = prefersReducedMotion();
+    let rafId = 0;
+    let lastRenderTime = 0;
+    const animate = (now: number) => {
+      if (disposing) return;
+      rafId = requestAnimationFrame(animate);
+      if (softwareGl && now - lastRenderTime < 65) return;
+      lastRenderTime = now;
+      if (!isUserInteracting && !reducedMotion) {
+        modelGroup.rotation.y += 0.0025;
       }
+      controls.update();
       renderer.render(scene, camera);
+      perfSampler.recordFrame(now, renderer, scene, { pmremTarget });
     };
-    animate();
+    rafId = requestAnimationFrame(animate);
 
     return () => {
-      disposed = true;
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', onResize);
-      renderer.domElement.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+      disposing = true;
+      cancelAnimationFrame(rafId);
+      perfSampler.reset();
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', handleResize);
+      controls.removeEventListener('start', onControlStart);
+      controls.removeEventListener('end', onControlEnd);
+      unbindContext();
+      modelLoader.dispose();
       modelGroupRef.current = null;
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
+      pedestalRingRef.current = null;
+      disposeThreeScene({
+        scene,
+        renderer,
+        container,
+        controls,
+        pmremGenerator,
+        pmremTarget,
+        forceContextRelease: true,
+      });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [glbUrl]);
 
   useEffect(() => {
+    const s = SCALE_FACTOR[scalePreset];
     if (modelGroupRef.current) {
-      modelGroupRef.current.scale.setScalar(SCALE_FACTOR[scalePreset]);
+      modelGroupRef.current.scale.setScalar(s);
+    }
+    if (pedestalRingRef.current) {
+      pedestalRingRef.current.scale.setScalar(s);
     }
   }, [scalePreset]);
 
-  return <div ref={containerRef} className="w-full h-full" />;
+  return (
+    <div className="relative w-full h-full">
+      <div ref={containerRef} className="w-full h-full" />
+      <div className="hidden md:block absolute top-16 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-lg bg-black/65 backdrop-blur-md border border-white/15 text-[11px] font-mono text-cyan-200 pointer-events-none whitespace-nowrap">
+        Tabletop AR Pedestal · {scalePreset} Calibration{usdzUrl ? ' · USDZ Ready' : ''}
+      </div>
+      {contextLost && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#080b12]/90 text-xs font-mono text-amber-300">
+          WebGL context interrupted — awaiting GPU restoration...
+        </div>
+      )}
+      {webglUnavailable && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#080b12]/95 px-6 text-center text-xs font-mono text-amber-300">
+          WebGL is unavailable on this device — use the Mobile QR action below to launch iOS QuickLook or Android SceneViewer.
+        </div>
+      )}
+    </div>
+  );
 }

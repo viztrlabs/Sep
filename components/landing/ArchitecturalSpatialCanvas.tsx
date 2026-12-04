@@ -27,9 +27,16 @@ import {
 import { MultiFormatSpatialModelLoader } from '@/lib/xr/spatial-model-loader';
 import { clampTextureToMaxGpuSize } from '@/lib/xr/texture-clamp';
 
-export type { VRSceneLayerMode, ArchitecturalFinishVariant };
+import {
+  CAMERA_PRESETS,
+  VR_WAYPOINTS,
+  type CameraPresetKey,
+  type VRWaypoint,
+} from '@/lib/xr/landing-presets';
+
+export type { VRSceneLayerMode, ArchitecturalFinishVariant, CameraPresetKey, VRWaypoint };
+export { CAMERA_PRESETS, VR_WAYPOINTS };
 export type SpatialLightingMode = 'twilight' | 'golden' | 'clay';
-export type CameraPresetKey = 'hero' | 'cantilever' | 'aerial' | 'living' | 'suite';
 export type SpatialRenderMode = 'architectural' | 'ar-sim' | 'vr' | 'splat';
 export type VRNavMode = 'teleport' | 'free-fly';
 export type VREyeLevel = 'standing' | 'seated';
@@ -53,33 +60,7 @@ interface WebXRSessionInitLike {
   domOverlay?: { root: HTMLElement };
 }
 
-export interface VRWaypoint {
-  id: string;
-  label: string;
-  pos: [number, number, number];
-  lookAt: [number, number, number];
-  floorY: number;
-  panoramaUrl: string;
-}
-
-export const VR_WAYPOINTS: VRWaypoint[] = [
-  ...UNIFIED_SPATIAL_NODES.map((node) => ({
-    id: node.id,
-    label: node.shortName,
-    pos: node.vrPos,
-    lookAt: node.vrLookAt,
-    floorY: node.vrFloorY,
-    panoramaUrl: node.panoramaUrl,
-  })),
-  {
-    id: 'forecourt',
-    label: 'Arrival Forecourt',
-    pos: [0.4, 1.6, 9.6],
-    lookAt: [0.4, 2.2, 0.2],
-    floorY: 0.0,
-    panoramaUrl: '/images/viztr/hero-pavilion.jpg',
-  },
-];
+// VR_WAYPOINTS imported and re-exported from @/lib/xr/landing-presets
 
 export interface SpatialViewportHandle {
   setLightingMode: (mode: SpatialLightingMode) => void;
@@ -175,16 +156,7 @@ export interface ArchitecturalSpatialCanvasProps {
   onFinishChange?: (variant: ArchitecturalFinishVariant) => void;
 }
 
-export const CAMERA_PRESETS: Record<
-  CameraPresetKey,
-  { label: string; pos: [number, number, number]; target: [number, number, number] }
-> = {
-  hero: { label: 'Exterior Hero', pos: [12.5, 6.2, 14.5], target: [0, 2.2, 0] },
-  cantilever: { label: 'Cantilever', pos: [-10.8, 4.4, 11.2], target: [0.6, 2.5, -0.4] },
-  aerial: { label: 'Twilight Aerial', pos: [14.0, 14.8, 12.2], target: [0, 1.4, 0] },
-  living: { label: 'Double-Height Living', pos: [5.4, 2.8, 7.2], target: [-0.2, 2.3, -0.8] },
-  suite: { label: 'Master Suite', pos: [7.8, 6.4, 6.8], target: [1.6, 5.4, -0.4] },
-};
+// CAMERA_PRESETS imported and re-exported from @/lib/xr/landing-presets
 
 const DEFAULT_SPLAT_URL = '/splats/pavilion-site.spz';
 const DEFAULT_COLLIDER_GLB_URL = '/models/nordic-pavilion.glb';

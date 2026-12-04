@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server';
 import { blogPosts as defaultBlogPosts } from '@/data/pages';
 import { portfolioProjects } from '@/data/portfolio';
 import { getServerCMSConfig } from '@/lib/cms-server-store';
+import { getBaseUrl } from '@/lib/utils/url';
 
 export const dynamic = 'force-dynamic';
 
-const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://viztr.com';
+const BASE_URL = getBaseUrl();
 
 const staticPages = [
   { url: '/', priority: 1.0, changeFrequency: 'daily' },

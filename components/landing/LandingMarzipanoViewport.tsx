@@ -4,41 +4,9 @@ import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, use
 import { Compass, Info, X } from 'lucide-react';
 import { useTourEngine } from '@/components/tour-viewer/useTourEngine';
 import type { TourScene } from '@/lib/tourClientStore';
-import { UNIFIED_SPATIAL_NODES } from '@/lib/spatial-assets';
+import { LANDING_TOUR_ROOMS, type TourRoomNode } from '@/lib/xr/landing-presets';
 
-export interface TourRoomNode {
-  id: string;
-  name: string;
-  shortName: string;
-  url: string;
-  thumbnailUrl: string;
-  floorX: number;
-  floorY: number;
-  initialYawDeg: number;
-  targetId: string;
-  targetLabel: string;
-  secondaryTargetId: string;
-  secondaryTargetLabel: string;
-  infoTitle: string;
-  infoDescription: string;
-}
-
-export const LANDING_TOUR_ROOMS: TourRoomNode[] = UNIFIED_SPATIAL_NODES.map((node) => ({
-  id: node.id,
-  name: node.name,
-  shortName: node.shortName,
-  url: node.panoramaUrl,
-  thumbnailUrl: node.thumbnailUrl,
-  floorX: node.floorX,
-  floorY: node.floorY,
-  initialYawDeg: node.initialYawDeg,
-  targetId: node.targetId,
-  targetLabel: node.targetLabel,
-  secondaryTargetId: node.secondaryTargetId,
-  secondaryTargetLabel: node.secondaryTargetLabel,
-  infoTitle: node.infoTitle,
-  infoDescription: node.infoDescription,
-}));
+export { LANDING_TOUR_ROOMS, type TourRoomNode };
 
 export interface LandingTourHandle {
   zoomBy: (factor: number) => void;

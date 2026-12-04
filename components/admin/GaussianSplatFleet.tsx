@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useSuperAdminStore } from '@/lib/super-admin-store';
+import { buildPublicHttpsUrl } from '@/lib/utils/url';
 
 interface SplatFleetRecord {
   id: string;
@@ -150,8 +151,8 @@ export default function GaussianSplatFleet() {
 
   const openQrModal = async (splat: SplatFleetRecord) => {
     setQrSplat(splat);
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://viztr.vercel.app';
-    const dataUrl = await QRCode.toDataURL(`${origin}/xr-world/vizsplat/${splat.slug}`, {
+    const targetUrl = buildPublicHttpsUrl(`/xr-world/vizsplat/${encodeURIComponent(splat.slug)}`);
+    const dataUrl = await QRCode.toDataURL(targetUrl, {
       width: 240,
       margin: 2,
     });
@@ -159,8 +160,8 @@ export default function GaussianSplatFleet() {
   };
 
   const getEmbedSnippet = (slug: string) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://viztr.vercel.app';
-    return `<iframe src="${origin}/xr-world/vizsplat/${slug}" width="100%" height="600" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
+    const embedUrl = buildPublicHttpsUrl(`/xr-world/vizsplat/${encodeURIComponent(slug)}`);
+    return `<iframe src="${embedUrl}" width="100%" height="600" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
   };
 
   return (

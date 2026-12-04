@@ -5,8 +5,14 @@ import { generateTilePyramid } from '@/lib/marzipano/tiling';
 import { enforceRateLimitAsync, requireStaff } from '@/lib/api-guard';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { getAssetTypeByExtension, validateMagicBytes, getAllAllowedExtensions } from '@/lib/asset-types';
+import {
+  IMMUTABLE_CACHE_CONTROL_HTTP,
+  SUPABASE_ASSETS_BUCKET,
+  SUPABASE_IMMUTABLE_CACHE_CONTROL,
+} from '@/lib/storage/cdn-headers';
+import { enforceHttpsAssetUrl } from '@/lib/utils/url';
 
-const BUCKET = 'viztr-assets';
+const BUCKET = SUPABASE_ASSETS_BUCKET;
 const STORAGE_FOLDER = 'tour';
 
 export async function POST(req: NextRequest) {
@@ -76,6 +82,7 @@ export async function POST(req: NextRequest) {
       .from(BUCKET)
       .upload(storagePath, buf, {
         contentType: file.type || 'application/octet-stream',
+        cacheControl: SUPABASE_IMMUTABLE_CACHE_CONTROL,
         upsert: false,
       });
 
@@ -88,7 +95,7 @@ export async function POST(req: NextRequest) {
       .from(BUCKET)
       .getPublicUrl(storagePath);
 
-    const publicUrl = urlData.publicUrl;
+    const publicUrl = enforceHttpsAssetUrl(urlData.publicUrl);
 
     // Generate tile pyramid for panorama images
     let tileUrl: string | null = null;
@@ -120,6 +127,7 @@ export async function POST(req: NextRequest) {
           const tileStoragePath = `${STORAGE_FOLDER}/${tileBaseName}/${relPath}`;
           await getSupabaseAdmin().storage.from(BUCKET).upload(tileStoragePath, tileBuf, {
             contentType: 'image/jpeg',
+            cacheControl: SUPABASE_IMMUTABLE_CACHE_CONTROL,
             upsert: true,
           });
         }
@@ -141,6 +149,7 @@ export async function POST(req: NextRequest) {
       filename,
       tileUrl,
       tiles: tileInfo,
+      cacheControl: IMMUTABLE_CACHE_CONTROL_HTTP,
     });
   } catch (err: any) {
     console.error('[tour/upload] unhandled error:', err);

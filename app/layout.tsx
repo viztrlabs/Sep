@@ -11,6 +11,7 @@ import ConsentModalWrapper from '@/components/analytics/ConsentModalWrapper';
 import CMSRuntimeBridge from '@/components/providers/CMSRuntimeBridge';
 import { FrontendDataProvider } from '@/components/providers/FrontendDataProvider';
 import SplatCacheWorkerRegistrar from '@/components/providers/SplatCacheWorkerRegistrar';
+import { getBaseUrl } from '@/lib/utils/url';
 
 const fontVars = {
   '--font-manrope': "'Manrope', ui-sans-serif, system-ui, sans-serif",
@@ -18,8 +19,7 @@ const fontVars = {
   '--font-jetbrains-mono': "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
 } as CSSProperties;
 
-const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://viztr.vercel.app';
+const SITE_URL = getBaseUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

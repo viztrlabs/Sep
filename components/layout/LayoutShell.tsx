@@ -18,15 +18,30 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
   const isTourBuilder = pathname.startsWith('/xr-world/virtual-tour/tour-builder');
   const isTourEditor = pathname.startsWith('/xr-world/virtual-tour/editor');
   const isVirtualTour = pathname.startsWith('/virtual-tour/');
+  const isUniversalHubFullscreen = pathname === '/xr-world/dashboard';
   const isExperience =
     pathname === '/explore' ||
     pathname.startsWith('/explore/') ||
     pathname === '/experience' ||
     pathname.startsWith('/experience/');
   const isPublicPage =
-    !isEditor && !isDashboard && !isTourBuilder && !isTourEditor && !isExperience && !isVirtualTour;
+    !isEditor &&
+    !isDashboard &&
+    !isTourBuilder &&
+    !isTourEditor &&
+    !isExperience &&
+    !isVirtualTour &&
+    !isUniversalHubFullscreen;
 
-  if (isEditor || isDashboard || isTourBuilder || isTourEditor || isExperience || isVirtualTour) {
+  if (
+    isEditor ||
+    isDashboard ||
+    isTourBuilder ||
+    isTourEditor ||
+    isExperience ||
+    isVirtualTour ||
+    isUniversalHubFullscreen
+  ) {
     return <>{children}</>;
   }
 

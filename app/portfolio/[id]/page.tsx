@@ -4,7 +4,7 @@ import React, { use } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Compass, Box, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { getProjectById, getRelatedProjects } from '@/data/portfolio';
 import { useAppStore } from '@/lib/store';
 import SpatialMediaCard from '@/components/ui/SpatialMediaCard';
@@ -27,7 +27,7 @@ export default function ProjectDetailPage({ params }: ProjectDetailPageProps) {
   }
 
   const related = getRelatedProjects(project.id, project.category, 3);
-  const { openLightbox, openPanorama, openModelViewer } = useAppStore();
+  const { openLightbox } = useAppStore();
 
   const initialService =
     project.serviceId === 'still-renders'
@@ -155,7 +155,19 @@ export default function ProjectDetailPage({ params }: ProjectDetailPageProps) {
             initialService={universalInitialService}
             embedded
             models={{
-              panoramaTourSlug: 'obsidian-pavilion-tour',
+              glbUrl:
+                project.model3d &&
+                (project.model3d.startsWith('/') || project.model3d.startsWith('http'))
+                  ? project.model3d
+                  : undefined,
+              panoramaTourSlug:
+                project.serviceId === 'virtual-tour'
+                  ? project.slug || 'obsidian-pavilion-tour'
+                  : 'obsidian-pavilion-tour',
+              splatUrl:
+                project.serviceId === 'vizsplat'
+                  ? 'https://huggingface.co/cakewalk/splat-data/resolve/main/train.splat'
+                  : undefined,
             }}
           />
         )}

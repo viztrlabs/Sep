@@ -59,7 +59,7 @@ export default function FrontendLiveEditBar() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/auth/me')
+    fetch('/api/auth/session', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data?.user) return;

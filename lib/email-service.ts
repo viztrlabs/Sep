@@ -93,7 +93,10 @@ export async function sendFormSubmissionNotifications(submission: {
   message?: string;
 }): Promise<{ adminEmailId?: string; clientReceiptId?: string }> {
   const adminInbox = process.env.ADMIN_NOTIFICATION_EMAIL || 'viztr.studio@gmail.com';
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const appUrl =
+    process.env.NEXT_PUBLIC_SITE_URL?.replace(/^http:\/\//i, 'https://').replace(/\/$/, '') ||
+    process.env.NEXT_PUBLIC_APP_URL?.replace(/^http:\/\//i, 'https://').replace(/\/$/, '') ||
+    (process.env.NODE_ENV === 'production' ? 'https://viztr.in' : 'https://localhost:3000');
   const deliverablesText = submission.services?.length
     ? submission.services.join(', ')
     : 'Custom Architectural & Spatial Scope';

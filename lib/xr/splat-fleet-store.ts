@@ -1,3 +1,5 @@
+import { enforceHttpsAssetUrl } from '@/lib/utils/url';
+
 export interface SplatFleetRecord {
   id: string;
   slug: string;
@@ -59,12 +61,20 @@ export async function upsertSplatRecord(input: {
     (input.id ? memoryFleet.get(input.id) : null) ||
     Array.from(memoryFleet.values()).find((r) => r.slug === input.slug);
 
+  const safeSplatUrl = enforceHttpsAssetUrl(input.splatUrl);
+  if (!safeSplatUrl) {
+    throw new Error('Invalid or insecure splat asset URL');
+  }
+  const safeColliderUrl = input.colliderUrl
+    ? enforceHttpsAssetUrl(input.colliderUrl) || undefined
+    : undefined;
+
   const record: SplatFleetRecord = {
     id: existing?.id || input.id || `splat-${Date.now().toString(36)}`,
     slug: input.slug,
     title: input.title,
-    splatUrl: input.splatUrl,
-    colliderUrl: input.colliderUrl,
+    splatUrl: safeSplatUrl,
+    colliderUrl: safeColliderUrl,
     scale: input.scale ?? 1,
     projectId: input.projectId,
     format: input.format || 'spz',

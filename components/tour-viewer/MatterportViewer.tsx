@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTourEngine } from '@/components/tour-viewer/useTourEngine';
+import { useShowcaseTelemetry } from '@/lib/xr/telemetry-client';
 import type { TourScene } from '@/lib/tourClientStore';
 import type { PresenterProfile, TourShowcasePayload } from '@/types/tour';
 
@@ -107,6 +108,11 @@ export function MatterportViewer({
       .split('-')
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
       .join(' ');
+
+  const { trackQrScan } = useShowcaseTelemetry({
+    slug,
+    serviceType: 'TOUR',
+  });
 
   const showcaseScenes: ShowcaseScene[] = useMemo(() => {
     const rawScenes = initialTour?.scenes;
@@ -548,6 +554,7 @@ export function MatterportViewer({
       <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2">
         <button
           type="button"
+          onClick={() => trackQrScan('VR')}
           title="Launch VR Mode"
           className="p-2.5 rounded-full bg-[#090d16]/80 backdrop-blur-md border border-white/15 text-white hover:border-[#63D7E8] cursor-pointer"
         >
@@ -555,7 +562,12 @@ export function MatterportViewer({
         </button>
         <button
           type="button"
-          onClick={() => setShareOpen((v) => !v)}
+          onClick={() => {
+            if (!shareOpen) {
+              trackQrScan('WEBAR');
+            }
+            setShareOpen((v) => !v);
+          }}
           title="Share Tour"
           className="p-2.5 rounded-full bg-[#090d16]/80 backdrop-blur-md border border-white/15 text-white hover:border-[#63D7E8] cursor-pointer"
         >

@@ -135,6 +135,15 @@ export function FrontendDataProvider({ children }: { children: React.ReactNode }
     }
     setHydrated(true);
 
+    const hasSessionCookie =
+      Boolean(cookieRole) ||
+      (typeof document !== 'undefined' &&
+        /(?:^|;\s*)(?:viztr-preview-role|sb-[^=]+-auth-token|viztr-session)=/.test(document.cookie));
+
+    if (!hasSessionCookie) {
+      return;
+    }
+
     let cancelled = false;
     void fetchBackendWorkspace().then((res) => {
       if (cancelled) return;

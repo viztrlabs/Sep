@@ -39,7 +39,7 @@ const INDUSTRIES: IndustrySpec[] = [
     commercialImpact: 'Accelerate pre-sales cycles and secure early high-yield deposits.',
     ctaLabel: 'Launch 360° Virtual Tour Showcase',
     ctaHref: '/virtual-tour/obsidian-pavilion-tour',
-    xrWorldAnchor: '/xr-world#virtual-tour',
+    xrWorldAnchor: '/xr-world#tour',
   },
   {
     id: 'architects',
@@ -63,7 +63,7 @@ const INDUSTRIES: IndustrySpec[] = [
     commercialImpact: 'Increase FF&E package approvals and eliminate client procurement doubts.',
     ctaLabel: 'Explore 4K Cinema & Stills',
     ctaHref: '/studio',
-    xrWorldAnchor: '/xr-world#cinema',
+    xrWorldAnchor: '/xr-world#tour',
   },
   {
     id: 'marketers',
@@ -87,7 +87,7 @@ const INDUSTRIES: IndustrySpec[] = [
     commercialImpact: 'De-risk massive capital expenditures and expedite sovereign wealth board approvals.',
     ctaLabel: 'Launch SparkJS 2.0 VizSplat Twin',
     ctaHref: '/xr-world/vizsplat/obsidian-pavilion',
-    xrWorldAnchor: '/xr-world#vizsplat',
+    xrWorldAnchor: '/xr-world#splat',
   },
 ];
 
@@ -106,8 +106,8 @@ export default function IndustrySolutionsSection() {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-white/10 pb-8">
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-cyan-400 font-mono text-xs uppercase tracking-widest">
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-              VERTICAL SPECIALIZATION
+              <Layers className="w-3.5 h-3.5" />
+              <span>VERTICAL SPECIALIZATION</span>
             </div>
             <h2 className="text-3xl md:text-5xl font-light text-white tracking-tight">
               Built For Your Industry

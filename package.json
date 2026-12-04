@@ -3,7 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack -p 3000 -H 0.0.0.0",
+    "dev": "NEXT_HTTPS_LOCAL=true node scripts/dev-https.mjs",
+    "dev:http": "next dev --turbopack -p 3000 -H 0.0.0.0",
+    "dev:https": "NEXT_HTTPS_LOCAL=true next dev --turbopack --experimental-https -p 3000 -H 0.0.0.0",
+    "dev:cert": "NEXT_HTTPS_LOCAL=true next dev --turbopack --experimental-https --experimental-https-key ./certificates/localhost-key.pem --experimental-https-cert ./certificates/localhost.pem -p 3000",
+    "cert:generate": "mkdir -p certificates && (command -v mkcert >/dev/null 2>&1 && mkcert -install -key-file certificates/localhost-key.pem -cert-file certificates/localhost.pem localhost 127.0.0.1 ::1 || /root/.cache/mkcert/mkcert-v1.4.4-linux-amd64 -install -key-file certificates/localhost-key.pem -cert-file certificates/localhost.pem localhost 127.0.0.1 ::1)",
     "build": "next build",
     "start": "next start -p 3000 -H 0.0.0.0",
     "lint": "next lint"
@@ -27,6 +31,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@next/bundle-analyzer": "^16.5.0",
     "@tailwindcss/postcss": "^4.0.9",
     "@types/node": "^22.13.5",
     "@types/qrcode": "^1.5.5",

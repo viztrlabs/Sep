@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import RoleLayout from '@/app/app/RoleLayout';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import { useAppStore } from '@/lib/store';
+import SuperAdminTelemetryCard from '@/components/admin/SuperAdminTelemetryCard';
 import {
   Button,
   DataTable,
@@ -469,6 +470,7 @@ export default function SuperAdminOverviewPage() {
           />
         ) : activeTab === 'overview' ? (
           <div className="space-y-6">
+            <SuperAdminTelemetryCard />
             <Surface padding="md" className="space-y-4">
               <SectionHeader
                 title="Platform Feature Flags"

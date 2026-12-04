@@ -1,10 +1,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
+import {
+  SUPABASE_ASSETS_BUCKET,
+  SUPABASE_IMMUTABLE_CACHE_CONTROL,
+} from '@/lib/storage/cdn-headers';
+import { enforceHttpsAssetUrl } from '@/lib/utils/url';
 
 const UPLOADS_DIR = path.join(process.cwd(), 'public', 'uploads');
 const MEDIA_INDEX_FILE = path.join(process.cwd(), '.data', 'media-library.json');
-const SUPABASE_BUCKET = 'viztr-assets';
+const SUPABASE_BUCKET = SUPABASE_ASSETS_BUCKET;
 
 export interface SpatialAssetMetadata {
   validHeader: boolean;
@@ -149,6 +154,7 @@ export async function uploadMediaAsset(params: {
           .from(SUPABASE_BUCKET)
           .upload(key, params.buffer, {
             contentType: params.mimeType || 'application/octet-stream',
+            cacheControl: SUPABASE_IMMUTABLE_CACHE_CONTROL,
             upsert: true,
           });
 
@@ -161,17 +167,20 @@ export async function uploadMediaAsset(params: {
               .from(SUPABASE_BUCKET)
               .upload(thumbKey, thumbBuffer, {
                 contentType: 'image/webp',
+                cacheControl: SUPABASE_IMMUTABLE_CACHE_CONTROL,
                 upsert: true,
               });
             if (!thumbErr) {
-              thumbnailUrl = db.storage.from(SUPABASE_BUCKET).getPublicUrl(thumbKey).data.publicUrl;
+              thumbnailUrl = enforceHttpsAssetUrl(
+                db.storage.from(SUPABASE_BUCKET).getPublicUrl(thumbKey).data.publicUrl
+              );
             }
           }
 
           const record: StoredMediaResult = {
             id,
             name: safeName,
-            url: pub.publicUrl,
+            url: enforceHttpsAssetUrl(pub.publicUrl),
             thumbnailUrl,
             storageProvider: 'supabase',
             fileSizeBytes: params.buffer.length,

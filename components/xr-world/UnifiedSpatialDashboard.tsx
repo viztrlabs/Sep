@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { SPATIAL_SERVICES, type SpatialServiceItem } from '@/lib/xr/services-registry';
+import { buildPublicHttpsUrl } from '@/lib/utils/url';
 
 const FILTER_TABS = [
   { id: 'all', label: 'ALL SERVICES' },
@@ -66,9 +67,8 @@ export default function UnifiedSpatialDashboard() {
   };
 
   const buildEmbedCode = (service: SpatialServiceItem) => {
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://viztr.vercel.app';
-    return `<iframe src="${origin}${service.demoRoute}" width="100%" height="640" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
+    const embedUrl = buildPublicHttpsUrl(service.demoRoute);
+    return `<iframe src="${embedUrl}" width="100%" height="640" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
   };
 
   const handleCopyEmbed = (service: SpatialServiceItem) => {
@@ -79,9 +79,8 @@ export default function UnifiedSpatialDashboard() {
 
   const handleOpenQr = async (service: SpatialServiceItem) => {
     setQrService(service);
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://viztr.vercel.app';
-    const url = await QRCode.toDataURL(`${origin}${service.demoRoute}`, {
+    const qrTarget = buildPublicHttpsUrl(service.demoRoute);
+    const url = await QRCode.toDataURL(qrTarget, {
       width: 240,
       margin: 2,
     });

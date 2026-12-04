@@ -2,17 +2,13 @@
 
 import React, { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import UniversalSpatialDashboard, {
-  type SpatialServiceType,
-} from '@/components/spatial/UniversalSpatialDashboard';
-
-const VALID_SERVICES: SpatialServiceType[] = ['WEBXR', 'AR', 'VR', 'TOUR', 'SPLAT'];
+import UniversalSpatialDashboard from '@/components/spatial/UniversalSpatialDashboard';
+import { parseSpatialServiceAlias } from '@/lib/xr/universal-state';
 
 function DashboardInner() {
   const sp = useSearchParams();
-  const project = sp.get('project') || 'azure-horizon-residence-ar';
-  const rawService = (sp.get('service') || 'AR').toUpperCase() as SpatialServiceType;
-  const initialService = VALID_SERVICES.includes(rawService) ? rawService : 'AR';
+  const project = sp.get('project') || 'nordic-pavilion-webxr';
+  const initialService = parseSpatialServiceAlias(sp.get('service')) || 'WEBXR';
 
   const title = project
     .split('-')
@@ -24,6 +20,7 @@ function DashboardInner() {
       projectTitle={title}
       projectSlug={project}
       initialService={initialService}
+      fleetMode
       models={{
         panoramaTourSlug: 'obsidian-pavilion-tour',
       }}

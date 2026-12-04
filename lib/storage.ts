@@ -1,5 +1,7 @@
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
 import { getAssetTypeByExtension, getAssetTypeByMime, validateMagicBytes } from '@/lib/asset-types';
+import { SUPABASE_IMMUTABLE_CACHE_CONTROL } from '@/lib/storage/cdn-headers';
+import { enforceHttpsAssetUrl } from '@/lib/utils/url';
 
 export const VIZTR_PUBLIC_BUCKET = 'viztr-public';
 export const VIZTR_PRIVATE_BUCKET = 'viztr-private';
@@ -83,6 +85,7 @@ export async function uploadToViztrStorage(options: UploadAssetOptions): Promise
 
   const { data, error } = await admin.storage.from(bucket).upload(storagePath, options.buffer, {
     contentType: options.mimeType,
+    cacheControl: visibility === 'public' ? SUPABASE_IMMUTABLE_CACHE_CONTROL : '3600',
     upsert: Boolean(options.upsert),
   });
 
@@ -95,10 +98,10 @@ export async function uploadToViztrStorage(options: UploadAssetOptions): Promise
 
   if (visibility === 'public') {
     const { data: pub } = admin.storage.from(bucket).getPublicUrl(data.path);
-    publicUrl = pub?.publicUrl;
+    publicUrl = pub?.publicUrl ? enforceHttpsAssetUrl(pub.publicUrl) : undefined;
   } else {
     const { data: signed } = await admin.storage.from(bucket).createSignedUrl(data.path, 3600);
-    signedUrl = signed?.signedUrl;
+    signedUrl = signed?.signedUrl ? enforceHttpsAssetUrl(signed.signedUrl) : undefined;
   }
 
   // Record metadata row in `assets` table when projectId is supplied

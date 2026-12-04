@@ -56,12 +56,15 @@ import type {
   VRNavMode,
   VRSceneLayerMode,
 } from '@/components/landing/ArchitecturalSpatialCanvas';
-import { CAMERA_PRESETS, VR_WAYPOINTS } from '@/components/landing/ArchitecturalSpatialCanvas';
 import type {
   LandingTourHandle,
   LandingTourViewMetrics,
 } from '@/components/landing/LandingMarzipanoViewport';
-import { LANDING_TOUR_ROOMS } from '@/components/landing/LandingMarzipanoViewport';
+import {
+  CAMERA_PRESETS,
+  VR_WAYPOINTS,
+  LANDING_TOUR_ROOMS,
+} from '@/lib/xr/landing-presets';
 import type { SpatialQRTarget } from '@/components/landing/SpatialQRPopover';
 import type { UnifiedServiceMode } from '@/components/landing/ServiceTickerStrip';
 import UniversalSpatialImportModal from '@/components/landing/UniversalSpatialImportModal';
@@ -86,7 +89,6 @@ import {
   buildSphrBootstrapConfig,
   type SphrSpaceConfig,
 } from '@/lib/xr/bootstrap';
-import { decodeHdrOrExrToDataUrl } from '@/lib/xr/spatial-model-loader';
 
 const ArchitecturalSpatialCanvas = dynamic(
   () => import('@/components/landing/ArchitecturalSpatialCanvas'),
@@ -714,10 +716,11 @@ export default function LiveXRWorldDashboard({
         try {
           setIsLoadingAsset(true);
           setImportProgress(35);
-          const resolvedImg =
-            kind === 'exr' || kind === 'hdr'
-              ? await decodeHdrOrExrToDataUrl(sanitizedUrl, kind)
-              : sanitizedUrl;
+          let resolvedImg = sanitizedUrl;
+          if (kind === 'exr' || kind === 'hdr') {
+            const { decodeHdrOrExrToDataUrl } = await import('@/lib/xr/spatial-model-loader');
+            resolvedImg = await decodeHdrOrExrToDataUrl(sanitizedUrl, kind);
+          }
           setIsLoadingAsset(false);
           setImportProgress(100);
           setCustomStillPlate({ label, image: resolvedImg });

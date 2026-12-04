@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { isSoftwareWebGL } from '@/lib/xr/webgl-lifecycle';
+import { WebGLPerfSampler } from '@/lib/xr/webgl-perf-monitor';
+import type { WebGLPerfSnapshot } from '@/lib/xr/universal-state';
 
 export interface PanoramaView {
   yaw: number;
@@ -9,10 +12,12 @@ export interface PanoramaView {
 export interface ThreePanoramaEngineOptions {
   minFovRad?: number;
   maxFovRad?: number;
+  minPitchRad?: number;
   maxPitchRad?: number;
   enableDamping?: boolean;
   onWebGLContextLost?: () => void;
   onWebGLContextRestored?: () => void;
+  onPerfSample?: (snapshot: WebGLPerfSnapshot) => void;
 }
 
 export interface ThreePanoramaHotspotHandle {
@@ -36,17 +41,31 @@ export class ThreePanoramaEngine {
   private targetView: PanoramaView;
   private minFovRad: number;
   private maxFovRad: number;
+  private minPitchRad: number;
   private maxPitchRad: number;
 
   private rafId: number | null = null;
   private disposed = false;
   private dragging = false;
+  private pointerDownX = 0;
+  private pointerDownY = 0;
   private lastPointerX = 0;
   private lastPointerY = 0;
   private autorotateSpeedRadPerSec = 0;
+  private dollyTransition: {
+    startMs: number;
+    durationMs: number;
+    from: PanoramaView;
+    to: PanoramaView;
+  } | null = null;
 
   private hotspots = new Map<string, ThreePanoramaHotspotHandle>();
   private viewListeners = new Set<(view: PanoramaView) => void>();
+  private floorRingClickListeners = new Set<(targetRoomId: string) => void>();
+  private contextLostListeners = new Set<() => void>();
+  private contextRestoredListeners = new Set<() => void>();
+  private options: ThreePanoramaEngineOptions;
+  private perfSampler: WebGLPerfSampler;
   private floorRingGroup: THREE.Group;
   private floorRings = new Map<string, { mesh: THREE.Mesh; targetRoomId: string }>();
   private measurementLine: THREE.Line | null = null;
@@ -58,9 +77,11 @@ export class ThreePanoramaEngine {
     options: ThreePanoramaEngineOptions = {}
   ) {
     this.container = container;
+    this.options = options;
     this.minFovRad = options.minFovRad ?? (30 * Math.PI) / 180;
     this.maxFovRad = options.maxFovRad ?? (120 * Math.PI) / 180;
     this.maxPitchRad = options.maxPitchRad ?? (85 * Math.PI) / 180;
+    this.minPitchRad = options.minPitchRad ?? -this.maxPitchRad;
 
     this.view = {
       yaw: initialView.yaw ?? 0,
@@ -96,10 +117,12 @@ export class ThreePanoramaEngine {
     this.overlayRoot.style.pointerEvents = 'none';
     this.overlayRoot.style.overflow = 'hidden';
 
+    const softwareGl = isSoftwareWebGL();
+    this.perfSampler = new WebGLPerfSampler(softwareGl, options.onPerfSample);
     if (typeof window !== 'undefined' && typeof WebGLRenderingContext !== 'undefined') {
       try {
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        this.renderer = new THREE.WebGLRenderer({ antialias: !softwareGl, alpha: false });
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softwareGl ? 1 : 2));
         this.renderer.setSize(width, height);
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.domElement.style.width = '100%';
@@ -111,6 +134,12 @@ export class ThreePanoramaEngine {
         window.addEventListener('pointermove', this.onPointerMove);
         window.addEventListener('pointerup', this.onPointerUp);
         this.renderer.domElement.addEventListener('wheel', this.onWheel, { passive: false });
+        this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostEvent, false);
+        this.renderer.domElement.addEventListener(
+          'webglcontextrestored',
+          this.onContextRestoredEvent,
+          false
+        );
       } catch {
         this.renderer = null;
       }
@@ -120,8 +149,24 @@ export class ThreePanoramaEngine {
     this.startLoop();
   }
 
+  private onContextLostEvent = (e: Event) => {
+    e.preventDefault();
+    if (this.disposed) return;
+    this.options.onWebGLContextLost?.();
+    this.contextLostListeners.forEach((cb) => cb());
+  };
+
+  private onContextRestoredEvent = () => {
+    if (this.disposed) return;
+    this.options.onWebGLContextRestored?.();
+    this.contextRestoredListeners.forEach((cb) => cb());
+  };
+
   private onPointerDown = (e: PointerEvent) => {
     this.dragging = true;
+    this.dollyTransition = null;
+    this.pointerDownX = e.clientX;
+    this.pointerDownY = e.clientY;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
   };
@@ -136,13 +181,20 @@ export class ThreePanoramaEngine {
     const sens = 0.004 * (this.view.fov / (Math.PI / 2));
     this.targetView.yaw -= dx * sens;
     this.targetView.pitch = Math.max(
-      -this.maxPitchRad,
+      this.minPitchRad,
       Math.min(this.maxPitchRad, this.targetView.pitch - dy * sens)
     );
   };
 
-  private onPointerUp = () => {
+  private onPointerUp = (e: PointerEvent) => {
+    const moved = Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY);
     this.dragging = false;
+    if (moved <= 6 && this.renderer && e.target === this.renderer.domElement) {
+      const hit = this.raycastFloorRing(e.clientX, e.clientY);
+      if (hit) {
+        this.floorRingClickListeners.forEach((cb) => cb(hit.targetRoomId));
+      }
+    }
   };
 
   private onWheel = (e: WheelEvent) => {
@@ -152,23 +204,39 @@ export class ThreePanoramaEngine {
   };
 
   private startLoop(): void {
+    const softwareGl = isSoftwareWebGL();
     let last = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let lastSoftwareRender = 0;
     const step = (now: number) => {
       if (this.disposed) return;
+      this.rafId = requestAnimationFrame(step);
+      if (softwareGl && now - lastSoftwareRender < 65) return;
+      lastSoftwareRender = now;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
 
-      if (this.autorotateSpeedRadPerSec !== 0 && !this.dragging) {
-        this.targetView.yaw += this.autorotateSpeedRadPerSec * dt;
+      if (this.dollyTransition) {
+        const elapsed = now - this.dollyTransition.startMs;
+        const t = Math.min(1, elapsed / this.dollyTransition.durationMs);
+        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        const { from, to } = this.dollyTransition;
+        this.targetView.yaw = from.yaw + (to.yaw - from.yaw) * ease;
+        this.targetView.pitch = from.pitch + (to.pitch - from.pitch) * ease;
+        this.targetView.fov = from.fov + (to.fov - from.fov) * ease;
+        this.view = { ...this.targetView };
+        if (t >= 1) {
+          this.dollyTransition = null;
+        }
+      } else {
+        if (this.autorotateSpeedRadPerSec !== 0 && !this.dragging) {
+          this.targetView.yaw += this.autorotateSpeedRadPerSec * dt;
+        }
+        this.view.yaw += (this.targetView.yaw - this.view.yaw) * 0.25;
+        this.view.pitch += (this.targetView.pitch - this.view.pitch) * 0.25;
+        this.view.fov += (this.targetView.fov - this.view.fov) * 0.25;
       }
 
-      const prevYaw = this.view.yaw;
-      const prevPitch = this.view.pitch;
-      const prevFov = this.view.fov;
-
-      this.view.yaw += (this.targetView.yaw - this.view.yaw) * 0.25;
-      this.view.pitch += (this.targetView.pitch - this.view.pitch) * 0.25;
-      this.view.fov += (this.targetView.fov - this.view.fov) * 0.25;
+      const prevYaw = this.camera.rotation.y;
 
       this.camera.fov = (this.view.fov * 180) / Math.PI;
       this.camera.updateProjectionMatrix();
@@ -179,17 +247,20 @@ export class ThreePanoramaEngine {
       this.camera.lookAt(lookX, lookY, lookZ);
 
       this.updateHotspotPositions();
-      this.renderer?.render(this.scene, this.camera);
+      if (this.renderer) {
+        this.renderer.render(this.scene, this.camera);
+        this.perfSampler.recordFrame(now, this.renderer, this.scene);
+      }
 
-      if (
-        Math.abs(this.view.yaw - prevYaw) > 1e-4 ||
-        Math.abs(this.view.pitch - prevPitch) > 1e-4 ||
-        Math.abs(this.view.fov - prevFov) > 1e-4
+      if (Math.abs(this.camera.rotation.y - prevYaw) > 1e-5 || this.dollyTransition) {
+        this.emitViewChange();
+      } else if (
+        Math.abs(this.targetView.yaw - this.view.yaw) > 1e-4 ||
+        Math.abs(this.targetView.pitch - this.view.pitch) > 1e-4 ||
+        Math.abs(this.targetView.fov - this.view.fov) > 1e-4
       ) {
         this.emitViewChange();
       }
-
-      this.rafId = requestAnimationFrame(step);
     };
     if (typeof requestAnimationFrame !== 'undefined') {
       this.rafId = requestAnimationFrame(step);
@@ -234,7 +305,7 @@ export class ThreePanoramaEngine {
     });
   }
 
-  public async loadImage(url: string): Promise<void> {
+  public async loadImage(url: string, _label?: string): Promise<void> {
     if (!url || this.disposed) return;
     return new Promise((resolve) => {
       const loader = new THREE.TextureLoader();
@@ -262,10 +333,22 @@ export class ThreePanoramaEngine {
     });
   }
 
+  public setLimits(limits: {
+    minFovRad?: number;
+    maxFovRad?: number;
+    minPitchRad?: number;
+    maxPitchRad?: number;
+  }): void {
+    if (limits.minFovRad !== undefined) this.minFovRad = limits.minFovRad;
+    if (limits.maxFovRad !== undefined) this.maxFovRad = limits.maxFovRad;
+    if (limits.minPitchRad !== undefined) this.minPitchRad = limits.minPitchRad;
+    if (limits.maxPitchRad !== undefined) this.maxPitchRad = limits.maxPitchRad;
+  }
+
   public setView(next: Partial<PanoramaView>, immediate = false): void {
     if (next.yaw !== undefined) this.targetView.yaw = next.yaw;
     if (next.pitch !== undefined) {
-      this.targetView.pitch = Math.max(-this.maxPitchRad, Math.min(this.maxPitchRad, next.pitch));
+      this.targetView.pitch = Math.max(this.minPitchRad, Math.min(this.maxPitchRad, next.pitch));
     }
     if (next.fov !== undefined) {
       this.targetView.fov = Math.max(this.minFovRad, Math.min(this.maxFovRad, next.fov));
@@ -274,6 +357,23 @@ export class ThreePanoramaEngine {
       this.view = { ...this.targetView };
       this.emitViewChange();
     }
+  }
+
+  public lookTo(next: Partial<PanoramaView>, durationMs = 650): void {
+    const to: PanoramaView = {
+      yaw: next.yaw ?? this.view.yaw,
+      pitch: Math.max(
+        this.minPitchRad,
+        Math.min(this.maxPitchRad, next.pitch ?? this.view.pitch)
+      ),
+      fov: Math.max(this.minFovRad, Math.min(this.maxFovRad, next.fov ?? this.view.fov)),
+    };
+    this.dollyTransition = {
+      startMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+      durationMs: Math.max(120, durationMs),
+      from: { ...this.view },
+      to,
+    };
   }
 
   public getView(): PanoramaView {
@@ -297,6 +397,37 @@ export class ThreePanoramaEngine {
     this.viewListeners.add(cb);
     return () => {
       this.viewListeners.delete(cb);
+    };
+  }
+
+  public onFloorRingClick(cb: (targetRoomId: string) => void): () => void {
+    this.floorRingClickListeners.add(cb);
+    return () => {
+      this.floorRingClickListeners.delete(cb);
+    };
+  }
+
+  public onContextRestored(cb: () => void): () => void {
+    this.contextRestoredListeners.add(cb);
+    return () => {
+      this.contextRestoredListeners.delete(cb);
+    };
+  }
+
+  public coordinatesToScreen(yaw: number, pitch: number): { x: number; y: number } | null {
+    const width = this.container.clientWidth || 800;
+    const height = this.container.clientHeight || 600;
+    const r = 100;
+    const vec = new THREE.Vector3(
+      r * Math.cos(pitch) * Math.sin(yaw),
+      r * Math.sin(pitch),
+      -r * Math.cos(pitch) * Math.cos(yaw)
+    );
+    vec.project(this.camera);
+    if (vec.z >= 1) return null;
+    return {
+      x: (vec.x * 0.5 + 0.5) * width,
+      y: (-vec.y * 0.5 + 0.5) * height,
     };
   }
 
@@ -441,6 +572,7 @@ export class ThreePanoramaEngine {
 
   public destroy(): void {
     this.disposed = true;
+    this.perfSampler.reset();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -448,8 +580,18 @@ export class ThreePanoramaEngine {
     if (this.renderer) {
       this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
       this.renderer.domElement.removeEventListener('wheel', this.onWheel);
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostEvent);
+      this.renderer.domElement.removeEventListener(
+        'webglcontextrestored',
+        this.onContextRestoredEvent
+      );
       if (this.renderer.domElement.parentNode === this.container) {
         this.container.removeChild(this.renderer.domElement);
+      }
+      try {
+        this.renderer.forceContextLoss();
+      } catch {
+        // Safe no-op if context already lost
       }
       this.renderer.dispose();
       this.renderer = null;
@@ -457,6 +599,7 @@ export class ThreePanoramaEngine {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     this.clearFloorRings();
+    this.setMeasurementLine(null, null);
     this.sphere.geometry.dispose();
     this.sphereMat.map?.dispose();
     this.sphereMat.dispose();
@@ -465,5 +608,8 @@ export class ThreePanoramaEngine {
     }
     this.hotspots.clear();
     this.viewListeners.clear();
+    this.floorRingClickListeners.clear();
+    this.contextLostListeners.clear();
+    this.contextRestoredListeners.clear();
   }
 }

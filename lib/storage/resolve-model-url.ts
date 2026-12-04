@@ -1,3 +1,5 @@
+import { enforceHttpsAssetUrl } from '@/lib/utils/url';
+
 export const PROCEDURAL_MODEL_URL = 'procedural://architectural-pavilion';
 export const DEMO_MODEL_URL = PROCEDURAL_MODEL_URL;
 
@@ -13,5 +15,6 @@ export function resolveModelUrl(url?: string | null): string {
   if (!trimmed || MISSING_LOCAL_ASSETS.has(trimmed)) {
     return DEMO_MODEL_URL;
   }
-  return trimmed;
+  const secureUrl = enforceHttpsAssetUrl(trimmed);
+  return secureUrl || DEMO_MODEL_URL;
 }

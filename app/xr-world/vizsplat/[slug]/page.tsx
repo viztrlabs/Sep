@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import SplatViewport from '@/components/spatial/SplatViewport';
+import { useShowcaseTelemetry } from '@/lib/xr/telemetry-client';
 import { Loader2, AlertTriangle } from 'lucide-react';
 
 interface PublicSplatRecord {
@@ -23,6 +24,12 @@ export default function VizSplatPublicSlugPage() {
   const slug = String(params?.slug || 'obsidian-pavilion');
   const [record, setRecord] = useState<PublicSplatRecord | null>(null);
   const [loading, setLoading] = useState(true);
+
+  useShowcaseTelemetry({
+    slug,
+    serviceType: 'SPLAT',
+    enabled: Boolean(record && record.featureEnabled !== false),
+  });
 
   useEffect(() => {
     let cancelled = false;
