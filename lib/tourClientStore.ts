@@ -3,16 +3,18 @@
 import { create } from 'zustand';
 
 export type HotspotType =
-  | 'scene'
   | 'navigation'
+  | 'scene'
   | 'info'
   | 'image'
   | 'video'
   | 'audio'
   | 'link'
-  | 'room_link'
-  | 'metadata'
+  | 'url'
+  | 'embed'
+  | 'form'
   | 'polygon'
+  | 'product'
   | 'custom'
   | string;
 
@@ -21,18 +23,17 @@ export interface TourHotspot {
   type: HotspotType;
   yaw: number;
   pitch: number;
-  xPercent?: number;
-  yPercent?: number;
   title?: string;
+  label?: string;
   description?: string;
   targetSceneId?: string;
   targetRoomId?: string;
-  targetYaw?: number;
-  targetPitch?: number;
   icon?: string;
   color?: string;
+  scale?: number;
   mediaUrl?: string;
-  externalUrl?: string;
+  linkUrl?: string;
+  metadata?: Record<string, any>;
   [key: string]: any;
 }
 
@@ -40,302 +41,221 @@ export interface TourScene {
   id: string;
   name: string;
   title?: string;
-  subtitle?: string;
-  url: string;
-  panoramaUrl?: string;
-  tileUrl?: string;
+  imageUrl: string;
   thumbnailUrl?: string;
-  type?: '360' | 'equirectangular' | 'cubemap' | 'splat' | '3d' | string;
+  floor?: string;
+  group?: string;
+  initialView?: { yaw: number; pitch: number; fov: number };
   initialYaw?: number;
   initialPitch?: number;
   initialFov?: number;
-  autorotateEnabled?: boolean;
-  autorotateSpeed?: number;
-  floor?: string;
+  northOffset?: number;
   hotspots: TourHotspot[];
+  position?: { x: number; y: number; z?: number };
+  metadata?: Record<string, any>;
   [key: string]: any;
 }
 
 export interface TourSettings {
-  name: string;
-  description: string;
-  defaultFov: number;
-  autoRotate: boolean;
-  autoRotateSpeed: number;
+  title?: string;
+  description?: string;
+  autoRotate?: boolean;
+  autoRotateSpeed?: number;
+  showFloorplan?: boolean;
+  showControls?: boolean;
+  startSceneId?: string;
+  theme?: string;
+  brandingLogoUrl?: string;
   [key: string]: any;
 }
 
-export interface TourStoreState {
-  tourId: string | null;
-  title: string;
+interface TourClientState {
   scenes: TourScene[];
-  activeSceneId: string | null;
+  currentSceneId: string | null;
   selectedHotspotId: string | null;
-  isDirty: boolean;
   tourSettings: TourSettings;
-  setTour: (tour: Partial<TourStoreState>) => void;
+  dirty: boolean;
   setScenes: (scenes: TourScene[]) => void;
-  setActiveSceneId: (id: string | null) => void;
-  setCurrentScene: (id: string | null) => void;
-  setSelectedHotspotId: (id: string | null) => void;
-  updateTourSettings: (patch: Partial<TourSettings>) => void;
-  addScene: (scene: TourScene) => void;
-  addRoom: (room: Omit<TourScene, 'id'> & { id?: string }) => string;
-  updateScene: (id: string, patch: Partial<TourScene>) => void;
-  renameRoom: (id: string, name: string) => void;
-  duplicateRoom: (id: string) => string | null;
-  reorderRoom: (from: string | number, to: string | number) => void;
-  deleteScene: (id: string) => void;
-  addHotspot: (sceneId: string, hotspot: Omit<TourHotspot, 'id'> & { id?: string }) => string;
+  setCurrentScene: (sceneId: string | null) => void;
+  setSelectedHotspot: (hotspotId: string | null) => void;
+  addRoom: (scene: Partial<TourScene> & { name?: string; imageUrl?: string }) => TourScene;
+  addScene: (scene: Partial<TourScene> & { name?: string; imageUrl?: string }) => TourScene;
+  updateScene: (sceneId: string, patch: Partial<TourScene>) => void;
+  renameRoom: (sceneId: string, name: string) => void;
+  deleteScene: (sceneId: string) => void;
+  duplicateRoom: (sceneId: string) => TourScene | null;
+  reorderRoom: (fromIndex: number, toIndex: number) => void;
+  addHotspot: (sceneId: string, hotspot: Partial<TourHotspot>) => TourHotspot;
   updateHotspot: (sceneId: string, hotspotId: string, patch: Partial<TourHotspot>) => void;
-  duplicateHotspot: (sceneId: string, hotspotId: string) => string | null;
   deleteHotspot: (sceneId: string, hotspotId: string) => void;
-  [key: string]: any;
+  duplicateHotspot: (sceneId: string, hotspotId: string) => TourHotspot | null;
+  updateTourSettings: (patch: Partial<TourSettings>) => void;
+  resetDirty: () => void;
 }
 
-export interface TemporalSnapshot {
-  scenes: TourScene[];
-}
-
-export interface TemporalStoreState {
-  pastStates: TemporalSnapshot[];
-  futureStates: TemporalSnapshot[];
-  undo: () => void;
-  redo: () => void;
-  clear: () => void;
-}
-
-type TemporalListener = (state: TemporalStoreState) => void;
-
-function cloneScenes(scenes: TourScene[]): TourScene[] {
-  return scenes.map((sc) => ({
-    ...sc,
-    hotspots: Array.isArray(sc.hotspots) ? sc.hotspots.map((h) => ({ ...h })) : [],
-  }));
-}
-
-let pastStates: TemporalSnapshot[] = [];
-let futureStates: TemporalSnapshot[] = [];
-const temporalListeners = new Set<TemporalListener>();
-
-function notifyTemporal() {
-  const snapshot = getTemporalState();
-  temporalListeners.forEach((listener) => listener(snapshot));
-}
-
-function pushUndoSnapshot(currentScenes: TourScene[]) {
-  pastStates = [...pastStates.slice(-49), { scenes: cloneScenes(currentScenes) }];
-  futureStates = [];
-  notifyTemporal();
-}
-
-const useTourStoreBase = create<TourStoreState>((set, get) => ({
-  tourId: null,
-  title: 'Untitled Tour',
+export const useTourStore = create<TourClientState>((set, get) => ({
   scenes: [],
-  activeSceneId: null,
+  currentSceneId: null,
   selectedHotspotId: null,
-  isDirty: false,
   tourSettings: {
-    name: 'Untitled Tour',
-    description: '',
-    defaultFov: 75,
+    title: 'Untitled Virtual Tour',
     autoRotate: false,
-    autoRotateSpeed: 0.25,
+    autoRotateSpeed: 1,
+    showFloorplan: true,
+    showControls: true,
   },
-  setTour: (tour) => set((s) => ({ ...s, ...tour })),
-  setScenes: (scenes) => {
-    pushUndoSnapshot(get().scenes);
-    set({ scenes: Array.isArray(scenes) ? scenes : [] });
-  },
-  setActiveSceneId: (activeSceneId) => set({ activeSceneId }),
-  setCurrentScene: (activeSceneId) => set({ activeSceneId }),
-  setSelectedHotspotId: (selectedHotspotId) => set({ selectedHotspotId }),
-  updateTourSettings: (patch) =>
-    set((s) => ({
-      tourSettings: { ...s.tourSettings, ...patch },
-      ...(patch.name !== undefined ? { title: patch.name } : {}),
-      isDirty: true,
+  dirty: false,
+
+  setScenes: (scenes) =>
+    set((state) => ({
+      scenes,
+      currentSceneId:
+        state.currentSceneId && scenes.some((s) => s.id === state.currentSceneId)
+          ? state.currentSceneId
+          : scenes[0]?.id ?? null,
     })),
-  addScene: (scene) => {
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: [...s.scenes, scene],
-      activeSceneId: s.activeSceneId ?? scene.id,
-      isDirty: true,
-    }));
-  },
-  addRoom: (room) => {
-    const id = room.id || `room-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+  setCurrentScene: (sceneId) => set({ currentSceneId: sceneId, selectedHotspotId: null }),
+  setSelectedHotspot: (hotspotId) => set({ selectedHotspotId: hotspotId }),
+
+  addRoom: (input) => {
     const newScene: TourScene = {
-      ...room,
-      id,
-      name: room.name || `Room ${get().scenes.length + 1}`,
-      url: room.url || room.panoramaUrl || '',
-      hotspots: Array.isArray(room.hotspots) ? room.hotspots : [],
+      id: input.id || `scene-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: input.name || `Room ${get().scenes.length + 1}`,
+      imageUrl: input.imageUrl || '/images/viztr/hero-pavilion.jpg',
+      hotspots: input.hotspots || [],
+      initialView: input.initialView || { yaw: 0, pitch: 0, fov: Math.PI / 2 },
+      ...input,
     };
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: [...s.scenes, newScene],
-      activeSceneId: s.activeSceneId ?? id,
-      isDirty: true,
+    set((state) => ({
+      scenes: [...state.scenes, newScene],
+      currentSceneId: state.currentSceneId || newScene.id,
+      dirty: true,
     }));
-    return id;
+    return newScene;
   },
-  updateScene: (id, patch) => {
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: s.scenes.map((sc) => (sc.id === id ? { ...sc, ...patch } : sc)),
-      isDirty: true,
-    }));
-  },
-  renameRoom: (id, name) => {
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: s.scenes.map((sc) => (sc.id === id ? { ...sc, name, title: name } : sc)),
-      isDirty: true,
-    }));
-  },
-  duplicateRoom: (id) => {
-    const source = get().scenes.find((sc) => sc.id === id);
+
+  addScene: (input) => get().addRoom(input),
+
+  updateScene: (sceneId, patch) =>
+    set((state) => ({
+      scenes: state.scenes.map((s) => (s.id === sceneId ? { ...s, ...patch } : s)),
+      dirty: true,
+    })),
+
+  renameRoom: (sceneId, name) =>
+    set((state) => ({
+      scenes: state.scenes.map((s) => (s.id === sceneId ? { ...s, name } : s)),
+      dirty: true,
+    })),
+
+  deleteScene: (sceneId) =>
+    set((state) => {
+      const next = state.scenes.filter((s) => s.id !== sceneId);
+      return {
+        scenes: next,
+        currentSceneId:
+          state.currentSceneId === sceneId ? next[0]?.id ?? null : state.currentSceneId,
+        dirty: true,
+      };
+    }),
+
+  duplicateRoom: (sceneId) => {
+    const source = get().scenes.find((s) => s.id === sceneId);
     if (!source) return null;
-    const newId = `room-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const cloned: TourScene = {
-      ...source,
-      id: newId,
+    const copy: TourScene = {
+      ...JSON.parse(JSON.stringify(source)),
+      id: `scene-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       name: `${source.name} (Copy)`,
-      hotspots: (source.hotspots || []).map((h, i) => ({
-        ...h,
-        id: `hs-${Date.now().toString(36)}-${i}`,
-      })),
     };
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: [...s.scenes, cloned],
-      isDirty: true,
+    set((state) => ({
+      scenes: [...state.scenes, copy],
+      currentSceneId: copy.id,
+      dirty: true,
     }));
-    return newId;
+    return copy;
   },
-  reorderRoom: (from, to) => {
-    const scenes = [...get().scenes];
-    const fromIdx =
-      typeof from === 'number' ? from : scenes.findIndex((sc) => sc.id === from);
-    const toIdx =
-      typeof to === 'number' ? to : scenes.findIndex((sc) => sc.id === to);
-    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx || fromIdx >= scenes.length || toIdx >= scenes.length) {
-      return;
-    }
-    pushUndoSnapshot(get().scenes);
-    const [moved] = scenes.splice(fromIdx, 1);
-    scenes.splice(toIdx, 0, moved);
-    set({ scenes, isDirty: true });
-  },
-  deleteScene: (id) => {
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: s.scenes.filter((sc) => sc.id !== id),
-      activeSceneId: s.activeSceneId === id ? s.scenes.find((sc) => sc.id !== id)?.id ?? null : s.activeSceneId,
-      isDirty: true,
-    }));
-  },
-  addHotspot: (sceneId, hotspot) => {
-    const id = hotspot.id || `hs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const fullHotspot: TourHotspot = {
-      ...hotspot,
-      id,
-      type: hotspot.type || 'info',
-      yaw: Number.isFinite(Number(hotspot.yaw)) ? Number(hotspot.yaw) : 0,
-      pitch: Number.isFinite(Number(hotspot.pitch)) ? Number(hotspot.pitch) : 0,
+
+  reorderRoom: (fromIndex, toIndex) =>
+    set((state) => {
+      const list = [...state.scenes];
+      if (fromIndex < 0 || fromIndex >= list.length || toIndex < 0 || toIndex >= list.length) {
+        return state;
+      }
+      const [moved] = list.splice(fromIndex, 1);
+      list.splice(toIndex, 0, moved);
+      return { scenes: list, dirty: true };
+    }),
+
+  addHotspot: (sceneId, input) => {
+    const hotspot: TourHotspot = {
+      id: input.id || `hs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      type: input.type || 'info',
+      yaw: input.yaw ?? 0,
+      pitch: input.pitch ?? 0,
+      title: input.title || 'Hotspot',
+      ...input,
     };
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: s.scenes.map((sc) =>
-        sc.id === sceneId ? { ...sc, hotspots: [...(sc.hotspots || []), fullHotspot] } : sc
+    set((state) => ({
+      scenes: state.scenes.map((s) =>
+        s.id === sceneId ? { ...s, hotspots: [...(s.hotspots || []), hotspot] } : s
       ),
-      isDirty: true,
+      selectedHotspotId: hotspot.id,
+      dirty: true,
     }));
-    return id;
+    return hotspot;
   },
-  updateHotspot: (sceneId, hotspotId, patch) => {
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: s.scenes.map((sc) =>
-        sc.id === sceneId
-          ? { ...sc, hotspots: (sc.hotspots || []).map((h) => (h.id === hotspotId ? { ...h, ...patch } : h)) }
-          : sc
+
+  updateHotspot: (sceneId, hotspotId, patch) =>
+    set((state) => ({
+      scenes: state.scenes.map((s) =>
+        s.id === sceneId
+          ? {
+              ...s,
+              hotspots: (s.hotspots || []).map((h) =>
+                h.id === hotspotId ? { ...h, ...patch } : h
+              ),
+            }
+          : s
       ),
-      isDirty: true,
-    }));
-  },
+      dirty: true,
+    })),
+
+  deleteHotspot: (sceneId, hotspotId) =>
+    set((state) => ({
+      scenes: state.scenes.map((s) =>
+        s.id === sceneId
+          ? { ...s, hotspots: (s.hotspots || []).filter((h) => h.id !== hotspotId) }
+          : s
+      ),
+      selectedHotspotId: state.selectedHotspotId === hotspotId ? null : state.selectedHotspotId,
+      dirty: true,
+    })),
+
   duplicateHotspot: (sceneId, hotspotId) => {
-    const scene = get().scenes.find((sc) => sc.id === sceneId);
-    const source = scene?.hotspots?.find((h) => h.id === hotspotId);
+    const scene = get().scenes.find((s) => s.id === sceneId);
+    const source = scene?.hotspots.find((h) => h.id === hotspotId);
     if (!source) return null;
-    const newId = `hs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const cloned: TourHotspot = {
-      ...source,
-      id: newId,
-      yaw: (source.yaw || 0) + 0.08,
-      title: source.title ? `${source.title} (Copy)` : 'Hotspot (Copy)',
+    const copy: TourHotspot = {
+      ...JSON.parse(JSON.stringify(source)),
+      id: `hs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      yaw: source.yaw + 0.12,
     };
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: s.scenes.map((sc) =>
-        sc.id === sceneId ? { ...sc, hotspots: [...(sc.hotspots || []), cloned] } : sc
+    set((state) => ({
+      scenes: state.scenes.map((s) =>
+        s.id === sceneId ? { ...s, hotspots: [...s.hotspots, copy] } : s
       ),
-      isDirty: true,
+      selectedHotspotId: copy.id,
+      dirty: true,
     }));
-    return newId;
+    return copy;
   },
-  deleteHotspot: (sceneId, hotspotId) => {
-    pushUndoSnapshot(get().scenes);
-    set((s) => ({
-      scenes: s.scenes.map((sc) =>
-        sc.id === sceneId ? { ...sc, hotspots: (sc.hotspots || []).filter((h) => h.id !== hotspotId) } : sc
-      ),
-      isDirty: true,
-    }));
-  },
+
+  updateTourSettings: (patch) =>
+    set((state) => ({
+      tourSettings: { ...state.tourSettings, ...patch },
+      dirty: true,
+    })),
+
+  resetDirty: () => set({ dirty: false }),
 }));
-
-function getTemporalState(): TemporalStoreState {
-  return {
-    pastStates,
-    futureStates,
-    undo: () => {
-      if (pastStates.length === 0) return;
-      const previous = pastStates[pastStates.length - 1];
-      pastStates = pastStates.slice(0, -1);
-      futureStates = [{ scenes: cloneScenes(useTourStoreBase.getState().scenes) }, ...futureStates.slice(0, 49)];
-      useTourStoreBase.setState({ scenes: cloneScenes(previous.scenes), isDirty: true });
-      notifyTemporal();
-    },
-    redo: () => {
-      if (futureStates.length === 0) return;
-      const next = futureStates[0];
-      futureStates = futureStates.slice(1);
-      pastStates = [...pastStates.slice(-49), { scenes: cloneScenes(useTourStoreBase.getState().scenes) }];
-      useTourStoreBase.setState({ scenes: cloneScenes(next.scenes), isDirty: true });
-      notifyTemporal();
-    },
-    clear: () => {
-      pastStates = [];
-      futureStates = [];
-      notifyTemporal();
-    },
-  };
-}
-
-const temporalApi = {
-  getState: getTemporalState,
-  subscribe: (listener: TemporalListener) => {
-    temporalListeners.add(listener);
-    return () => {
-      temporalListeners.delete(listener);
-    };
-  },
-};
-
-export const useTourStore = Object.assign(useTourStoreBase, {
-  temporal: temporalApi,
-});

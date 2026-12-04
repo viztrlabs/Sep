@@ -1,12 +1,21 @@
+import { COMMAND_HANDLERS } from './registry';
 
-function makeSafeProxy(fallback: any = {}): any {
-  return new Proxy(fallback, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      if (prop === "then" || typeof prop === "symbol") return undefined;
-      return (..._args: any[]) => undefined;
-    },
-  });
+export function registerAllHandlers(): void {
+  COMMAND_HANDLERS['/start'] = async ({ client, chatId }) => {
+    await client.sendMessage(
+      chatId,
+      'Welcome to VizTR Spatial Studio. Use /help to view available commands.',
+      { parse_mode: 'HTML' }
+    );
+  };
+
+  COMMAND_HANDLERS['/help'] = async ({ client, chatId }) => {
+    await client.sendMessage(
+      chatId,
+      'Available commands:\n/start - Start session\n/help - Show help',
+      { parse_mode: 'HTML' }
+    );
+  };
 }
 
-export function registerAllHandlers(..._args: any[]): any { return Promise.resolve({ ok: true, data: null, items: [] }); }
+registerAllHandlers();

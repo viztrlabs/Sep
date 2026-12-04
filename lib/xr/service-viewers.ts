@@ -5,375 +5,193 @@ export type XRServiceSlug =
   | 'virtual-tour'
   | 'vizsplat';
 
-export interface XRServiceViewerDescriptor {
+export interface XRWorldPipelineDescriptor {
   slug: XRServiceSlug;
   name: string;
-  shortLabel: string;
-  engine: 'iwSDK' | 'playcanvas' | 'tour' | 'splat';
-  mode: 'immersive-vr' | 'immersive-ar' | 'inline' | null;
-  engineLabel: string;
-  supportedFormats: string[];
   headline: string;
-  fallbackNote: string;
-  defaultConfig: Record<string, any>;
+  engine: string;
+  supportedFormats: string[];
+  defaultHeroImage: string;
 }
 
-export interface CanonicalExperienceRecord {
+export interface CanonicalExperience {
   id: string;
   slug: string;
-  serviceSlug: XRServiceSlug;
   title: string;
+  description: string;
+  status: 'published' | 'staging' | 'draft';
+  published_at: string;
+  serviceSlug: XRServiceSlug;
   projectName: string;
   clientName: string;
   location: string;
-  description: string;
   heroImage: string;
-  status: 'published';
-  published_at: string;
   specs: {
     engine: string;
-    targetDevices: string;
-    assetFormat: string;
-    resolutionOrBudget: string;
+    resolution: string;
+    delivery: string;
   };
   config: Record<string, any>;
 }
 
-export const XR_WORLD_PIPELINES: XRServiceViewerDescriptor[] = [
+export const XR_WORLD_PIPELINES: XRWorldPipelineDescriptor[] = [
   {
     slug: 'webxr',
     name: 'WebXR',
-    shortLabel: 'WebXR',
-    engine: 'iwSDK',
-    mode: 'inline',
-    engineLabel: 'Three.js · WebXR Spatial Runtime',
-    supportedFormats: ['.glb', '.gltf', '.hdr'],
-    headline: 'Interactive browser-native 3D spatial walkthrough with PBR lighting and hotspot narration.',
-    fallbackNote: 'Interactive 3D orbit & walkthrough runs directly in any modern WebGL browser.',
-    defaultConfig: {
-      engine: 'three',
-      lightingPreset: 'golden-hour',
-      exposure: 1.05,
-      fov: 50,
-      autoRotate: true,
-      enableHotspots: true,
-      enableMeasureTool: true,
-      navigationMode: 'orbit-and-teleport',
-    },
+    headline: 'Interactive 3D architectural scenes running natively in any browser.',
+    engine: 'Three.js / PlayCanvas WebGL2',
+    supportedFormats: ['.glb', '.gltf'],
+    defaultHeroImage: '/images/viztr/xr-webxr.jpg',
   },
   {
     slug: 'webar',
     name: 'WebAR',
-    shortLabel: 'WebAR',
-    engine: 'iwSDK',
-    mode: 'immersive-ar',
-    engineLabel: 'WebXR Hit-Test · iOS AR Quick Look',
-    supportedFormats: ['.glb', '.usdz'],
-    headline: 'Surface-anchored augmented reality placement for tabletop scale models and 1:1 architectural mockups.',
-    fallbackNote: 'Desktop browsers display an interactive 3D inspection stage with an instant mobile QR handoff.',
-    defaultConfig: {
-      engine: 'three',
-      placementMode: 'floor-and-tabletop',
-      defaultScale: '1:20',
-      shadowIntensity: 0.75,
-      allowPinchScale: true,
-      iosQuickLookEnabled: true,
-      exposure: 1.0,
-    },
+    headline: 'Tabletop & 1:1 scale architectural placement via iOS QuickLook & Android AR.',
+    engine: 'QuickLook USDZ + Scene Viewer',
+    supportedFormats: ['.usdz', '.glb'],
+    defaultHeroImage: '/images/viztr/xr-webar.jpg',
   },
   {
     slug: 'virtual-reality',
     name: 'Virtual Reality',
-    shortLabel: 'VR',
-    engine: 'iwSDK',
-    mode: 'immersive-vr',
-    engineLabel: 'WebXR 6-DoF Stereo · Comfort Locomotion',
-    supportedFormats: ['.glb', '.gltf', '.ktx2'],
-    headline: 'Full-scale 6-DoF headset walkthrough calibrated for Meta Quest, Apple Vision Pro, and PCVR.',
-    fallbackNote: 'When opened outside a VR headset, falls back to first-person interactive 3D preview + headset QR launch.',
-    defaultConfig: {
-      engine: 'three',
-      comfortVignette: true,
-      snapTurnDegrees: 45,
-      locomotion: 'teleport-arc',
-      targetRefreshRate: 90,
-      spatialAudio: true,
-      floorHeightMeters: 0,
-    },
+    headline: 'Headset-ready 1:1 stereoscopic architectural walkthroughs with teleportation.',
+    engine: 'WebXR Immersive VR',
+    supportedFormats: ['.glb', '.gltf'],
+    defaultHeroImage: '/images/viztr/xr-vr.jpg',
   },
   {
     slug: 'virtual-tour',
     name: 'Virtual Tour',
-    shortLabel: 'Tour',
-    engine: 'tour',
-    mode: null,
-    engineLabel: 'Three.js SPHR · 360° Equirectangular Engine',
-    supportedFormats: ['.jpg (8K 360°)', '.webp', 'Pano2VR Folder'],
-    headline: 'Multi-room 360° equirectangular architectural tour with spatial hotspots, floorplan radar, and guided camera.',
-    fallbackNote: 'Runs natively across desktop, tablet, mobile, and headset browsers with zero plugins.',
-    defaultConfig: {
-      engine: 'marzipano',
-      autoRotate: true,
-      autoRotateSpeed: 0.35,
-      initialFov: 85,
-      showFloorplanRadar: true,
-      tour: {
-        mode: 'marzipano',
-        rooms: [
-          {
-            id: 'atrium-entry',
-            name: 'Grand Limestone Atrium',
-            panorama: '/images/viztr/service-virtual-tour.jpg',
-            initialViewParameters: { yaw: 0, pitch: 0 },
-          },
-          {
-            id: 'sky-lounge',
-            name: 'Cantilevered Sky Terrace',
-            panorama: '/images/viztr/portfolio-villa.jpg',
-            initialViewParameters: { yaw: 0.4, pitch: -0.05 },
-          },
-        ],
-      },
-    },
+    headline: '16K multi-resolution 360° spherical tours with floorplan radar & Mattertags.',
+    engine: 'Marzipano / Three.js 360°',
+    supportedFormats: ['.jpg', '.png', '.hdr'],
+    defaultHeroImage: '/images/viztr/xr-virtual-tour.jpg',
   },
   {
     slug: 'vizsplat',
     name: 'VizSplat',
-    shortLabel: 'VizSplat',
-    engine: 'splat',
-    mode: null,
-    engineLabel: '3D Gaussian Splatting · Spark / WebGL2',
-    supportedFormats: ['.splat', '.ply', '.spz'],
-    headline: 'Photorealistic neural radiance capture streamed as real-time 3D Gaussian Splats in the browser.',
-    fallbackNote: 'Streams progressive radiance geometry on WebGL2 devices with graceful 3D proxy fallback.',
-    defaultConfig: {
-      engine: 'splat',
-      sphericalHarmonicsDegree: 2,
-      splatBudget: 1200000,
-      antialiased: true,
-      depthSorting: 'gpu-radix',
-      cameraDamping: 0.08,
-    },
+    headline: 'Photorealistic 3D Gaussian Splatting radiance fields streamed at 60fps.',
+    engine: 'SparkJS 2.0 Gaussian Splats',
+    supportedFormats: ['.spz', '.splat', '.ply'],
+    defaultHeroImage: '/images/viztr/xr-vizsplat.jpg',
   },
 ];
 
-const PIPELINE_MAP: Record<string, XRServiceViewerDescriptor> = Object.fromEntries(
-  XR_WORLD_PIPELINES.flatMap((p) => {
-    const entries: Array<[string, XRServiceViewerDescriptor]> = [[p.slug, p]];
-    if (p.slug === 'vizsplat') {
-      entries.push(['gaussian-splat', p], ['supersplat', p]);
-    }
-    return entries;
-  })
-);
+export const CANONICAL_EXPERIENCES: CanonicalExperience[] = [
+  {
+    id: 'exp-nordic-pavilion-webxr',
+    slug: 'nordic-pavilion-webxr',
+    title: 'Nordic Cliffside Pavilion — Interactive WebXR',
+    description: 'Explore cantilevered architectural concrete, twilight lighting, and material configurations in browser-native 3D.',
+    status: 'published',
+    published_at: '2026-03-18T10:00:00Z',
+    serviceSlug: 'webxr',
+    projectName: 'Nordic Cliffside Pavilion',
+    clientName: 'Atelier Nord',
+    location: 'Oslo Fjord, Norway',
+    heroImage: '/images/viztr/hero-pavilion.jpg',
+    specs: { engine: 'WebXR WebGL2', resolution: '60fps PBR', delivery: 'Zero-Install URL + QR' },
+    config: { lightingPreset: 'golden-hour', autoRotate: true },
+  },
+  {
+    id: 'exp-monolith-webar',
+    slug: 'monolith-facade-webar',
+    title: 'Azure Horizon — Tabletop WebAR',
+    description: 'Project the architectural massing directly onto a conference table using iOS AR QuickLook or Android Scene Viewer.',
+    status: 'published',
+    published_at: '2026-03-20T12:00:00Z',
+    serviceSlug: 'webar',
+    projectName: 'Azure Horizon Residence',
+    clientName: 'Meridian Developments',
+    location: 'Dubai Marina, UAE',
+    heroImage: '/images/viztr/xr-webar.jpg',
+    specs: { engine: 'USDZ + GLB WebAR', resolution: '1:100 & 1:1 Scale', delivery: 'Instant Mobile QR' },
+    config: { lightingPreset: 'studio', autoRotate: true },
+  },
+  {
+    id: 'exp-alpine-vr',
+    slug: 'alpine-gallery-vr',
+    title: 'Alpine Gallery — 1:1 Virtual Reality',
+    description: 'Stereoscopic headset walkthrough with curved teleport locomotion and calibrated daylight illumination.',
+    status: 'published',
+    published_at: '2026-03-21T14:00:00Z',
+    serviceSlug: 'virtual-reality',
+    projectName: 'Alpine Cultural Gallery',
+    clientName: 'Zermatt Foundation',
+    location: 'Zermatt, Switzerland',
+    heroImage: '/images/viztr/xr-vr.jpg',
+    specs: { engine: 'WebXR 90Hz VR', resolution: 'Stereoscopic 4K', delivery: 'Quest 3 & Vision Pro' },
+    config: { lightingPreset: 'dusk', autoRotate: false },
+  },
+  {
+    id: 'exp-solarium-tour',
+    slug: 'solarium-penthouse-tour',
+    title: 'Solarium Sky Penthouse — 16K Virtual Tour',
+    description: 'Step through multi-node 360° panoramas with synchronized floorplan radar and architectural material tags.',
+    status: 'published',
+    published_at: '2026-03-22T09:30:00Z',
+    serviceSlug: 'virtual-tour',
+    projectName: 'Solarium Sky Penthouse',
+    clientName: 'Tribeca Estates',
+    location: 'New York, USA',
+    heroImage: '/images/viztr/xr-virtual-tour.jpg',
+    specs: { engine: '16K Spherical Engine', resolution: '16K Multi-Res', delivery: 'Browser + Iframe Embed' },
+    config: {
+      rooms: [
+        { id: 'salon', name: 'Grand Salon', url: '/images/viztr/studio-interior.jpg' },
+        { id: 'terrace', name: 'Cantilever Terrace', url: '/images/viztr/hero-pavilion.jpg' },
+      ],
+    },
+  },
+  {
+    id: 'exp-heritage-vizsplat',
+    slug: 'heritage-conservatory-vizsplat',
+    title: 'Heritage Conservatory — VizSplat Radiance Field',
+    description: 'Photorealistic 3D Gaussian Splat capture preserving glass caustics, masonry patina, and botanical foliage.',
+    status: 'published',
+    published_at: '2026-03-24T16:00:00Z',
+    serviceSlug: 'vizsplat',
+    projectName: 'Heritage Conservatory',
+    clientName: 'Kengo & Partners',
+    location: 'Kyoto, Japan',
+    heroImage: '/images/viztr/xr-vizsplat.jpg',
+    specs: { engine: 'SparkJS 2.0 Splat', resolution: 'Volumetric 60fps', delivery: 'Progressive .SPZ Stream' },
+    config: { lightingPreset: 'golden-hour', autoRotate: true },
+  },
+];
 
-export function normalizeXRServiceSlug(slug?: string | null): XRServiceSlug {
-  const raw = String(slug || '').toLowerCase().trim();
-  if (raw === 'gaussian-splat' || raw === 'supersplat' || raw === 'vizsplat') return 'vizsplat';
-  if (raw === 'webar' || raw === 'ar') return 'webar';
-  if (raw === 'virtual-reality' || raw === 'vr') return 'virtual-reality';
-  if (raw === 'virtual-tour' || raw === 'tour' || raw === 'vt') return 'virtual-tour';
+export function normalizeXRServiceSlug(input?: string | null): XRServiceSlug {
+  const s = String(input || '').trim().toLowerCase();
+  if (s === 'webar' || s === 'ar') return 'webar';
+  if (s === 'virtual-reality' || s === 'vr') return 'virtual-reality';
+  if (s === 'virtual-tour' || s === 'tour' || s === '360-tour') return 'virtual-tour';
+  if (s === 'vizsplat' || s === 'gaussian-splat' || s === 'splat' || s === 'supersplat') {
+    return 'vizsplat';
+  }
   return 'webxr';
 }
 
-export function getServiceViewer(slug?: string | null): XRServiceViewerDescriptor | null {
-  if (!slug) return null;
-  const key = String(slug).toLowerCase().trim();
-  return PIPELINE_MAP[key] || null;
-}
-
-export function isSafeAssetUrl(url: unknown): boolean {
-  if (typeof url !== 'string' || !url.trim()) return true;
-  const trimmed = url.trim();
+export function isSafeAssetUrl(rawUrl: unknown): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost');
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
   }
 }
 
-export const CANONICAL_EXPERIENCES: CanonicalExperienceRecord[] = [
-  {
-    id: 'exp-nordic-webxr',
-    slug: 'nordic-pavilion-webxr',
-    serviceSlug: 'webxr',
-    title: 'Nordic Cliffside Pavilion — Interactive WebXR',
-    projectName: 'Nordic Cliffside Pavilion',
-    clientName: 'Nordic Monolith Architects',
-    location: 'Oslo Fjord, Norway',
-    description:
-      'Browser-native PBR architectural model with interactive lighting presets, material inspection, and desktop-to-headset WebXR transition.',
-    heroImage: '/images/viztr/service-webxr.jpg',
-    status: 'published',
-    published_at: '2026-11-20T10:00:00.000Z',
-    specs: {
-      engine: 'Three.js / WebXR',
-      targetDevices: 'Desktop, Mobile, Quest 3, Vision Pro',
-      assetFormat: 'Draco GLB + ACES Filmic PBR',
-      resolutionOrBudget: '48K Triangles · 60 FPS',
-    },
-    config: {
-      serviceSlug: 'webxr',
-      lightingPreset: 'golden-hour',
-      exposure: 1.08,
-      fov: 48,
-      autoRotate: true,
-      enableHotspots: true,
-      hotspots: [
-        { id: 'hs-facade', label: 'Cantilevered Limestone Facade', note: 'Honed Jura stone panels over post-tensioned slab.' },
-        { id: 'hs-glazing', label: 'Triple-Glazed Acoustic Curtain Wall', note: 'Low-iron frameless glass with bronze mullions.' },
-        { id: 'hs-pool', label: 'Infinity Reflection Basin', note: 'Heated basalt edge mirroring coastal dusk light.' },
-      ],
-    },
-  },
-  {
-    id: 'exp-monolith-webar',
-    slug: 'monolith-facade-webar',
-    serviceSlug: 'webar',
-    title: 'Monolith Cultural Tower — Scale WebAR',
-    projectName: 'Monolith Cultural Tower',
-    clientName: 'Apex Spatial Group',
-    location: 'London, UK',
-    description:
-      'Surface-anchored WebAR tabletop and 1:1 site placement model with instant mobile QR handoff and iOS AR Quick Look support.',
-    heroImage: '/images/viztr/service-webar.jpg',
-    status: 'published',
-    published_at: '2026-11-21T14:30:00.000Z',
-    specs: {
-      engine: 'WebXR Hit-Test / AR Quick Look',
-      targetDevices: 'iOS Safari, Android Chrome, Desktop Preview',
-      assetFormat: 'GLB + USDZ Dual Package',
-      resolutionOrBudget: '1:20 Tabletop & 1:1 Scale',
-    },
-    config: {
-      serviceSlug: 'webar',
-      placementMode: 'floor-and-tabletop',
-      defaultScale: '1:20',
-      shadowIntensity: 0.78,
-      allowPinchScale: true,
-      iosQuickLookEnabled: true,
-      hotspots: [
-        { id: 'ar-anchor', label: 'Plane Anchor Origin', note: 'Automatic horizontal table/floor plane detection.' },
-        { id: 'ar-scale', label: 'Dynamic Architectural Scale', note: 'Switch seamlessly between 1:50 massing and 1:1 detail.' },
-      ],
-    },
-  },
-  {
-    id: 'exp-zenith-vr',
-    slug: 'zenith-penthouse-vr',
-    serviceSlug: 'virtual-reality',
-    title: 'Zenith Sky Penthouse — 6-DoF Virtual Reality',
-    projectName: 'Zenith Sky Penthouse',
-    clientName: 'Vance Luxury Developments',
-    location: 'Dubai Marina, UAE',
-    description:
-      'Full-scale immersive VR penthouse review tuned with comfort vignette, 45° snap-turn teleportation, and physically calibrated twilight illumination.',
-    heroImage: '/images/viztr/service-vr.jpg',
-    status: 'published',
-    published_at: '2026-11-22T09:15:00.000Z',
-    specs: {
-      engine: 'WebXR 6-DoF Stereo',
-      targetDevices: 'Meta Quest 3, Vision Pro, PCVR, Desktop Fallback',
-      assetFormat: 'KTX2 Compressed PBR Scene',
-      resolutionOrBudget: '90 Hz Target · Comfort Locomotion',
-    },
-    config: {
-      serviceSlug: 'virtual-reality',
-      comfortVignette: true,
-      snapTurnDegrees: 45,
-      locomotion: 'teleport-arc',
-      targetRefreshRate: 90,
-      spatialAudio: true,
-      hotspots: [
-        { id: 'vr-living', label: 'Double-Height Salon', note: '6.4m clear ceiling height with fluted travertine hearth.' },
-        { id: 'vr-terrace', label: 'West Sunset Terrace', note: 'Calibrated solar azimuth for 18:15 coastal twilight.' },
-      ],
-    },
-  },
-  {
-    id: 'exp-atrium-tour',
-    slug: 'atrium-360-virtual-tour',
-    serviceSlug: 'virtual-tour',
-    title: 'Atrium Residences — 8K 360° Virtual Tour',
-    projectName: 'Atrium Residences',
-    clientName: 'Meridian Architecture',
-    location: 'Singapore',
-    description:
-      'Multi-scene 360° panoramic walkthrough connecting lobby, residence salon, and landscaped sky deck with interactive camera navigation.',
-    heroImage: '/images/viztr/service-virtual-tour.jpg',
-    status: 'published',
-    published_at: '2026-11-23T11:45:00.000Z',
-    specs: {
-      engine: '360° Spherical Panorama',
-      targetDevices: 'All Browsers, Tablets, Mobile & VR',
-      assetFormat: '8K Equirectangular Multi-Node',
-      resolutionOrBudget: '3 Linked Scenes · 85° FOV',
-    },
-    config: {
-      serviceSlug: 'virtual-tour',
-      autoRotate: true,
-      initialFov: 85,
-      tour: {
-        mode: 'marzipano',
-        rooms: [
-          {
-            id: 'atrium-lobby',
-            name: 'Grand Travertine Atrium',
-            panorama: '/images/viztr/service-virtual-tour.jpg',
-            caption: 'Main arrival pavilion with skylight atrium and water courtyard.',
-          },
-          {
-            id: 'residence-salon',
-            name: 'Signature Living Salon',
-            panorama: '/images/viztr/service-still-renders.jpg',
-            caption: 'Open-plan living terrace looking across the coastal promenade.',
-          },
-          {
-            id: 'sky-pavilion',
-            name: 'Twilight Roof Pavilion',
-            panorama: '/images/viztr/portfolio-villa.jpg',
-            caption: 'Private rooftop infinity pool and architectural lounge.',
-          },
-        ],
-      },
-    },
-  },
-  {
-    id: 'exp-heritage-vizsplat',
-    slug: 'heritage-courtyard-vizsplat',
-    serviceSlug: 'vizsplat',
-    title: 'Heritage Courtyard — 3D Gaussian VizSplat',
-    projectName: 'Kengo Heritage Courtyard',
-    clientName: 'Kengo Studio Partners',
-    location: 'Kyoto, Japan',
-    description:
-      'High-fidelity 3D Gaussian Splat reconstruction preserving weathered cedar grain, moss acoustics, and subtle ambient light reflections in real time.',
-    heroImage: '/images/viztr/service-vizsplat.jpg',
-    status: 'published',
-    published_at: '2026-11-24T16:20:00.000Z',
-    specs: {
-      engine: '3D Gaussian Splatting (WebGL2)',
-      targetDevices: 'Desktop, Mobile WebGL2, Spatial Browsers',
-      assetFormat: 'Compressed .SPZ / .SPLAT',
-      resolutionOrBudget: '1.2M Splats · SH Degree 2',
-    },
-    config: {
-      serviceSlug: 'vizsplat',
-      sphericalHarmonicsDegree: 2,
-      splatBudget: 1200000,
-      antialiased: true,
-      depthSorting: 'gpu-radix',
-      hotspots: [
-        { id: 'sp-timber', label: 'Charred Cedar Joinery', note: 'Sub-millimeter photogrammetry + Gaussian radiance capture.' },
-        { id: 'sp-garden', label: 'Courtyard Stone & Moss', note: 'View-dependent specular sheen captured via SH degree 2.' },
-      ],
-    },
-  },
-];
+export function getCanonicalExperienceBySlug(slug: string): CanonicalExperience | undefined {
+  const clean = String(slug || '').trim().toLowerCase();
+  return CANONICAL_EXPERIENCES.find((e) => e.slug === clean);
+}
 
-export function getCanonicalExperienceBySlug(slug: string): CanonicalExperienceRecord | null {
-  const key = String(slug || '').toLowerCase().trim();
-  return CANONICAL_EXPERIENCES.find((e) => e.slug === key) || null;
+export function getServiceViewer(slug: string): XRWorldPipelineDescriptor {
+  const normalized = normalizeXRServiceSlug(slug);
+  return (
+    XR_WORLD_PIPELINES.find((p) => p.slug === normalized) || XR_WORLD_PIPELINES[0]
+  );
 }

@@ -1,22 +1,23 @@
 export interface ViewerSettings {
-  exposure: number;
-  ambientIntensity: number;
   autoRotate: boolean;
   autoRotateSpeed: number;
+  showHotspots: boolean;
+  showFloorplan: boolean;
   showGrid: boolean;
-  backgroundColor: string;
+  exposure: number;
   fov: number;
-  quality: 'low' | 'medium' | 'high';
-  [key: string]: any;
+  quality: 'low' | 'medium' | 'high' | 'ultra';
+  gyroscopeEnabled: boolean;
 }
 
 export const DEFAULT_VIEWER_SETTINGS: ViewerSettings = {
-  exposure: 1.0,
-  ambientIntensity: 0.8,
   autoRotate: false,
-  autoRotateSpeed: 1.0,
-  showGrid: true,
-  backgroundColor: '#131314',
-  fov: 50,
+  autoRotateSpeed: 0.4,
+  showHotspots: true,
+  showFloorplan: true,
+  showGrid: false,
+  exposure: 1.0,
+  fov: 65,
   quality: 'high',
+  gyroscopeEnabled: false,
 };

@@ -1,79 +1,82 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 
-export type TourToastTone = 'success' | 'error' | 'info';
+type ToastTone = 'info' | 'success' | 'error' | 'warning';
 
-export interface TourToastItem {
-  id: number;
-  tone: TourToastTone;
+interface ToastItem {
+  id: string;
   message: string;
+  tone: ToastTone;
 }
 
-type Listener = (item: TourToastItem) => void;
+type Listener = (items: ToastItem[]) => void;
+
 const listeners = new Set<Listener>();
-let seq = 1;
+let items: ToastItem[] = [];
 
-function emit(tone: TourToastTone, message: string) {
-  const item: TourToastItem = { id: seq++, tone, message };
-  listeners.forEach((fn) => fn(item));
+function notify() {
+  const snapshot = [...items];
+  listeners.forEach((fn) => fn(snapshot));
 }
 
-export const tourToast = {
-  success: (message: string) => emit('success', message),
-  error: (message: string) => emit('error', message),
-  info: (message: string) => emit('info', message),
-};
+function push(message: string, tone: ToastTone = 'info', durationMs = 3200): string {
+  const id = `toast-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  items = [...items, { id, message, tone }];
+  notify();
+  if (typeof window !== 'undefined') {
+    window.setTimeout(() => dismiss(id), durationMs);
+  }
+  return id;
+}
+
+function dismiss(id?: string): void {
+  items = id ? items.filter((t) => t.id !== id) : [];
+  notify();
+}
+
+export const tourToast = Object.assign(
+  (message: string) => push(message, 'info'),
+  {
+    info: (message: string) => push(message, 'info'),
+    success: (message: string) => push(message, 'success'),
+    error: (message: string) => push(message, 'error', 4500),
+    warning: (message: string) => push(message, 'warning', 3800),
+    dismiss,
+  }
+);
 
 export function TourToastViewport() {
-  const [items, setItems] = useState<TourToastItem[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
-    const onToast: Listener = (item) => {
-      setItems((prev) => [...prev.slice(-3), item]);
-      window.setTimeout(() => {
-        setItems((prev) => prev.filter((t) => t.id !== item.id));
-      }, 3200);
-    };
-    listeners.add(onToast);
+    setToasts([...items]);
+    listeners.add(setToasts);
     return () => {
-      listeners.delete(onToast);
+      listeners.delete(setToasts);
     };
   }, []);
 
-  if (items.length === 0) return null;
+  if (toasts.length === 0) return null;
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 pointer-events-none"
-    >
-      {items.map((item) => {
-        const borderClass =
-          item.tone === 'error'
-            ? 'border-rose-500/50 text-rose-200'
-            : item.tone === 'success'
-            ? 'border-cyan-400/50 text-cyan-200'
-            : 'border-white/20 text-[#F3F0E9]';
+    <div className="fixed bottom-4 right-4 z-[90] flex flex-col gap-2 pointer-events-none">
+      {toasts.map((t) => {
+        const toneClass =
+          t.tone === 'error'
+            ? 'bg-rose-950/95 border-rose-500/40 text-rose-100'
+            : t.tone === 'success'
+              ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100'
+              : t.tone === 'warning'
+                ? 'bg-amber-950/95 border-amber-500/40 text-amber-100'
+                : 'bg-zinc-900/95 border-white/15 text-zinc-100';
+
         return (
           <div
-            key={item.id}
-            className={`pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#090d16]/95 border ${borderClass} shadow-2xl text-xs font-mono max-w-xs`}
+            key={t.id}
+            className={`pointer-events-auto px-3.5 py-2 rounded-xl border text-xs font-medium shadow-lg backdrop-blur-md ${toneClass}`}
           >
-            {item.tone === 'success' && <CheckCircle2 className="w-3.5 h-3.5 text-cyan-300 shrink-0" />}
-            {item.tone === 'error' && <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
-            {item.tone === 'info' && <Info className="w-3.5 h-3.5 text-[#929BA4] shrink-0" />}
-            <span className="flex-1">{item.message}</span>
-            <button
-              type="button"
-              onClick={() => setItems((prev) => prev.filter((t) => t.id !== item.id))}
-              aria-label="Dismiss notification"
-              className="text-[#929BA4] hover:text-white cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
+            {t.message}
           </div>
         );
       })}

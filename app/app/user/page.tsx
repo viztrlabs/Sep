@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { motion } from 'motion/react';
 import RoleLayout from '@/app/app/RoleLayout';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import { useAppStore } from '@/lib/store';
@@ -262,8 +263,10 @@ export default function UserStudioQueuePage() {
 
                 <div className="divide-y divide-[var(--vz-border)]">
                   {state.projects.map((project) => (
-                    <div
+                    <motion.div
                       key={project.id}
+                      whileHover={{ y: -2 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 30 }}
                       onClick={() => setInspectedProjectId(project.id)}
                       className="px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 hover:bg-[var(--vz-bg-canvas)]/70 transition-colors cursor-pointer"
                     >
@@ -312,7 +315,7 @@ export default function UserStudioQueuePage() {
                           <ArrowUpRight className="w-3.5 h-3.5" />
                         </Link>
                       </div>
-                    </div>
+                    </motion.div>
                   ))}
                 </div>
               </Surface>

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import dynamic from 'next/dynamic';
+import { motion } from 'motion/react';
 import {
   ArrowLeft,
   Check,
@@ -619,9 +620,11 @@ export default function TourDashboardPage() {
         ) : view === 'grid' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredTours.map((tour) => (
-              <article
+              <motion.article
                 key={tour.id}
-                className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] overflow-hidden flex flex-col justify-between"
+                whileHover={{ y: -4 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+                className="rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] hover:border-[var(--vz-accent)]/50 hover:shadow-lg transition-colors duration-200 overflow-hidden flex flex-col justify-between"
               >
                 <div>
                   <div className="relative aspect-[16/10] w-full bg-[#0A0D10]">
@@ -734,7 +737,7 @@ export default function TourDashboardPage() {
                     </div>
                   )}
                 </div>
-              </article>
+              </motion.article>
             ))}
           </div>
         ) : (

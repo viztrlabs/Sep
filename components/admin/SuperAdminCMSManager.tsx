@@ -19,6 +19,10 @@ import {
   sanitizeSafeUrl,
 } from '@/lib/cms-store';
 import { useAppStore } from '@/lib/store';
+import { AnimatePresence, motion } from 'motion/react';
+import HomepageSectionOrganizer from '@/components/admin/customizer/HomepageSectionOrganizer';
+import ThemeTokensPanel from '@/components/admin/customizer/ThemeTokensPanel';
+import LiveCustomizerPreview from '@/components/admin/customizer/LiveCustomizerPreview';
 import {
   FileText,
   BookOpen,
@@ -114,6 +118,8 @@ export default function SuperAdminCMSManager({
 
   const [uploadMediaModalOpen, setUploadMediaModalOpen] = useState(false);
   const [mediaViewMode, setMediaViewMode] = useState<'grid' | 'table'>('grid');
+  const [liveEditorEnabled, setLiveEditorEnabled] = useState(false);
+  const [previewNonce, setPreviewNonce] = useState(0);
 
   // Helper copy to clipboard
   const handleCopy = (text: string, label: string) => {
@@ -964,370 +970,155 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'theme-layout' && (
         <div className="space-y-6">
-          {/* Top 3 Config Cards */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            {/* 1. PALETTE CUSTOMIZER */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+          {/* LIVE EDITOR MODE TOGGLE BAR */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#161A1E] border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <Palette className="w-4 h-4 text-[#dbfcff]" />
+                <Sparkles className="w-4 h-4 text-[#63D7E8]" />
                 <h3 className="font-bold text-sm text-white font-display">
-                  Color Palette Customizer
+                  Real-Time Live Visual Editor
                 </h3>
-              </div>
-              <p className="text-xs text-[#A1A1AA]">
-                Fine-tune primary studio accent colors, dark/light canvas surfaces, and border contrasts.
-              </p>
-
-              <div className="space-y-3 font-mono text-xs">
-                <div>
-                  <label className="text-[11px] text-[#A1A1AA] flex items-center justify-between mb-1">
-                    <span>Primary Accent Color</span>
-                    <span className="text-[#dbfcff] font-bold">
-                      {cms.themeCustomization.colorPalette.primary}
-                    </span>
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={cms.themeCustomization.colorPalette.primary}
-                      onChange={(e) =>
-                        cms.updateThemeCustomization({
-                          colorPalette: {
-                            ...cms.themeCustomization.colorPalette,
-                            primary: e.target.value,
-                          },
-                        })
-                      }
-                      className="w-8 h-8 rounded border border-[#353436] bg-transparent cursor-pointer"
-                    />
-                    <input
-                      type="text"
-                      value={cms.themeCustomization.colorPalette.primary}
-                      onChange={(e) =>
-                        cms.updateThemeCustomization({
-                          colorPalette: {
-                            ...cms.themeCustomization.colorPalette,
-                            primary: e.target.value,
-                          },
-                        })
-                      }
-                      className="flex-1 bg-[#131314] border border-[#353436] rounded px-2.5 py-1 text-xs text-white"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[11px] text-[#A1A1AA] flex items-center justify-between mb-1">
-                    <span>Secondary Accent</span>
-                    <span className="text-[#34B27B] font-bold">
-                      {cms.themeCustomization.colorPalette.accent}
-                    </span>
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={cms.themeCustomization.colorPalette.accent}
-                      onChange={(e) =>
-                        cms.updateThemeCustomization({
-                          colorPalette: {
-                            ...cms.themeCustomization.colorPalette,
-                            accent: e.target.value,
-                          },
-                        })
-                      }
-                      className="w-8 h-8 rounded border border-[#353436] bg-transparent cursor-pointer"
-                    />
-                    <input
-                      type="text"
-                      value={cms.themeCustomization.colorPalette.accent}
-                      onChange={(e) =>
-                        cms.updateThemeCustomization({
-                          colorPalette: {
-                            ...cms.themeCustomization.colorPalette,
-                            accent: e.target.value,
-                          },
-                        })
-                      }
-                      className="flex-1 bg-[#131314] border border-[#353436] rounded px-2.5 py-1 text-xs text-white"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[11px] text-[#A1A1AA] flex items-center justify-between mb-1">
-                    <span>Background Base</span>
-                    <span className="text-zinc-400 font-bold">
-                      {cms.themeCustomization.colorPalette.background}
-                    </span>
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={cms.themeCustomization.colorPalette.background}
-                      onChange={(e) =>
-                        cms.updateThemeCustomization({
-                          colorPalette: {
-                            ...cms.themeCustomization.colorPalette,
-                            background: e.target.value,
-                          },
-                        })
-                      }
-                      className="w-8 h-8 rounded border border-[#353436] bg-transparent cursor-pointer"
-                    />
-                    <input
-                      type="text"
-                      value={cms.themeCustomization.colorPalette.background}
-                      onChange={(e) =>
-                        cms.updateThemeCustomization({
-                          colorPalette: {
-                            ...cms.themeCustomization.colorPalette,
-                            background: e.target.value,
-                          },
-                        })
-                      }
-                      className="flex-1 bg-[#131314] border border-[#353436] rounded px-2.5 py-1 text-xs text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 2. TYPOGRAPHY PAIRINGS */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
-              <div className="flex items-center gap-2">
-                <FileCode className="w-4 h-4 text-[#dbfcff]" />
-                <h3 className="font-bold text-sm text-white font-display">
-                  Typography & Font Pairings
-                </h3>
-              </div>
-              <p className="text-xs text-[#A1A1AA]">
-                Pair distinctive architectural display fonts with high-legibility body fonts.
-              </p>
-
-              <div className="space-y-3 font-mono text-xs">
-                <div>
-                  <label className="text-[11px] text-[#A1A1AA] block mb-1">
-                    Heading Display Font
-                  </label>
-                  <select
-                    value={cms.themeCustomization.typography.headingFont}
-                    onChange={(e) =>
-                      cms.updateThemeCustomization({
-                        typography: {
-                          ...cms.themeCustomization.typography,
-                          headingFont: e.target.value as any,
-                        },
-                      })
-                    }
-                    className="w-full bg-[#131314] border border-[#353436] rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#dbfcff]"
-                  >
-                    <option value="Manrope">Manrope (VizTR Architectural Default)</option>
-                    <option value="Space Grotesk">Space Grotesk (CAD Monospace)</option>
-                    <option value="Cabinet Grotesk">Cabinet Grotesk (Modern Architectural)</option>
-                    <option value="Syne">Syne (Avant-Garde Architectural)</option>
-                    <option value="Playfair Display">Playfair Display (Luxury Editorial)</option>
-                    <option value="Plus Jakarta Sans">Plus Jakarta Sans (Ultra-clean Tech)</option>
-                    <option value="Outfit">Outfit (Geometric Minimalist)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[11px] text-[#A1A1AA] block mb-1">
-                    Body & Data Font
-                  </label>
-                  <select
-                    value={cms.themeCustomization.typography.bodyFont}
-                    onChange={(e) =>
-                      cms.updateThemeCustomization({
-                        typography: {
-                          ...cms.themeCustomization.typography,
-                          bodyFont: e.target.value as any,
-                        },
-                      })
-                    }
-                    className="w-full bg-[#131314] border border-[#353436] rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#dbfcff]"
-                  >
-                    <option value="Plus Jakarta Sans">Plus Jakarta Sans (Crisp Body)</option>
-                    <option value="Inter">Inter (Standard Enterprise)</option>
-                    <option value="Space Mono">Space Mono (High-density Telemetry)</option>
-                    <option value="DM Sans">DM Sans (Friendly Geometric)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[11px] text-[#A1A1AA] block mb-1">
-                    Typographic Scale Contrast
-                  </label>
-                  <select
-                    value={cms.themeCustomization.typography.headingScale}
-                    onChange={(e) =>
-                      cms.updateThemeCustomization({
-                        typography: {
-                          ...cms.themeCustomization.typography,
-                          headingScale: e.target.value as any,
-                        },
-                      })
-                    }
-                    className="w-full bg-[#131314] border border-[#353436] rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#dbfcff]"
-                  >
-                    <option value="High (1.333)">High Contrast (Perfect Fourth 1.333)</option>
-                    <option value="Medium (1.25)">Medium Contrast (Major Third 1.250)</option>
-                    <option value="Dense (1.125)">Dense Studio (Major Second 1.125)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* 3. LAYOUT PRESETS */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-[#dbfcff]" />
-                <h3 className="font-bold text-sm text-white font-display">
-                  Layout Density Presets
-                </h3>
-              </div>
-              <p className="text-xs text-[#A1A1AA]">
-                Switch between compact studio viewport density and expansive architectural white-space.
-              </p>
-
-              <div className="space-y-2 font-mono text-xs">
-                {[
-                  {
-                    id: 'High Density (Studio)',
-                    desc: 'Compact margins, instant data viewports, cyber telemetry header.',
-                  },
-                  {
-                    id: 'Spaced Architectural',
-                    desc: 'Generous negative space, large typography, editorial pacing.',
-                  },
-                  {
-                    id: 'Ultra-wide 1600px',
-                    desc: 'Full-bleed monitor grids tailored for 4K CAD workbenches.',
-                  },
-                ].map((mode) => {
-                  const isSelected = cms.themeCustomization.layoutMode === mode.id;
-                  return (
-                    <button
-                      key={mode.id}
-                      onClick={() => {
-                        cms.updateThemeCustomization({ layoutMode: mode.id as any });
-                        showToast(`Switched layout mode to ${mode.id}`, 'success');
-                      }}
-                      className={`w-full p-3 rounded-xl text-left border transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#131314] border-[#dbfcff] text-white font-bold'
-                          : 'bg-[#131314]/60 border-[#353436] text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span>{mode.id}</span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-[#dbfcff]" />}
-                      </div>
-                      <p className="text-[10px] text-[#71717A] mt-1 font-normal">
-                        {mode.desc}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION REORDERING & VISIBILITY TOGGLE ENGINE */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#353436] pb-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-[#dbfcff]" />
-                  <h3 className="font-bold text-sm text-white font-display">
-                    Homepage Section Order & Visibility Controller
-                  </h3>
-                </div>
-                <p className="text-xs text-[#A1A1AA]">
-                  Reorder modules up/down or toggle individual sections on/off to instantly curate the client experience.
-                </p>
-              </div>
-
-              <div className="text-xs font-mono text-[#dbfcff] bg-[#131314] px-3 py-1 rounded-lg border border-[#353436]">
-                {cms.themeCustomization.sectionOrder.filter((s) => s.isVisible).length} /{' '}
-                {cms.themeCustomization.sectionOrder.length} Active Sections
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              {cms.themeCustomization.sectionOrder.map((section, idx) => (
-                <div
-                  key={section.id}
-                  className={`p-3 rounded-xl border flex items-center justify-between transition-all ${
-                    section.isVisible
-                      ? 'bg-[#131314] border-[#353436] hover:border-[#dbfcff]/40'
-                      : 'bg-[#131314]/40 border-zinc-800 opacity-50'
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                    liveEditorEnabled
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-white/5 border-white/10 text-zinc-400'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="w-6 h-6 rounded bg-[#201f20] text-[#A1A1AA] text-xs font-mono font-bold flex items-center justify-center border border-[#353436]">
-                      {idx + 1}
-                    </span>
-                    <div>
-                      <div className="font-bold text-xs text-white font-display">
-                        {section.name}
-                      </div>
-                      <div className="text-[10px] text-[#71717A] font-mono">
-                        {section.description}
-                      </div>
-                    </div>
+                  {liveEditorEnabled ? 'LIVE PREVIEW ACTIVE' : 'STANDARD MODE'}
+                </span>
+              </div>
+              <p className="text-xs text-[#929BA4]">
+                Toggle Live Editor mode to visually edit content, color &amp; accent tokens, section visibility, and homepage order with an immediate side-by-side preview.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={liveEditorEnabled}
+              aria-label="Toggle Live Visual Editor"
+              onClick={() => setLiveEditorEnabled((prev) => !prev)}
+              className={`inline-flex items-center gap-3 px-4 py-2.5 rounded-xl border text-xs font-mono font-bold transition-all cursor-pointer shrink-0 ${
+                liveEditorEnabled
+                  ? 'bg-[#63D7E8]/15 border-[#63D7E8] text-[#63D7E8]'
+                  : 'bg-[#101316] border-white/15 text-zinc-300 hover:border-white/30 hover:text-white'
+              }`}
+            >
+              <span>Live Editor</span>
+              <span
+                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                  liveEditorEnabled ? 'bg-[#63D7E8]' : 'bg-zinc-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-[#101316] transition-transform ${
+                    liveEditorEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                  }`}
+                />
+              </span>
+              <span className="text-[11px]">{liveEditorEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+          </div>
+
+          <AnimatePresence mode="wait" initial={false}>
+            {liveEditorEnabled ? (
+              <motion.div
+                key="live-customizer-split"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2, ease: 'easeInOut' }}
+                className="grid grid-cols-1 xl:grid-cols-[440px_1fr] gap-5 items-start"
+              >
+                <div className="space-y-5 min-w-0">
+                  <ThemeTokensPanel
+                    compact
+                    onTokensChanged={() => setPreviewNonce((n) => n + 1)}
+                  />
+                  <HomepageSectionOrganizer
+                    compact
+                    onLayoutChanged={() => setPreviewNonce((n) => n + 1)}
+                  />
+                </div>
+                <LiveCustomizerPreview refreshNonce={previewNonce} />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="standard-customizer-grid"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2, ease: 'easeInOut' }}
+                className="space-y-6"
+              >
+                {/* Top 2 Config Cards: Theme Tokens + Layout Presets */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                  <div className="lg:col-span-2">
+                    <ThemeTokensPanel onTokensChanged={() => setPreviewNonce((n) => n + 1)} />
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {/* Move Up / Down Buttons */}
-                    <div className="flex items-center gap-1 bg-[#201f20] p-1 rounded-lg border border-[#353436]">
-                      <button
-                        disabled={idx === 0}
-                        onClick={() => cms.reorderSections(idx, idx - 1)}
-                        className="p-1 text-zinc-400 hover:text-white disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                        title="Move Section Up"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        disabled={idx === cms.themeCustomization.sectionOrder.length - 1}
-                        onClick={() => cms.reorderSections(idx, idx + 1)}
-                        className="p-1 text-zinc-400 hover:text-white disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                        title="Move Section Down"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
+                  {/* LAYOUT PRESETS */}
+                  <div className="p-5 rounded-2xl bg-[#161A1E] border border-white/10 space-y-4">
+                    <div className="flex items-center gap-2">
+                      <SlidersHorizontal className="w-4 h-4 text-[#63D7E8]" />
+                      <h3 className="font-bold text-sm text-white font-display">
+                        Layout Density Presets
+                      </h3>
                     </div>
+                    <p className="text-xs text-[#929BA4]">
+                      Switch between compact studio viewport density and expansive architectural white-space.
+                    </p>
 
-                    {/* Toggle Visibility Switch */}
-                    <button
-                      onClick={() => {
-                        cms.toggleSectionVisibility(section.id);
-                        showToast(`Toggled ${section.name} section`, 'info');
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        section.isVisible
-                          ? 'bg-emerald-950 text-[#dbfcff] border border-emerald-800 hover:bg-emerald-900'
-                          : 'bg-zinc-800 text-zinc-400 border border-zinc-700 hover:bg-zinc-700'
-                      }`}
-                    >
-                      {section.isVisible ? (
-                        <>
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Visible</span>
-                        </>
-                      ) : (
-                        <>
-                          <EyeOff className="w-3.5 h-3.5" />
-                          <span>Hidden</span>
-                        </>
-                      )}
-                    </button>
+                    <div className="space-y-2 font-mono text-xs">
+                      {[
+                        {
+                          id: 'High Density (Studio)',
+                          desc: 'Compact margins, instant data viewports, cyber telemetry header.',
+                        },
+                        {
+                          id: 'Spaced Architectural',
+                          desc: 'Generous negative space, large typography, editorial pacing.',
+                        },
+                        {
+                          id: 'Ultra-wide 1600px',
+                          desc: 'Full-bleed monitor grids tailored for 4K CAD workbenches.',
+                        },
+                      ].map((mode) => {
+                        const isSelected = cms.themeCustomization.layoutMode === mode.id;
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => {
+                              cms.updateThemeCustomization({ layoutMode: mode.id as any });
+                              showToast(`Switched layout mode to ${mode.id}`, 'success');
+                            }}
+                            className={`w-full p-3 rounded-xl text-left border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#101316] border-[#63D7E8] text-white font-bold'
+                                : 'bg-[#101316]/60 border-white/10 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span>{mode.id}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-[#63D7E8]" />}
+                            </div>
+                            <p className="text-[10px] text-[#71717A] mt-1 font-normal">
+                              {mode.desc}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
+
+                {/* DRAG-AND-DROP SECTION REORDERING & VISIBILITY TOGGLE ENGINE */}
+                <HomepageSectionOrganizer onLayoutChanged={() => setPreviewNonce((n) => n + 1)} />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
 

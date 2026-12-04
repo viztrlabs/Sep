@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Shield,
   ArrowLeft,
@@ -922,8 +923,19 @@ export default function AdminDashboardLayout() {
           onResetFilters={handleResetFilters}
           userRole="SUPER_ADMIN"
         />
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-8 min-w-0">
-          {renderSection(activeSection, sectionProps)}
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 min-w-0">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeSection}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: 'easeInOut' }}
+              className="space-y-8"
+            >
+              {renderSection(activeSection, sectionProps)}
+            </motion.div>
+          </AnimatePresence>
         </main>
         {/* Selected project resolves after store hydration; until then the
             inspector has nothing to show (it requires a project). */}

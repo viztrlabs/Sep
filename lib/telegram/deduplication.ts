@@ -1,12 +1,14 @@
+const processedUpdateIds = new Set<number>();
+const MAX_ENTRIES = 2000;
 
-function makeSafeProxy(fallback: any = {}): any {
-  return new Proxy(fallback, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      if (prop === "then" || typeof prop === "symbol") return undefined;
-      return (..._args: any[]) => undefined;
-    },
-  });
+export function checkAndMarkProcessed(updateId: number): boolean {
+  if (processedUpdateIds.has(updateId)) {
+    return false;
+  }
+  if (processedUpdateIds.size >= MAX_ENTRIES) {
+    const first = processedUpdateIds.values().next().value;
+    if (first !== undefined) processedUpdateIds.delete(first);
+  }
+  processedUpdateIds.add(updateId);
+  return true;
 }
-
-export function checkAndMarkProcessed(..._args: any[]): any { return Promise.resolve({ ok: true, data: null, items: [] }); }

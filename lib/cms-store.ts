@@ -158,6 +158,7 @@ export type HomepageSectionKey =
   | 'studio'
   | 'xr-world'
   | 'portfolio'
+  | 'industry-solutions'
   | 'packages'
   | 'testimonials'
   | 'platform-process'
@@ -784,11 +785,9 @@ const DEFAULT_THEME: CMSThemeCustomization = {
   layoutMode: 'Spaced Architectural',
   sectionOrder: [
     { id: 'hero', name: 'Hero Banner', description: 'Full-bleed architectural hero and primary CTAs', isVisible: true },
-    { id: 'packages', name: 'Production Packages', description: 'Editable Studio & XR fixed-milestone packages with inquiry CTAs', isVisible: true },
     { id: 'proof-strip', name: 'Capability Metrics Strip', description: '4-column studio & XR capability summary', isVisible: true },
-    { id: 'studio', name: 'VizTR Studio', description: 'Exterior & Interior Stills and Architectural Cinema showcase', isVisible: true },
-    { id: 'xr-world', name: 'VizTR XR World', description: 'WebXR, Tabletop AR, VR, Virtual Tour & VizSplat bento grid', isVisible: true },
     { id: 'portfolio', name: 'Selected Portfolio Archive', description: 'Filterable commission cards with Lightbox, 360° & 3D', isVisible: true },
+    { id: 'industry-solutions', name: 'Industry Solutions Matrix', description: 'Sector-specific visualization workflows for architects, developers & studios', isVisible: true },
     { id: 'testimonials', name: 'Client Testimonials', description: 'Attributable quotes from architects and real estate developers', isVisible: true },
     { id: 'platform-process', name: 'Central Platform & Process', description: 'End-to-end delivery flow and studio process stages', isVisible: true },
     { id: 'track-project', name: 'Live Client Project Tracker', description: 'Frontend project ID lookup connecting to milestone tracking', isVisible: true },
@@ -912,6 +911,7 @@ export interface CMSStoreState {
   loadPageTemplate: (templateId: string) => CMSPageItem | null;
   toggleSectionVisibility: (sectionId: string) => void;
   reorderSections: (fromIdx: number, toIdx: number) => void;
+  setSectionOrder: (nextOrder: CMSSectionOrderItem[]) => void;
 
   addBlogPost: (item: CMSBlogPost) => void;
   updateBlogPost: (id: string, patch: Partial<CMSBlogPost>) => void;
@@ -1016,7 +1016,7 @@ export const useCMSStore = create<CMSStoreState>()(
         };
       },
 
-      toggleSectionVisibility: (sectionId) =>
+      toggleSectionVisibility: (sectionId) => {
         set((s) => ({
           themeCustomization: {
             ...s.themeCustomization,
@@ -1024,14 +1024,27 @@ export const useCMSStore = create<CMSStoreState>()(
               sec.id === sectionId ? { ...sec, isVisible: !sec.isVisible } : sec
             ),
           },
-        })),
-      reorderSections: (fromIdx, toIdx) =>
+        }));
+        broadcastCMSLiveUpdate({ themeCustomization: get().themeCustomization });
+      },
+      reorderSections: (fromIdx, toIdx) => {
         set((s) => ({
           themeCustomization: {
             ...s.themeCustomization,
             sectionOrder: reorderArray(s.themeCustomization.sectionOrder, fromIdx, toIdx),
           },
-        })),
+        }));
+        broadcastCMSLiveUpdate({ themeCustomization: get().themeCustomization });
+      },
+      setSectionOrder: (nextOrder) => {
+        set((s) => ({
+          themeCustomization: {
+            ...s.themeCustomization,
+            sectionOrder: nextOrder,
+          },
+        }));
+        broadcastCMSLiveUpdate({ themeCustomization: get().themeCustomization });
+      },
 
       addBlogPost: (item) =>
         set((s) => ({
@@ -1207,7 +1220,7 @@ export const useCMSStore = create<CMSStoreState>()(
           ),
         })),
 
-      updateThemeCustomization: (patch) =>
+      updateThemeCustomization: (patch) => {
         set((s) => ({
           themeCustomization: {
             ...s.themeCustomization,
@@ -1222,7 +1235,9 @@ export const useCMSStore = create<CMSStoreState>()(
             },
             sectionOrder: patch.sectionOrder || s.themeCustomization.sectionOrder,
           },
-        })),
+        }));
+        broadcastCMSLiveUpdate({ themeCustomization: get().themeCustomization });
+      },
 
       updateFormSettings: (patch) =>
         set((s) => ({
@@ -1353,7 +1368,7 @@ export const useCMSStore = create<CMSStoreState>()(
               ...(persisted.themeCustomization?.typography || {}),
             },
             sectionOrder: persisted.themeCustomization?.sectionOrder?.length
-              ? persisted.themeCustomization.sectionOrder
+              ? ensureCoreHomepageSections(persisted.themeCustomization.sectionOrder)
               : currentState.themeCustomization.sectionOrder,
           },
         };
@@ -1361,3 +1376,71 @@ export const useCMSStore = create<CMSStoreState>()(
     }
   )
 );
+
+function ensureCoreHomepageSections(items: CMSSectionOrderItem[]): CMSSectionOrderItem[] {
+  const existingIds = new Set(items.map((item) => item.id));
+  const missing = DEFAULT_THEME.sectionOrder.filter((def) => !existingIds.has(def.id));
+  if (missing.length === 0) return items;
+  return [...items, ...missing];
+}
+
+export const CMS_LIVE_SYNC_CHANNEL = 'viztr-cms-live-sync';
+
+export function broadcastCMSLiveUpdate(payload: Partial<CMSStoreState>): void {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+  try {
+    const channel = new BroadcastChannel(CMS_LIVE_SYNC_CHANNEL);
+    channel.postMessage({ type: 'cms:live-update', payload });
+    channel.close();
+  } catch {
+    // Non-fatal in environments without BroadcastChannel support
+  }
+}
+
+export interface PersistCMSResult {
+  ok: boolean;
+  persistedToSupabase: boolean;
+  error?: string;
+}
+
+export async function persistCMSCustomizationToServer(
+  overrideTheme?: CMSThemeCustomization
+): Promise<PersistCMSResult> {
+  try {
+    const state = useCMSStore.getState();
+    const themeCustomization = overrideTheme || state.themeCustomization;
+    const res = await fetch('/api/cms/config', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        themeCustomization,
+        builderElements: state.builderElements,
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return {
+        ok: false,
+        persistedToSupabase: false,
+        error: typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`,
+      };
+    }
+    const body = await res.json().catch(() => ({}));
+    useCMSStore.setState({ lastSyncedAt: new Date().toISOString() });
+    broadcastCMSLiveUpdate({ themeCustomization });
+    return {
+      ok: true,
+      persistedToSupabase: Boolean(body?.persistedToSupabase),
+    };
+  } catch {
+    return {
+      ok: false,
+      persistedToSupabase: false,
+      error: 'Network error while saving CMS customization',
+    };
+  }
+}
+

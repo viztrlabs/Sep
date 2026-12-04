@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { AnimatePresence, motion } from 'motion/react';
 import SuperAdminCMSManager, { type CMSTab } from '@/components/admin/SuperAdminCMSManager';
 import LiveSiteEditor from '@/components/admin/live-editor/LiveSiteEditor';
 import {
@@ -74,7 +75,7 @@ export default function AdminModuleShell({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {showLiveEditorToggle && (
-              <div className="inline-flex items-center p-1 rounded-xl bg-[#090d16] border border-white/10">
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#090d16] border border-white/10">
                 <button
                   type="button"
                   onClick={() => setCustomizerView('theme')}
@@ -88,8 +89,12 @@ export default function AdminModuleShell({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCustomizerView('live-editor')}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  role="switch"
+                  aria-checked={customizerView === 'live-editor'}
+                  onClick={() =>
+                    setCustomizerView((prev) => (prev === 'live-editor' ? 'theme' : 'live-editor'))
+                  }
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     customizerView === 'live-editor'
                       ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50'
                       : 'text-[#929BA4] hover:text-white border border-transparent'
@@ -97,6 +102,17 @@ export default function AdminModuleShell({
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Live Visual Editor</span>
+                  <span
+                    className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                      customizerView === 'live-editor' ? 'bg-cyan-400' : 'bg-zinc-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3 w-3 transform rounded-full bg-[#090d16] transition-transform ${
+                        customizerView === 'live-editor' ? 'translate-x-3.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </span>
                 </button>
               </div>
             )}
@@ -138,11 +154,21 @@ export default function AdminModuleShell({
         </nav>
 
         {/* Active CMS Module */}
-        {showLiveEditorToggle && customizerView === 'live-editor' ? (
-          <LiveSiteEditor />
-        ) : (
-          <SuperAdminCMSManager initialTab={cmsTab} />
-        )}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={showLiveEditorToggle ? customizerView : cmsTab}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeInOut' }}
+          >
+            {showLiveEditorToggle && customizerView === 'live-editor' ? (
+              <LiveSiteEditor />
+            ) : (
+              <SuperAdminCMSManager initialTab={cmsTab} />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );

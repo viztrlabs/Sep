@@ -4,6 +4,7 @@ import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
+import { motion } from 'motion/react';
 import RoleLayout from '@/app/app/RoleLayout';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import { useAppStore } from '@/lib/store';
@@ -277,13 +278,17 @@ function ClientDashboardContent() {
                 );
 
                 return (
-                  <Surface
+                  <motion.div
                     key={project.id}
-                    padding="none"
-                    className={`overflow-hidden ${
-                      isFocused ? 'ring-1 ring-[var(--vz-accent)]' : ''
-                    }`}
+                    whileHover={{ y: -4 }}
+                    transition={{ type: 'spring', stiffness: 400, damping: 28 }}
                   >
+                    <Surface
+                      padding="none"
+                      className={`overflow-hidden transition-shadow duration-200 hover:shadow-lg hover:border-[var(--vz-accent)]/50 ${
+                        isFocused ? 'ring-1 ring-[var(--vz-accent)]' : ''
+                      }`}
+                    >
                     <div className="grid grid-cols-1 md:grid-cols-12">
                       {/* Cover Thumbnail */}
                       <Link
@@ -412,7 +417,8 @@ function ClientDashboardContent() {
                         </div>
                       </div>
                     </div>
-                  </Surface>
+                    </Surface>
+                  </motion.div>
                 );
               })}
             </div>

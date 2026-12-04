@@ -1,12 +1,18 @@
-
-function makeSafeProxy(fallback: any = {}): any {
-  return new Proxy(fallback, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      if (prop === "then" || typeof prop === "symbol") return undefined;
-      return (..._args: any[]) => undefined;
-    },
-  });
+export interface TelegramConfig {
+  botToken: string;
+  secret: string;
+  groupId?: string;
+  configured: boolean;
 }
 
-export function validateTelegramConfig(...args: any[]): any { return args[0] ?? {}; }
+export function validateTelegramConfig(): TelegramConfig {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN || '';
+  const secret = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+  const groupId = process.env.TELEGRAM_GROUP_ID || process.env.TELEGRAM_ADMIN_CHAT_ID || undefined;
+  return {
+    botToken,
+    secret,
+    groupId,
+    configured: Boolean(botToken && secret),
+  };
+}

@@ -3,6 +3,7 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { AnimatePresence, motion } from 'motion/react';
 import RoleLayout from '@/app/app/RoleLayout';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import { formatLabel } from '@/components/dashboard/AdminProjectModals';
@@ -587,6 +588,14 @@ function BuilderWorkspaceInner() {
           </div>
         </FilterBar>
 
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={uiMode !== 'ready' ? uiMode : activeTab}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18, ease: 'easeInOut' }}
+          >
         {uiMode === 'loading' ? (
           <TableSkeleton rows={5} />
         ) : uiMode === 'error' ? (
@@ -646,6 +655,8 @@ function BuilderWorkspaceInner() {
             rowKey={(row) => row.id}
           />
         )}
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       {/* Drawers & Dialogs */}

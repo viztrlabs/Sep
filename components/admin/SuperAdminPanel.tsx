@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   useSuperAdminStore,
   AdminUser,
@@ -475,7 +476,14 @@ export default function SuperAdminPanel({
       </div>
 
       {/* 3. TAB CONTENT VIEWS */}
-
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: 'easeInOut' }}
+        >
       {/* ============================================================ */}
       {/* TAB 1: MANAGE ADMINS & USERS                                 */}
       {/* ============================================================ */}
@@ -1474,6 +1482,8 @@ export default function SuperAdminPanel({
           />
         </div>
       )}
+        </motion.div>
+      </AnimatePresence>
 
       {/* ============================================================ */}
       {/* MODAL: ADD NEW ADMIN / USER                               */}

@@ -1,50 +1,27 @@
 export interface PresenterProfile {
   name: string;
-  title: string;
-  phone: string;
-  email: string;
+  title?: string;
+  phone?: string;
+  email?: string;
   avatarUrl?: string;
 }
 
-export interface FloorRingNode {
+export interface TourShowcaseScene {
   id: string;
-  roomId: string;
-  x: number;
-  y: number;
-  z: number;
-  targetRoomId: string;
-  label: string;
-}
-
-export interface MattertagPin {
-  id: string;
-  roomId: string;
-  x: number;
-  y: number;
-  z: number;
-  title: string;
-  description: string;
-  mediaUrl?: string;
-  linkUrl?: string;
-}
-
-export interface SpatialMeasurement {
-  id: string;
-  roomId: string;
-  start: [number, number, number];
-  end: [number, number, number];
-  distanceMeters: number;
+  name: string;
+  url: string;
+  thumbnailUrl?: string;
+  initialView?: { yaw?: number; pitch?: number; fov?: number };
 }
 
 export interface TourShowcasePayload {
   id: string;
   title: string;
-  published: boolean;
-  scenes: Array<Record<string, unknown>>;
-  tourSettings?: Record<string, unknown>;
+  published?: boolean;
+  scenes: TourShowcaseScene[];
   presenter?: PresenterProfile;
-  floorRings?: FloorRingNode[];
-  mattertags?: MattertagPin[];
-  measurements?: SpatialMeasurement[];
-  updatedAt: string;
+  floorRings?: Array<Record<string, any>>;
+  mattertags?: Array<Record<string, any>>;
+  measurements?: Array<Record<string, any>>;
+  updatedAt?: string;
 }

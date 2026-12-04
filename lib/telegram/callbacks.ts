@@ -1,12 +1,13 @@
+import type { TelegramClient } from './client';
 
-function makeSafeProxy(fallback: any = {}): any {
-  return new Proxy(fallback, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      if (prop === "then" || typeof prop === "symbol") return undefined;
-      return (..._args: any[]) => undefined;
-    },
-  });
+export async function handleCallbackQuery(
+  client: TelegramClient,
+  callbackQuery: {
+    id: string;
+    from: { id: number; first_name?: string; username?: string };
+    message?: { chat?: { id: number } };
+    data?: string;
+  }
+): Promise<void> {
+  await client.answerCallbackQuery(callbackQuery.id, { text: 'Received' });
 }
-
-export function handleCallbackQuery(..._args: any[]): any { return Promise.resolve({ ok: true, data: null, items: [] }); }

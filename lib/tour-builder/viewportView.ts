@@ -1,13 +1,24 @@
-
-function makeSafeProxy(fallback: any = {}): any {
-  return new Proxy(fallback, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      if (prop === "then" || typeof prop === "symbol") return undefined;
-      return (..._args: any[]) => undefined;
-    },
-  });
+export interface ViewportViewState {
+  yaw: number;
+  pitch: number;
+  fov: number;
 }
 
-export function getViewportView(..._args: any[]): any { return Promise.resolve({ ok: true, data: null, items: [] }); }
-export function setViewportView(..._args: any[]): any { return Promise.resolve({ ok: true, data: null, items: [] }); }
+let currentViewportView: ViewportViewState = {
+  yaw: 0,
+  pitch: 0,
+  fov: Math.PI / 2,
+};
+
+export function getViewportView(): ViewportViewState {
+  return { ...currentViewportView };
+}
+
+export function setViewportView(view: Partial<ViewportViewState>): ViewportViewState {
+  currentViewportView = {
+    yaw: view.yaw ?? currentViewportView.yaw,
+    pitch: view.pitch ?? currentViewportView.pitch,
+    fov: view.fov ?? currentViewportView.fov,
+  };
+  return { ...currentViewportView };
+}

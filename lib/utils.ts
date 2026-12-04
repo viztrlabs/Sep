@@ -1,5 +1,10 @@
-export function maskSecret(value?: string | null, visibleChars = 4): string {
+export function cn(...classes: Array<string | false | null | undefined>): string {
+  return classes.filter(Boolean).join(' ');
+}
+
+export function maskSecret(value?: string | null): string {
   if (!value) return '';
-  if (value.length <= visibleChars) return '•'.repeat(value.length);
-  return `${'•'.repeat(Math.min(12, value.length - visibleChars))}${value.slice(-visibleChars)}`;
+  const trimmed = String(value).trim();
+  if (trimmed.length <= 8) return '••••••••';
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
 }

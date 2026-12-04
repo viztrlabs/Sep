@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
+import { motion } from 'motion/react';
 import {
   FolderKanban,
   Plus,
@@ -430,10 +431,12 @@ export default function ProjectManagementSystem({
             {filteredProjects.map((proj) => {
               const isSelected = selectedProjectId === proj.id;
               return (
-                <div
+                <motion.div
                   key={proj.id}
+                  whileHover={{ y: -3 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                   onClick={() => setSelectedProjectId(proj.id)}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer text-left ${
+                  className={`p-3.5 rounded-xl border transition-colors cursor-pointer text-left hover:shadow-md ${
                     isSelected
                       ? 'bg-[#353436]/80 border-[#dbfcff] shadow-md shadow-[#dbfcff]/10'
                       : 'bg-[#201f20] border-[#353436] hover:border-[#71717A] hover:bg-[#201f20]/80'
@@ -481,7 +484,7 @@ export default function ProjectManagementSystem({
                       style={{ width: `${proj.progress}%` }}
                     />
                   </div>
-                </div>
+                </motion.div>
               );
             })}
           </div>

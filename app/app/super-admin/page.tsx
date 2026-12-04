@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'motion/react';
 import RoleLayout from '@/app/app/RoleLayout';
 import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import { useAppStore } from '@/lib/store';
@@ -452,6 +453,14 @@ export default function SuperAdminOverviewPage() {
           ]}
         />
 
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={uiMode === 'error' ? 'error' : activeTab}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18, ease: 'easeInOut' }}
+          >
         {uiMode === 'error' ? (
           <ErrorState
             title="Governance telemetry temporarily unavailable"
@@ -635,6 +644,8 @@ export default function SuperAdminOverviewPage() {
             />
           </div>
         )}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </RoleLayout>
   );

@@ -1,14 +1,16 @@
 export type VtedControlBarItemId =
-  | 'zoom'
   | 'fullscreen'
-  | 'autorotate'
-  | 'gyroscope'
   | 'vr'
+  | 'gyro'
+  | 'autorotate'
   | 'floorplan'
+  | 'map'
   | 'share'
-  | 'audio'
+  | 'sound'
   | 'info'
-  | 'scenes'
+  | 'zoom'
+  | 'thumbnails'
+  | 'screenshot'
   | string;
 
 export interface VtedControlBarItem {
@@ -16,85 +18,447 @@ export interface VtedControlBarItem {
   label: string;
   enabled: boolean;
   order?: number;
+  icon?: string;
 }
 
 export interface VtedControlBar {
   enabled?: boolean;
   position?: 'bottom' | 'top' | 'left' | 'right';
-  items: VtedControlBarItem[];
+  style?: 'floating' | 'bar' | 'minimal';
+  backgroundColor?: string;
+  iconColor?: string;
+  items?: VtedControlBarItem[];
   [key: string]: any;
 }
 
-export const VTED_CONTROL_BAR_DEFAULTS: VtedControlBar = {
-  enabled: true,
-  position: 'bottom',
-  items: [
-    { id: 'scenes', label: 'Scenes', enabled: true, order: 0 },
-    { id: 'floorplan', label: 'Floorplan', enabled: true, order: 1 },
-    { id: 'autorotate', label: 'Auto-rotate', enabled: true, order: 2 },
-    { id: 'gyroscope', label: 'Gyroscope', enabled: true, order: 3 },
-    { id: 'vr', label: 'VR Mode', enabled: true, order: 4 },
-    { id: 'share', label: 'Share', enabled: true, order: 5 },
-    { id: 'fullscreen', label: 'Fullscreen', enabled: true, order: 6 },
-  ],
-};
-
-export const VTED_DISTORTION_KEYS = ['fisheye', 'stereographic', 'littlePlanet', 'rectilinear'] as const;
-export const VTED_HOTSPOT_ICONS = ['arrow', 'info', 'image', 'video', 'audio', 'link', 'pin', 'sparkles'] as const;
-export const VTED_HOTSPOT_TYPES = ['scene', 'info', 'image', 'video', 'audio', 'link', 'polygon', 'custom'] as const;
-export const VTED_THEME_PRESETS: VtedThemePreset[] = [
-  { id: 'cyan-spark', name: 'Cyan Spark', primaryColor: '#00F0FF', backgroundColor: '#131314', textColor: '#e5e2e3' },
-  { id: 'minimal-light', name: 'Minimal Light', primaryColor: '#006970', backgroundColor: '#fcf8f9', textColor: '#1c1b1c' },
-  { id: 'obsidian-gold', name: 'Obsidian Gold', primaryColor: '#f59e0b', backgroundColor: '#0c0c0d', textColor: '#fafafa' },
+export const VTED_CONTROL_BAR_DEFAULTS: VtedControlBarItem[] = [
+  { id: 'thumbnails', label: 'Scenes', enabled: true, order: 0 },
+  { id: 'floorplan', label: 'Floorplan', enabled: true, order: 1 },
+  { id: 'autorotate', label: 'Auto-rotate', enabled: true, order: 2 },
+  { id: 'gyro', label: 'Gyroscope', enabled: true, order: 3 },
+  { id: 'vr', label: 'WebXR VR', enabled: true, order: 4 },
+  { id: 'share', label: 'Share', enabled: true, order: 5 },
+  { id: 'fullscreen', label: 'Fullscreen', enabled: true, order: 6 },
 ];
 
-export type VtedHotspotType = (typeof VTED_HOTSPOT_TYPES)[number] | string;
-export type VtedHotspotShape = 'circle' | 'rounded' | 'square' | 'pill' | string;
-export type VtedHotspotEffect = 'none' | 'pulse' | 'radar' | 'glow' | 'bounce' | string;
-export type VtedMapType = 'roadmap' | 'satellite' | 'hybrid' | 'terrain' | string;
-export type VtedLightFilter = 'none' | 'warm' | 'cool' | 'cinematic' | string;
-export type VtedSharpenFilter = 'none' | 'low' | 'medium' | 'high' | string;
-export type VtedStagingMode = 'original' | 'modern' | 'minimal' | 'luxury' | string;
+export type VtedThemePreset = 'obsidian' | 'gallery' | 'minimal' | 'architect' | 'custom' | string;
 
-export interface VtedThemePreset { id: string; name: string; primaryColor: string; backgroundColor: string; textColor: string; [key: string]: any; }
-export interface VtedHotspotStyle { shape?: VtedHotspotShape; color?: string; size?: number; effect?: VtedHotspotEffect; [key: string]: any; }
-export interface VtedHotspotLabel { enabled?: boolean; position?: string; [key: string]: any; }
-export interface VtedHotspotGlobal { defaultStyle?: VtedHotspotStyle; [key: string]: any; }
-export interface VtedPolygonStyle { strokeColor?: string; fillColor?: string; opacity?: number; [key: string]: any; }
-export interface VtedPopupStyle { backgroundColor?: string; textColor?: string; borderRadius?: number; [key: string]: any; }
-export interface VtedPopupIntro { enabled?: boolean; title?: string; description?: string; [key: string]: any; }
-export interface VtedFormConfig { enabled?: boolean; fields?: any[]; [key: string]: any; }
-export interface VtedFormStyle { backgroundColor?: string; accentColor?: string; [key: string]: any; }
-export interface VtedCallToAction { enabled?: boolean; label?: string; url?: string; [key: string]: any; }
-export interface VtedLogo { url?: string; position?: string; size?: number; [key: string]: any; }
-export interface VtedCopyright { text?: string; url?: string; [key: string]: any; }
-export interface VtedSeo { title?: string; description?: string; ogImage?: string; [key: string]: any; }
-export interface VtedScript { head?: string; body?: string; [key: string]: any; }
-export interface VtedMarketing { cta?: VtedCallToAction; form?: VtedFormConfig; seo?: VtedSeo; [key: string]: any; }
-export interface VtedDesign { theme?: string; primaryColor?: string; [key: string]: any; }
-export interface VtedContent { title?: string; description?: string; [key: string]: any; }
-export interface VtedCollaboration { enabled?: boolean; allowComments?: boolean; [key: string]: any; }
-export interface VtedGoogleMap { enabled?: boolean; lat?: number; lng?: number; zoom?: number; mapType?: VtedMapType; [key: string]: any; }
-export interface VtedFloorplanDisplay { visible?: boolean; position?: string; opacity?: number; [key: string]: any; }
-export interface VtedWall { id: string; start: { x: number; y: number }; end: { x: number; y: number }; thickness?: number; [key: string]: any; }
-export interface VtedOpening { id: string; type: 'door' | 'window' | string; wallId?: string; position?: { x: number; y: number }; width?: number; [key: string]: any; }
-export interface VtedRoom { id: string; name: string; polygon?: Array<{ x: number; y: number }>; area?: number; [key: string]: any; }
-export interface VtedFloorplanAI { rooms?: VtedRoom[]; walls?: VtedWall[]; openings?: VtedOpening[]; [key: string]: any; }
-export interface VtedFloorplan { id: string; name: string; imageUrl?: string; pins?: any[]; ai?: VtedFloorplanAI; [key: string]: any; }
-export interface VtedNadirFix { enabled?: boolean; type?: 'logo' | 'blur' | 'color' | string; logoUrl?: string; size?: number; [key: string]: any; }
-export interface VtedSunLight { enabled?: boolean; azimuth?: number; elevation?: number; intensity?: number; [key: string]: any; }
-export interface VtedPointSetup { yaw?: number; pitch?: number; fov?: number; [key: string]: any; }
-export interface VtedViewConstraints { top?: number; bottom?: number; left?: number; right?: number; zoomMin?: number; zoomMax?: number; mobileZoomEnabled?: boolean; [key: string]: any; }
-export interface VtedSnapshot { id: string; name?: string; url?: string; createdAt?: string; [key: string]: any; }
-export interface VtedSystem { version?: string; [key: string]: any; }
+export const VTED_THEME_PRESETS: Array<{
+  id: VtedThemePreset;
+  name: string;
+  primaryColor: string;
+  backgroundColor: string;
+  accentColor: string;
+  textColor: string;
+}> = [
+  {
+    id: 'obsidian',
+    name: 'Obsidian Studio',
+    primaryColor: '#63D7E8',
+    backgroundColor: '#090d16',
+    accentColor: '#38bdf8',
+    textColor: '#f8fafc',
+  },
+  {
+    id: 'gallery',
+    name: 'Gallery Light',
+    primaryColor: '#18181b',
+    backgroundColor: '#fafafa',
+    accentColor: '#0284c7',
+    textColor: '#18181b',
+  },
+  {
+    id: 'architect',
+    name: 'Blueprint Dark',
+    primaryColor: '#22d3ee',
+    backgroundColor: '#0f172a',
+    accentColor: '#818cf8',
+    textColor: '#e2e8f0',
+  },
+  {
+    id: 'minimal',
+    name: 'Minimal Mono',
+    primaryColor: '#ffffff',
+    backgroundColor: '#111113',
+    accentColor: '#a1a1aa',
+    textColor: '#ffffff',
+  },
+];
+
+export type VtedHotspotType =
+  | 'navigation'
+  | 'info'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'link'
+  | 'embed'
+  | 'form'
+  | 'polygon'
+  | 'custom'
+  | string;
+
+export const VTED_HOTSPOT_TYPES: Array<{ id: VtedHotspotType; label: string }> = [
+  { id: 'navigation', label: 'Navigation' },
+  { id: 'info', label: 'Info Card' },
+  { id: 'image', label: 'Image Popup' },
+  { id: 'video', label: 'Video' },
+  { id: 'link', label: 'External Link' },
+  { id: 'embed', label: 'Embed' },
+  { id: 'form', label: 'Lead Form' },
+  { id: 'polygon', label: 'Polygon Area' },
+];
+
+export const VTED_HOTSPOT_ICONS: string[] = [
+  'arrow-up',
+  'chevron-up',
+  'circle',
+  'dot',
+  'info',
+  'eye',
+  'camera',
+  'video',
+  'link',
+  'map-pin',
+  'sparkles',
+];
+
+export const VTED_DISTORTION_KEYS = ['perspective', 'tiltX', 'tiltY', 'rotateZ', 'scale'] as const;
+
+export type VtedHotspotShape = 'circle' | 'rounded' | 'square' | 'pill' | 'diamond' | string;
+export type VtedHotspotEffect = 'none' | 'pulse' | 'glow' | 'ripple' | 'bounce' | string;
+
+export interface VtedHotspotStyle {
+  icon?: string;
+  shape?: VtedHotspotShape;
+  effect?: VtedHotspotEffect;
+  size?: number;
+  color?: string;
+  backgroundColor?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  opacity?: number;
+  perspective?: number;
+  tiltX?: number;
+  tiltY?: number;
+  rotateZ?: number;
+  scale?: number;
+  [key: string]: any;
+}
+
+export interface VtedHotspotLabel {
+  enabled?: boolean;
+  showOnHover?: boolean;
+  fontSize?: number;
+  color?: string;
+  backgroundColor?: string;
+  [key: string]: any;
+}
+
+export interface VtedHotspotGlobal {
+  defaultStyle?: VtedHotspotStyle;
+  label?: VtedHotspotLabel;
+  byType?: Record<string, VtedHotspotStyle>;
+  [key: string]: any;
+}
+
+export interface VtedPointSetup {
+  snapToFloor?: boolean;
+  defaultPitch?: number;
+  defaultScale?: number;
+  [key: string]: any;
+}
+
+export interface VtedCallToAction {
+  enabled?: boolean;
+  label?: string;
+  url?: string;
+  color?: string;
+  textColor?: string;
+  position?: string;
+  [key: string]: any;
+}
+
+export interface VtedDesign {
+  theme?: VtedThemePreset;
+  primaryColor?: string;
+  backgroundColor?: string;
+  accentColor?: string;
+  textColor?: string;
+  fontFamily?: string;
+  borderRadius?: number;
+  [key: string]: any;
+}
+
+export interface VtedFormStyle {
+  backgroundColor?: string;
+  textColor?: string;
+  buttonColor?: string;
+  buttonTextColor?: string;
+  borderRadius?: number;
+  borderColor?: string;
+  [key: string]: any;
+}
+
+export interface VtedPolygonStyle {
+  fillColor?: string;
+  fillOpacity?: number;
+  strokeColor?: string;
+  strokeWidth?: number;
+  hoverFillColor?: string;
+  [key: string]: any;
+}
+
+export interface VtedPopupStyle {
+  backgroundColor?: string;
+  textColor?: string;
+  borderColor?: string;
+  borderRadius?: number;
+  maxWidth?: number;
+  backdropBlur?: boolean;
+  [key: string]: any;
+}
+
+export interface VtedLogo {
+  enabled?: boolean;
+  url?: string;
+  linkUrl?: string;
+  position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  width?: number;
+  opacity?: number;
+  [key: string]: any;
+}
+
+export interface VtedCopyright {
+  enabled?: boolean;
+  text?: string;
+  url?: string;
+  [key: string]: any;
+}
+
+export interface VtedPopupIntro {
+  enabled?: boolean;
+  title?: string;
+  subtitle?: string;
+  imageUrl?: string;
+  buttonLabel?: string;
+  [key: string]: any;
+}
+
+export interface VtedCollaboration {
+  enabled?: boolean;
+  allowComments?: boolean;
+  allowLiveCursor?: boolean;
+  [key: string]: any;
+}
+
+export interface VtedSystem {
+  preloadAdjacent?: boolean;
+  maxTextureSize?: number;
+  enableWebXR?: boolean;
+  [key: string]: any;
+}
+
+export interface VtedContent {
+  logo?: VtedLogo;
+  copyright?: VtedCopyright;
+  popupIntro?: VtedPopupIntro;
+  collaboration?: VtedCollaboration;
+  system?: VtedSystem;
+  [key: string]: any;
+}
+
+export type VtedMapType = 'roadmap' | 'satellite' | 'hybrid' | 'terrain' | 'dark' | string;
+
+export interface VtedGoogleMap {
+  enabled?: boolean;
+  lat?: number;
+  lng?: number;
+  zoom?: number;
+  mapType?: VtedMapType;
+  apiKey?: string;
+  markers?: Array<{ id: string; sceneId?: string; lat: number; lng: number; label?: string }>;
+  [key: string]: any;
+}
+
+export interface VtedFormConfig {
+  enabled?: boolean;
+  title?: string;
+  submitLabel?: string;
+  recipientEmail?: string;
+  webhookUrl?: string;
+  fields?: Array<{ id: string; label: string; type: string; required?: boolean }>;
+  [key: string]: any;
+}
+
+export interface VtedScript {
+  id: string;
+  name?: string;
+  code: string;
+  placement?: 'head' | 'body';
+  enabled?: boolean;
+}
+
+export interface VtedSeo {
+  title?: string;
+  description?: string;
+  ogImage?: string;
+  keywords?: string[];
+  noIndex?: boolean;
+  [key: string]: any;
+}
+
+export interface VtedSnapshot {
+  id: string;
+  name?: string;
+  imageUrl: string;
+  sceneId?: string;
+  createdAt?: string;
+}
+
+export interface VtedMarketing {
+  seo?: VtedSeo;
+  form?: VtedFormConfig;
+  scripts?: VtedScript[];
+  snapshots?: VtedSnapshot[];
+  ga4MeasurementId?: string;
+  gtmContainerId?: string;
+  metaPixelId?: string;
+  [key: string]: any;
+}
+
+export interface VtedWall {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  thickness?: number;
+}
+
+export interface VtedOpening {
+  id: string;
+  type: 'door' | 'window' | 'arch' | string;
+  wallId?: string;
+  x: number;
+  y: number;
+  width?: number;
+  rotation?: number;
+}
+
+export interface VtedRoom {
+  id: string;
+  name: string;
+  sceneId?: string;
+  polygon?: Array<{ x: number; y: number }>;
+  center?: { x: number; y: number };
+  areaSqm?: number;
+  color?: string;
+  [key: string]: any;
+}
+
+export interface VtedFloorplanAI {
+  enabled?: boolean;
+  rooms?: VtedRoom[];
+  walls?: VtedWall[];
+  openings?: VtedOpening[];
+  scaleMetersPerPx?: number;
+  imageUrl?: string;
+  [key: string]: any;
+}
+
+export interface VtedFloorplanDisplay {
+  position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  width?: number;
+  opacity?: number;
+  showRadar?: boolean;
+  radarColor?: string;
+  [key: string]: any;
+}
+
+export interface VtedFloorplan {
+  id: string;
+  name: string;
+  imageUrl?: string;
+  floor?: number;
+  pins?: Array<{ sceneId: string; x: number; y: number; northOffset?: number }>;
+  display?: VtedFloorplanDisplay;
+  ai?: VtedFloorplanAI;
+  [key: string]: any;
+}
+
+export interface VtedLightFilter {
+  exposure?: number;
+  contrast?: number;
+  saturation?: number;
+  temperature?: number;
+  brightness?: number;
+  [key: string]: any;
+}
+
+export interface VtedNadirFix {
+  enabled?: boolean;
+  type?: 'blur' | 'color' | 'logo' | 'patch';
+  radius?: number;
+  color?: string;
+  logoUrl?: string;
+  [key: string]: any;
+}
+
+export interface VtedSharpenFilter {
+  enabled?: boolean;
+  amount?: number;
+  [key: string]: any;
+}
+
+export type VtedStagingMode = 'none' | 'day' | 'dusk' | 'night' | 'furnished' | 'unfurnished' | string;
+
+export interface VtedSunLight {
+  enabled?: boolean;
+  azimuth?: number;
+  elevation?: number;
+  intensity?: number;
+  color?: string;
+  [key: string]: any;
+}
+
+export interface VtedViewConstraints {
+  minYaw?: number;
+  maxYaw?: number;
+  minPitch?: number;
+  maxPitch?: number;
+  minFov?: number;
+  maxFov?: number;
+  limitYaw?: boolean;
+  limitPitch?: boolean;
+  [key: string]: any;
+}
+
 export interface VtedProject {
   id: string;
   name: string;
+  slug?: string;
+  status?: string;
   design?: VtedDesign;
   content?: VtedContent;
-  marketing?: VtedMarketing;
   controlBar?: VtedControlBar;
+  cta?: VtedCallToAction;
+  hotspots?: VtedHotspotGlobal;
+  pointSetup?: VtedPointSetup;
   floorplans?: VtedFloorplan[];
   googleMap?: VtedGoogleMap;
+  marketing?: VtedMarketing;
+  formStyle?: VtedFormStyle;
+  polygonStyle?: VtedPolygonStyle;
+  popupStyle?: VtedPopupStyle;
+  lightFilter?: VtedLightFilter;
+  nadirFix?: VtedNadirFix;
+  sharpenFilter?: VtedSharpenFilter;
+  stagingMode?: VtedStagingMode;
+  sunLight?: VtedSunLight;
+  viewConstraints?: VtedViewConstraints;
+  scenes?: any[];
+  createdAt?: string;
+  updatedAt?: string;
   [key: string]: any;
 }

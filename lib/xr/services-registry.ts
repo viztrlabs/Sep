@@ -1,144 +1,93 @@
 export interface SpatialServiceItem {
   id: string;
-  slug: string;
   name: string;
   badge: string;
   tagline: string;
   description: string;
-  runtimeFormat:
-    | 'SPARK_JS_SPLAT'
-    | 'THREE_PANORAMA'
-    | 'WEBXR_ORBIT'
-    | 'WEBAR_QR'
-    | 'VR_IMMERSIVE'
-    | 'CINEMA_4K';
-  demoRoute: string;
-  directEmbedUrl?: string;
-  thumbnailUrl: string;
-  features: string[];
   metrics: string;
+  features: string[];
   hardwareSupport: string[];
-  industryMatch: string;
+  thumbnailUrl: string;
+  demoRoute: string;
 }
 
 export const SPATIAL_SERVICES: SpatialServiceItem[] = [
   {
     id: 'vizsplat',
-    slug: 'obsidian-pavilion',
     name: 'VizSplat — 3D Gaussian Splatting',
-    badge: 'SparkJS 2.0 · LoD',
-    tagline: 'Photorealistic radiance field capture with zero geometric mesh artifacts.',
+    badge: 'SparkJS 2.0 Engine',
+    tagline: 'Photorealistic volumetric radiance fields streamed natively in browser.',
     description:
-      'Hardware-accelerated 3DGS with real-time level-of-detail tree streaming, 1.2s dyno GPU fly-in, and WebXR collider locomotion.',
-    runtimeFormat: 'SPARK_JS_SPLAT',
+      'Capture real-world heritage structures, showrooms, and landscaped sites as 60fps 3D Gaussian Splats with true specular reflections and foliage density.',
+    metrics: '60 FPS WebGL2 · Progressive .SPZ Streaming · Sub-2s First Frame',
+    features: ['SparkJS 2.0 LoD', 'Collision Hull Snapping', 'SuperSplat Cleanup', 'Zero-Install URL'],
+    hardwareSupport: ['Desktop WebGL2', 'iOS Safari', 'Android Chrome', 'Quest 3'],
+    thumbnailUrl: '/images/viztr/xr-vizsplat.jpg',
     demoRoute: '/xr-world/vizsplat/obsidian-pavilion',
-    thumbnailUrl: '/images/viztr/hero-pavilion.jpg',
-    features: [
-      'SparkJS 2.0 Runtime',
-      'Dyno GPU Fly-In',
-      'LoD Tree Budget Scaling',
-      'Collider Teleport',
-    ],
-    metrics: 'Sub-18MB Compressed Photorealistic Radiance Twin',
-    hardwareSupport: ['Chrome / Safari', 'Meta Quest 3', 'Apple Vision Pro', 'RTX Desktop'],
-    industryMatch: 'Enterprise & Hospitality Brands',
   },
   {
     id: 'virtual-tour',
-    slug: 'obsidian-pavilion-tour',
-    name: '360° Matterport-Style Virtual Tour',
-    badge: '16K HDR · Frosted Discs',
-    tagline: 'Multi-node spherical walkthrough with 650ms forward dolly transitions.',
+    name: '16K 360° Virtual Tour',
+    badge: 'Matterport-Grade Tour',
+    tagline: 'Multi-resolution spherical panoramas with floorplan radar and Mattertags.',
     description:
-      'Equirectangular panoramic spaces with subtle frosted ground discs, 3D Euclidean measurement ruler, real-time compass, and interactive Mattertag pins.',
-    runtimeFormat: 'THREE_PANORAMA',
+      'Guide buyers smoothly across interior rooms and exterior terraces with tiled 16K spherical rendering, interactive measurement tools, and white-label embeds.',
+    metrics: '16K Tiled Pyramids · Instant Node Morph · Synchronized 2D Floorplan',
+    features: ['Mattertag Callouts', 'Floorplan Radar', 'Day/Dusk Compare', 'Offline Kiosk Mode'],
+    hardwareSupport: ['Desktop', 'Mobile Gyroscope', 'Tablets', 'VR Browser'],
+    thumbnailUrl: '/images/viztr/xr-virtual-tour.jpg',
     demoRoute: '/virtual-tour/obsidian-pavilion-tour',
-    thumbnailUrl: '/images/viztr/studio-interior.jpg',
-    features: [
-      'Frosted Ground Discs',
-      '650ms Ease-In-Out Dolly',
-      'Point-to-Point Ruler',
-      'Mattertag Beacons',
-    ],
-    metrics: '4.4 min average session duration',
-    hardwareSupport: ['Mobile iOS / Android', 'Desktop Browsers', 'Tablet Touchscreens'],
-    industryMatch: 'Real Estate Developers',
   },
   {
     id: 'webxr',
-    slug: 'glass-pavilion',
-    name: 'WebXR In-Browser 3D Orbit',
-    badge: 'Three.js / PBR Shading',
-    tagline: 'Interactive orbital exploration with dynamic spectral daylight and material variations.',
+    name: 'Interactive WebXR 3D Orbit',
+    badge: 'Browser-Native 3D',
+    tagline: 'Real-time architectural inspection, camera presets, and live PBR finishes.',
     description:
-      'Zero-install 3D digital twin loaded directly in-browser with physical sun study angles and custom finishes.',
-    runtimeFormat: 'WEBXR_ORBIT',
-    demoRoute: '/xr-world/webxr',
+      'Deliver interactive architectural massing and interior configurators over standard web URLs using Draco-compressed GLB geometry and baked global illumination.',
+    metrics: 'Draco GLB + KTX2 · Real-Time Sun Path · Material Switcher',
+    features: ['Camera Presets', 'Finish Variants', 'Sun Azimuth Slider', 'Guided Annotations'],
+    hardwareSupport: ['Desktop', 'iOS & Android', 'Apple Vision Pro', 'Meta Quest'],
     thumbnailUrl: '/images/viztr/xr-webxr.jpg',
-    features: [
-      'PBR Roughness / Metalness',
-      'Dynamic Solar Shadow Pass',
-      'Surface Snapping',
-      'Sub-2s Launch',
-    ],
-    metrics: '1.7s average mobile launch time',
-    hardwareSupport: ['All Modern WebGL Browsers', 'Mobile Browsers'],
-    industryMatch: 'Architects & Design Studios',
+    demoRoute: '/experience/nordic-pavilion-webxr',
   },
   {
     id: 'webar',
-    slug: 'azure-horizon',
-    name: 'WebAR Tabletop & Parcel Projection',
-    badge: 'Instant QR · Zero-Install',
-    tagline: 'Project unbuilt architectural scale models onto physical conference tables.',
+    name: 'Tabletop & 1:1 WebAR',
+    badge: 'QuickLook + ARCore',
+    tagline: 'Instant QR-launched architectural models anchored to boardroom tables.',
     description:
-      'Instant smartphone QR scan projecting GLB / USDZ models directly into the room without native application downloads.',
-    runtimeFormat: 'WEBAR_QR',
-    demoRoute: '/xr-world/webar',
+      'Bridge print brochures and live spatial models with dual USDZ and GLB pipelines that launch Apple AR QuickLook on iOS and Google Scene Viewer on Android.',
+    metrics: 'Dual USDZ + GLB · 1:100 Tabletop & 1:1 Site Scale · Print Vector QR',
+    features: ['Zero App Download', 'Tabletop & 1:1 Scale', 'Vector QR Generator', 'Desktop 3D Fallback'],
+    hardwareSupport: ['iOS AR QuickLook', 'Android ARCore', 'Desktop Orbit Fallback'],
     thumbnailUrl: '/images/viztr/xr-webar.jpg',
-    features: [
-      'Instant QR Scan',
-      '1:100 Scale Tabletop Projection',
-      'iOS QuickLook & Android SceneViewer',
-    ],
-    metrics: '42% Phase 1 reservations closed via mobile AR',
-    hardwareSupport: ['iPhone (Safari QuickLook)', 'Android (Chrome SceneViewer)'],
-    industryMatch: 'Property Marketers & Brokers',
+    demoRoute: '/ar-launch',
   },
   {
     id: 'vr',
-    slug: 'alpine-timber',
-    name: '1:1 Human-Scale Virtual Reality',
-    badge: 'Meta Quest · Vision Pro',
-    tagline: 'Full 90 FPS stereoscopic immersion for sales galleries and design sign-offs.',
+    name: '1:1 Immersive Virtual Reality',
+    badge: 'WebXR 90Hz Headset',
+    tagline: 'Human-scale stereoscopic walkthroughs with comfort teleport locomotion.',
     description:
-      'Walk through penthouses at true 1:1 architectural scale before excavation, validating ceiling heights and sightlines.',
-    runtimeFormat: 'VR_IMMERSIVE',
-    demoRoute: '/xr-world/virtual-reality',
-    thumbnailUrl: '/images/viztr/hero-pavilion.jpg',
-    features: ['6DoF Spatial Tracking', 'Hand Tracking Support', 'Step-Height Floor Snapping'],
-    metrics: 'Cut physical mockup costs by up to 60%',
-    hardwareSupport: ['Meta Quest 3 / Pro', 'Apple Vision Pro', 'HTC Vive / Valve Index'],
-    industryMatch: 'Enterprise & Hospitality Brands',
+      'Step inside unbuilt residences and cultural venues at 1:1 architectural scale with headset browser delivery requiring zero sideloading or app store approvals.',
+    metrics: '72–90 FPS Comfort Pipeline · Hand & Controller Tracking · Teleport Arc',
+    features: ['Teleport Locomotion', 'Standing & Seated Modes', 'Baked GI Lightmaps', 'Desktop Fallback'],
+    hardwareSupport: ['Meta Quest 3', 'Apple Vision Pro', 'PCVR WebXR', 'Desktop'],
+    thumbnailUrl: '/images/viztr/xr-vr.jpg',
+    demoRoute: '/xr/view?mode=vr',
   },
   {
     id: 'cinema',
-    slug: 'harbor-cultural-tower',
-    name: '4K 60fps Architectural Cinema',
-    badge: 'Spectral Ray-Tracing',
-    tagline: 'Cinematic storytelling films capturing twilight illumination and biophilic physics.',
+    name: '4K Architectural Cinema & Stills',
+    badge: 'VizTR Studio Pipeline',
+    tagline: 'ACES color-managed 8K still renders and 4K 60fps walkthrough films.',
     description:
-      'Physically calibrated 8K still mastering and 4K 60fps walkthrough films for luxury marketing brochures and investor presentations.',
-    runtimeFormat: 'CINEMA_4K',
-    demoRoute: '/studio',
+      'Museum-grade exterior elevations, bespoke interior FF&E staging, and continuous steadicam walkthrough animations crafted from the same master BIM geometry.',
+    metrics: '8K 16-bit ACES Stills · 4K 60fps Films · Shared CAD Master',
+    features: ['8K Print Masters', '4K 60fps Walkthroughs', 'IES Lighting', 'Clay-to-Final Sign-Off'],
+    hardwareSupport: ['4K/8K Displays', 'Sales Gallery LED Walls', 'Print & Monograph'],
     thumbnailUrl: '/images/viztr/studio-animation.jpg',
-    features: [
-      'Corona / V-Ray Mastering',
-      'Spectral Lighting Passes',
-      '4K 60fps Motion Storytelling',
-    ],
-    metrics: 'Master print and broadcast ready',
-    hardwareSupport: ['4K Displays', 'Sales Center LED Video Walls', 'Luxury Monograph Print'],
-    industryMatch: 'Interior Designers',
+    demoRoute: '/studio',
   },
 ];

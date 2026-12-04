@@ -2,7 +2,15 @@
 
 import { create } from 'zustand';
 
-export type UserRole = 'super_admin' | 'admin' | 'editor' | 'client' | 'user' | string;
+export type UserRole =
+  | 'super_admin'
+  | 'admin'
+  | 'architect'
+  | 'designer'
+  | 'client'
+  | 'viewer'
+  | string;
+
 export type UserStatus = 'active' | 'pending' | 'suspended' | 'inactive' | string;
 
 export interface AdminUser {
@@ -11,196 +19,219 @@ export interface AdminUser {
   email: string;
   role: UserRole;
   status: UserStatus;
-  lastActive?: string;
-  createdAt?: string;
-  [key: string]: any;
+  company?: string;
+  avatarUrl?: string;
+  lastActiveAt?: string;
+  createdAt: string;
+  projectsCount?: number;
 }
 
 export interface RegionGPUNode {
   id: string;
+  name: string;
   region: string;
-  provider?: string;
-  status: 'online' | 'degraded' | 'maintenance' | string;
+  gpuModel: string;
+  status: 'online' | 'degraded' | 'maintenance' | 'offline';
   loadPercentage: number;
   avgFps: number;
   temperatureC: number;
-  activeSessions: number;
-  capacity?: number;
-  [key: string]: any;
+  activeStreams: number;
+  maxStreams: number;
 }
 
 export interface FeatureToggle {
-  id: string;
   key: string;
-  name: string;
-  description: string;
-  category: string;
-  environment?: string;
+  label: string;
+  description?: string;
+  category?: string;
   enabled: boolean;
-  [key: string]: any;
+  updatedAt?: string;
 }
 
 export interface SystemHealthLog {
   id: string;
-  timestamp: string;
-  level: 'info' | 'warn' | 'error' | string;
+  level: 'info' | 'warn' | 'error';
   service: string;
   message: string;
-  details?: string;
-  [key: string]: any;
+  timestamp: string;
 }
 
-export const useSuperAdminStore = create<any>((set) => ({
-  users: [] as AdminUser[],
-  gpuNodes: [] as RegionGPUNode[],
-  featureToggles: [] as FeatureToggle[],
-  featureTogglesLoading: false,
-  featureTogglesError: null as string | null,
-  systemLogs: [] as SystemHealthLog[],
-  revenueHistory: [] as any[],
-  currentMRR: 48500,
-  currentARR: 582000,
-  growthRateMom: 12.4,
-  isLiveSimulationActive: false,
-  ga4Credentials: [] as any[],
-  ga4CredentialsLoading: false,
-  ga4CredentialsError: null as string | null,
-  gtmSettings: null as any,
-  gtmSettingsLoading: false,
-  gtmSettingsError: null as string | null,
+interface SuperAdminState {
+  users: AdminUser[];
+  gpuNodes: RegionGPUNode[];
+  featureToggles: FeatureToggle[];
+  healthLogs: SystemHealthLog[];
+  isLiveSimulationActive: boolean;
+  loading: boolean;
 
-  addUser: (user: AdminUser) => set((s: any) => ({ users: [...s.users, user] })),
-  updateUser: (id: string, patch: Partial<AdminUser>) =>
-    set((s: any) => ({ users: s.users.map((u: AdminUser) => (u.id === id ? { ...u, ...patch } : u)) })),
-  deleteUser: (id: string) => set((s: any) => ({ users: s.users.filter((u: AdminUser) => u.id !== id) })),
-  changeUserRole: (id: string, role: UserRole) =>
-    set((s: any) => ({ users: s.users.map((u: AdminUser) => (u.id === id ? { ...u, role } : u)) })),
-  changeUserStatus: (id: string, status: UserStatus) =>
-    set((s: any) => ({ users: s.users.map((u: AdminUser) => (u.id === id ? { ...u, status } : u)) })),
+  setLiveSimulationActive: (active: boolean) => void;
+  toggleLiveSimulation: () => void;
+  fetchFeatureToggles: () => Promise<void>;
+  toggleFeature: (key: string, enabled?: boolean) => Promise<void>;
+  updateGPULoad: (
+    nodeId: string,
+    patch: Partial<Pick<RegionGPUNode, 'loadPercentage' | 'avgFps' | 'temperatureC' | 'status' | 'activeStreams'>>
+  ) => void;
+  addUser: (user: Omit<AdminUser, 'id' | 'createdAt'>) => void;
+  updateUser: (id: string, patch: Partial<AdminUser>) => void;
+  deleteUser: (id: string) => void;
+  addHealthLog: (log: Omit<SystemHealthLog, 'id' | 'timestamp'>) => void;
+}
+
+const DEFAULT_USERS: AdminUser[] = [
+  {
+    id: 'usr-super-1',
+    name: 'VizTR Super Admin',
+    email: 'admin@viztr.studio',
+    role: 'super_admin',
+    status: 'active',
+    company: 'VizTR Studio',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    projectsCount: 12,
+  },
+];
+
+const DEFAULT_GPU_NODES: RegionGPUNode[] = [
+  {
+    id: 'gpu-us-east-1',
+    name: 'US-East Spatial Cluster',
+    region: 'us-east-1',
+    gpuModel: 'NVIDIA L40S',
+    status: 'online',
+    loadPercentage: 42,
+    avgFps: 59.8,
+    temperatureC: 61,
+    activeStreams: 8,
+    maxStreams: 24,
+  },
+  {
+    id: 'gpu-eu-west-1',
+    name: 'EU-West Render Node',
+    region: 'eu-west-1',
+    gpuModel: 'NVIDIA L40S',
+    status: 'online',
+    loadPercentage: 36,
+    avgFps: 60.0,
+    temperatureC: 58,
+    activeStreams: 5,
+    maxStreams: 24,
+  },
+];
+
+const DEFAULT_FEATURE_TOGGLES: FeatureToggle[] = [
+  {
+    key: 'gaussian_splatting',
+    label: 'Gaussian Splatting Engine',
+    description: 'Enable SparkJS 2.0 real-time 3DGS streaming across studio viewers',
+    category: 'xr',
+    enabled: true,
+  },
+  {
+    key: 'webxr_locomotion',
+    label: 'WebXR Headset Locomotion',
+    description: 'Allow immersive-vr and passthrough AR sessions',
+    category: 'xr',
+    enabled: true,
+  },
+  {
+    key: 'live_chat_handoff',
+    label: 'Live Chat Concierge',
+    description: 'Enable website concierge widget and staff routing',
+    category: 'communications',
+    enabled: true,
+  },
+];
+
+const DEFAULT_LOGS: SystemHealthLog[] = [
+  {
+    id: 'log-1',
+    level: 'info',
+    service: 'spatial-renderer',
+    message: 'Spatial runtime initialized cleanly',
+    timestamp: new Date().toISOString(),
+  },
+];
+
+export const useSuperAdminStore = create<SuperAdminState>((set, get) => ({
+  users: DEFAULT_USERS,
+  gpuNodes: DEFAULT_GPU_NODES,
+  featureToggles: DEFAULT_FEATURE_TOGGLES,
+  healthLogs: DEFAULT_LOGS,
+  isLiveSimulationActive: false,
+  loading: false,
+
+  setLiveSimulationActive: (active) => set({ isLiveSimulationActive: active }),
+  toggleLiveSimulation: () =>
+    set((s) => ({ isLiveSimulationActive: !s.isLiveSimulationActive })),
 
   fetchFeatureToggles: async () => {
-    set({ featureTogglesLoading: true, featureTogglesError: null });
     try {
-      const res = await fetch('/api/admin/features', { cache: 'no-store' });
+      const res = await fetch('/api/admin/features');
+      if (!res.ok) return;
       const json = await res.json();
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Failed to fetch feature toggles');
+      if (Array.isArray(json?.features)) {
+        set({ featureToggles: json.features });
       }
-      set({
-        featureToggles: Array.isArray(json.data) ? json.data : [],
-        featureTogglesLoading: false,
-      });
-    } catch (err: any) {
-      set({
-        featureTogglesError: err?.message || 'Failed to fetch feature toggles',
-        featureTogglesLoading: false,
-      });
+    } catch {
+      // Keep default toggles when offline
     }
   },
-  toggleFeature: async (keyOrId: string) => {
-    const current = (useSuperAdminStore.getState().featureToggles as FeatureToggle[]) || [];
-    const target = current.find((f) => f.id === keyOrId || f.key === keyOrId);
-    if (!target) return;
-    const nextEnabled = !target.enabled;
 
-    // Optimistic update
-    set((s: any) => ({
-      featureToggles: s.featureToggles.map((f: FeatureToggle) =>
-        f.id === keyOrId || f.key === keyOrId ? { ...f, enabled: nextEnabled } : f
+  toggleFeature: async (key, explicit) => {
+    const current = get().featureToggles.find((f) => f.key === key);
+    const nextEnabled = explicit !== undefined ? explicit : !(current?.enabled ?? false);
+    set((s) => ({
+      featureToggles: s.featureToggles.map((f) =>
+        f.key === key ? { ...f, enabled: nextEnabled, updatedAt: new Date().toISOString() } : f
       ),
     }));
-
     try {
-      const res = await fetch('/api/admin/features', {
+      await fetch(`/api/admin/features/${encodeURIComponent(key)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: target.key, enabled: nextEnabled }),
+        body: JSON.stringify({ enabled: nextEnabled }),
       });
-      const json = await res.json();
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Failed to update feature toggle');
-      }
-      if (json.data) {
-        set((s: any) => ({
-          featureToggles: s.featureToggles.map((f: FeatureToggle) =>
-            f.key === target.key ? json.data : f
-          ),
-        }));
-      }
     } catch {
-      // Revert optimistic update on failure
-      set((s: any) => ({
-        featureToggles: s.featureToggles.map((f: FeatureToggle) =>
-          f.id === keyOrId || f.key === keyOrId ? { ...f, enabled: target.enabled } : f
-        ),
-      }));
-    }
-  },
-  resetFeatureToggles: async () => {
-    try {
-      const res = await fetch('/api/admin/features', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reset' }),
-      });
-      const json = await res.json();
-      if (res.ok && json?.success && Array.isArray(json.data)) {
-        set({ featureToggles: json.data });
-      }
-    } catch {
-      // Non-fatal
+      // Keep optimistic toggle
     }
   },
 
-  addLog: (log: SystemHealthLog) => set((s: any) => ({ systemLogs: [log, ...s.systemLogs] })),
-  clearLogs: () => set({ systemLogs: [] }),
-
-  toggleLiveSimulation: () => set((s: any) => ({ isLiveSimulationActive: !s.isLiveSimulationActive })),
-  updateGPULoad: (id: string, patch: Partial<RegionGPUNode>) =>
-    set((s: any) => ({ gpuNodes: s.gpuNodes.map((n: RegionGPUNode) => (n.id === id ? { ...n, ...patch } : n)) })),
-  restartRegionGPU: (_id: string) => {},
-  scaleRegionNodes: (_id: string, _delta: number) => {},
-  toggleNodeMaintenance: (id: string) =>
-    set((s: any) => ({
-      gpuNodes: s.gpuNodes.map((n: RegionGPUNode) =>
-        n.id === id ? { ...n, status: n.status === 'maintenance' ? 'online' : 'maintenance' } : n
-      ),
+  updateGPULoad: (nodeId, patch) =>
+    set((s) => ({
+      gpuNodes: s.gpuNodes.map((n) => (n.id === nodeId ? { ...n, ...patch } : n)),
     })),
 
-  fetchGA4Credentials: async () => {},
-  createGA4Credentials: async () => ({ success: true }),
-  updateGA4Credentials: async () => ({ success: true }),
-  deleteGA4Credentials: async () => ({ success: true }),
-  setActiveGA4Credentials: async () => ({ success: true }),
-  fetchGTMSettings: async () => {
-    set({ gtmSettingsLoading: true, gtmSettingsError: null });
-    try {
-      const res = await fetch('/api/admin/gtm/settings', { cache: 'no-store' });
-      const json = await res.json();
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Failed to fetch GTM settings');
-      }
-      set({ gtmSettings: json.data ?? null, gtmSettingsLoading: false });
-    } catch (err: any) {
-      set({
-        gtmSettingsError: err?.message || 'Failed to fetch GTM settings',
-        gtmSettingsLoading: false,
-      });
-    }
-  },
-  updateGTMSettings: async (input: any) => {
-    set({ gtmSettingsError: null });
-    const res = await fetch('/api/admin/gtm/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-    const json = await res.json();
-    if (!res.ok || !json?.success) {
-      const msg = json?.error || 'Failed to save GTM settings';
-      set({ gtmSettingsError: msg });
-      throw new Error(msg);
-    }
-    set({ gtmSettings: json.data ?? input });
-  },
+  addUser: (user) =>
+    set((s) => ({
+      users: [
+        {
+          ...user,
+          id: `usr-${Date.now().toString(36)}`,
+          createdAt: new Date().toISOString(),
+        },
+        ...s.users,
+      ],
+    })),
+
+  updateUser: (id, patch) =>
+    set((s) => ({
+      users: s.users.map((u) => (u.id === id ? { ...u, ...patch } : u)),
+    })),
+
+  deleteUser: (id) =>
+    set((s) => ({
+      users: s.users.filter((u) => u.id !== id),
+    })),
+
+  addHealthLog: (log) =>
+    set((s) => ({
+      healthLogs: [
+        {
+          ...log,
+          id: `log-${Date.now().toString(36)}`,
+          timestamp: new Date().toISOString(),
+        },
+        ...s.healthLogs,
+      ].slice(0, 100),
+    })),
 }));

@@ -87,11 +87,30 @@ export async function saveServerCMSConfig(
   persistedToSupabase: boolean;
   data: StoredCMSConfig;
 }> {
-  const existing = await readLocalCMSConfig();
+  const existingResult = await getServerCMSConfig();
+  const existing = existingResult.data || (await readLocalCMSConfig());
   const updatedAt = new Date().toISOString();
+
+  const mergedThemeCustomization =
+    patch.themeCustomization || existing?.themeCustomization
+      ? {
+          ...(existing?.themeCustomization || {}),
+          ...(patch.themeCustomization || {}),
+          colorPalette: {
+            ...((existing?.themeCustomization?.colorPalette as Record<string, unknown> | undefined) || {}),
+            ...((patch.themeCustomization?.colorPalette as Record<string, unknown> | undefined) || {}),
+          },
+          typography: {
+            ...((existing?.themeCustomization?.typography as Record<string, unknown> | undefined) || {}),
+            ...((patch.themeCustomization?.typography as Record<string, unknown> | undefined) || {}),
+          },
+        }
+      : undefined;
+
   const nextConfig: StoredCMSConfig = {
     ...(existing || {}),
     ...patch,
+    ...(mergedThemeCustomization ? { themeCustomization: mergedThemeCustomization } : {}),
     updatedAt,
   };
 

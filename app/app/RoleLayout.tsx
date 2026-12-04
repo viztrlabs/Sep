@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { AnimatePresence, motion } from 'motion/react';
 import { getNavigationForRole, normalizeUserRole, type UserRole } from '@/lib/rbac';
 import { useTheme } from '@/lib/theme-provider';
 import { useDashboardAnalytics } from '@/hooks/use-dashboard-analytics';
@@ -464,7 +465,17 @@ export default function RoleLayout({ children, role }: RoleLayoutProps) {
           tabIndex={-1}
           className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto focus:outline-none"
         >
-          {children}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={pathname}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: 'easeInOut' }}
+            >
+              {children}
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
     </div>

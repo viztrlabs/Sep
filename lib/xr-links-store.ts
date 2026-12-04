@@ -1,5 +1,4 @@
-import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admin';
-import { hashPasswordScrypt } from '@/lib/security/crypto';
+import { hashPasscode } from '@/lib/xr/passcode';
 
 export interface XRLinkRecord {
   id: string;
@@ -11,108 +10,78 @@ export interface XRLinkRecord {
   thumbnailUrl?: string;
   environment?: string;
   arPlacement?: string;
-  passwordProtected?: boolean;
+  status: 'active' | 'draft' | 'archived' | 'expired';
+  passwordProtected: boolean;
   accessPasswordHash?: string;
   expiresAt?: string;
   engineType?: string;
   entitiesCount?: number;
   fileSizeMB?: number;
   formats?: string[];
-  status: 'active' | 'draft' | 'archived';
   views: number;
   createdAt: string;
   updatedAt: string;
 }
 
-export const XR_LINKS_DB: XRLinkRecord[] = [];
+export const XR_LINKS_DB: XRLinkRecord[] = [
+  {
+    id: 'xr-link-pavilion',
+    name: 'VizTR Architectural Pavilion',
+    slug: 'viztr-pavilion',
+    projectId: 'proj-viztr-showcase',
+    environment: 'studio',
+    arPlacement: 'floor',
+    status: 'active',
+    passwordProtected: false,
+    engineType: 'three',
+    formats: ['glb', 'usdz'],
+    views: 128,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+];
 
-export function toDbRow(record: XRLinkRecord) {
-  return {
-    id: record.id,
-    project_id: record.projectId,
-    title: record.name,
-    slug: record.slug,
-    service_type:
-      record.engineType === 'splat'
-        ? 'vizsplat'
-        : record.engineType === 'marzipano'
-          ? 'virtual_tour'
-          : record.arPlacement
-            ? 'webar'
-            : 'webxr',
-    status: record.status === 'active' ? 'published' : record.status,
-    thumbnail_url: record.thumbnailUrl || null,
-    is_public: !record.passwordProtected,
-    config: {
-      sceneId: record.sceneId,
-      modelUrl: record.modelUrl,
-      environment: record.environment,
-      arPlacement: record.arPlacement,
-      passwordProtected: Boolean(record.passwordProtected),
-      accessPasswordHash: record.accessPasswordHash,
-      expiresAt: record.expiresAt,
-      engineType: record.engineType,
-      entitiesCount: record.entitiesCount ?? 0,
-      fileSizeMB: record.fileSizeMB ?? 0,
-      formats: record.formats ?? [],
-      views: record.views ?? 0,
-    },
-    updated_at: new Date().toISOString(),
-  };
+function slugify(input: string): string {
+  return (
+    input
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || `xr-${Date.now().toString(36)}`
+  );
 }
 
-export function fromDbRow(row: any): XRLinkRecord {
-  const cfg = (row.config && typeof row.config === 'object' ? row.config : {}) as Record<string, any>;
-  return {
-    id: row.id,
-    name: row.title || row.name || 'Untitled XR Experience',
-    slug: row.slug,
-    projectId: row.project_id,
-    sceneId: cfg.sceneId,
-    modelUrl: cfg.modelUrl,
-    thumbnailUrl: row.thumbnail_url || undefined,
-    environment: cfg.environment,
-    arPlacement: cfg.arPlacement,
-    passwordProtected: Boolean(cfg.passwordProtected),
-    accessPasswordHash: cfg.accessPasswordHash,
-    expiresAt: cfg.expiresAt,
-    engineType: cfg.engineType || row.service_type,
-    entitiesCount: Number(cfg.entitiesCount ?? 0),
-    fileSizeMB: Number(cfg.fileSizeMB ?? 0),
-    formats: Array.isArray(cfg.formats) ? cfg.formats : [],
-    status: row.status === 'published' ? 'active' : row.status === 'archived' ? 'archived' : 'draft',
-    views: Number(cfg.views ?? 0),
-    createdAt: row.created_at || new Date().toISOString(),
-    updatedAt: row.updated_at || new Date().toISOString(),
-  };
-}
-
-export function buildXRLinkRecord(input: Partial<XRLinkRecord> & { name: string; projectId: string; accessPassword?: string }): XRLinkRecord {
+export function buildXRLinkRecord(
+  input: Partial<XRLinkRecord> & {
+    name: string;
+    projectId: string;
+    accessPassword?: string;
+  }
+): XRLinkRecord {
   const now = new Date().toISOString();
-  const baseSlug = (input.slug || input.name)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 64);
+  const id = input.id || `xr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const slug = input.slug ? slugify(input.slug) : `${slugify(input.name)}-${id.slice(-4)}`;
+  const accessPasswordHash = input.accessPassword
+    ? hashPasscode(input.accessPassword)
+    : input.accessPasswordHash;
 
   return {
-    id: input.id || `xr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id,
     name: input.name,
-    slug: baseSlug || `xr-${Date.now().toString(36)}`,
+    slug,
     projectId: input.projectId,
     sceneId: input.sceneId,
     modelUrl: input.modelUrl,
     thumbnailUrl: input.thumbnailUrl,
     environment: input.environment || 'studio',
     arPlacement: input.arPlacement || 'floor',
-    passwordProtected: Boolean(input.passwordProtected && input.accessPassword),
-    accessPasswordHash: input.accessPassword ? hashPasswordScrypt(input.accessPassword) : input.accessPasswordHash,
+    status: input.status || 'active',
+    passwordProtected: Boolean(input.passwordProtected || accessPasswordHash),
+    accessPasswordHash,
     expiresAt: input.expiresAt,
-    engineType: input.engineType || 'webxr',
+    engineType: input.engineType || 'three',
     entitiesCount: input.entitiesCount ?? 0,
     fileSizeMB: input.fileSizeMB ?? 0,
-    formats: input.formats ?? ['glb'],
-    status: input.status || 'active',
+    formats: input.formats || ['glb'],
     views: input.views ?? 0,
     createdAt: input.createdAt || now,
     updatedAt: now,
@@ -120,59 +89,31 @@ export function buildXRLinkRecord(input: Partial<XRLinkRecord> & { name: string;
 }
 
 export async function getXRLinksFromDB(): Promise<XRLinkRecord[]> {
-  if (isSupabaseAdminConfigured()) {
-    const { data, error } = await getSupabaseAdmin()
-      .from('experiences')
-      .select('*')
-      .order('updated_at', { ascending: false })
-      .limit(200);
-    if (!error && Array.isArray(data)) {
-      return data.map(fromDbRow);
-    }
-  }
   return [...XR_LINKS_DB];
 }
 
 export async function getXRLinkBySlug(slug: string): Promise<XRLinkRecord | null> {
-  if (isSupabaseAdminConfigured()) {
-    const { data, error } = await getSupabaseAdmin()
-      .from('experiences')
-      .select('*')
-      .eq('slug', slug)
-      .maybeSingle();
-    if (!error && data) return fromDbRow(data);
-  }
-  return XR_LINKS_DB.find((l) => l.slug === slug) ?? null;
+  const normalized = slug.trim().toLowerCase();
+  return (
+    XR_LINKS_DB.find(
+      (item) => item.slug.toLowerCase() === normalized || item.id === slug
+    ) || null
+  );
 }
 
 export async function saveXRLinkToDB(record: XRLinkRecord): Promise<XRLinkRecord> {
-  if (isSupabaseAdminConfigured()) {
-    const row = toDbRow(record);
-    const { data, error } = await getSupabaseAdmin()
-      .from('experiences')
-      .upsert(row, { onConflict: 'slug' })
-      .select('*')
-      .single();
-    if (!error && data) return fromDbRow(data);
+  const idx = XR_LINKS_DB.findIndex((item) => item.id === record.id);
+  if (idx >= 0) {
+    XR_LINKS_DB[idx] = { ...record, updatedAt: new Date().toISOString() };
+    return XR_LINKS_DB[idx];
   }
-  const idx = XR_LINKS_DB.findIndex((l) => l.id === record.id || l.slug === record.slug);
-  if (idx >= 0) XR_LINKS_DB[idx] = record;
-  else XR_LINKS_DB.unshift(record);
+  XR_LINKS_DB.unshift(record);
   return record;
 }
 
-export async function deleteXRLinkFromDB(idOrSlug: string): Promise<boolean> {
-  if (isSupabaseAdminConfigured()) {
-    const { error } = await getSupabaseAdmin()
-      .from('experiences')
-      .delete()
-      .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`);
-    if (!error) return true;
-  }
-  const idx = XR_LINKS_DB.findIndex((l) => l.id === idOrSlug || l.slug === idOrSlug);
-  if (idx >= 0) {
-    XR_LINKS_DB.splice(idx, 1);
-    return true;
-  }
-  return false;
+export async function deleteXRLinkFromDB(id: string): Promise<boolean> {
+  const idx = XR_LINKS_DB.findIndex((item) => item.id === id);
+  if (idx < 0) return false;
+  XR_LINKS_DB.splice(idx, 1);
+  return true;
 }

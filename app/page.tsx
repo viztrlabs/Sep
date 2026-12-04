@@ -715,6 +715,7 @@ export default function HomePage() {
     'testimonials',
     'platform-process',
     'track-project',
+    'custom-blocks',
     'final-cta',
   ];
 
@@ -730,7 +731,7 @@ export default function HomePage() {
       ? [...orderedFromCMS, ...missingDefaults]
       : defaultSectionIds;
 
-  // Ensure industry-solutions sits immediately above testimonials if not explicitly ordered in CMS
+  // Ensure industry-solutions sits immediately above testimonials only when not explicitly ordered in CMS
   const activeSectionIds = (() => {
     if (configuredIds.has('industry-solutions')) return mergedSectionIds;
     const without = mergedSectionIds.filter((id) => id !== 'industry-solutions');

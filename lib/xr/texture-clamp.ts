@@ -1,50 +1,31 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 
-/**
- * Ensures an equirectangular or panorama texture does not exceed the WebGL
- * context's maxTextureSize. If oversized, downscales onto an offscreen canvas
- * and returns a THREE.CanvasTexture while disposing the original texture.
- */
 export function clampTextureToMaxGpuSize(
   texture: THREE.Texture,
-  renderer: THREE.WebGLRenderer
+  renderer?: THREE.WebGLRenderer | null,
+  maxAllowed: number = 4096
 ): THREE.Texture {
-  const maxTexSize = renderer.capabilities?.maxTextureSize || 4096;
-  const img = texture.image as
-    | { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number }
-    | undefined;
-
-  if (!img || typeof document === 'undefined') {
-    return texture;
+  if (!texture) return texture;
+  const gpuMax = renderer?.capabilities?.maxTextureSize || maxAllowed;
+  const limit = Math.min(gpuMax, maxAllowed);
+  const img = texture.image as HTMLImageElement | HTMLCanvasElement | undefined;
+  if (
+    typeof document !== 'undefined' &&
+    img &&
+    'width' in img &&
+    'height' in img &&
+    (img.width > limit || img.height > limit)
+  ) {
+    const scale = Math.min(limit / img.width, limit / img.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(img as CanvasImageSource, 0, 0, canvas.width, canvas.height);
+      texture.image = canvas;
+      texture.needsUpdate = true;
+    }
   }
-
-  const width = img.naturalWidth || img.width || 0;
-  const height = img.naturalHeight || img.height || 0;
-
-  if (width <= maxTexSize && height <= maxTexSize) {
-    return texture;
-  }
-
-  const scale = Math.min(maxTexSize / width, maxTexSize / height);
-  const targetW = Math.max(1, Math.floor(width * scale));
-  const targetH = Math.max(1, Math.floor(height * scale));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = targetW;
-  canvas.height = targetH;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return texture;
-  }
-
-  ctx.drawImage(texture.image as CanvasImageSource, 0, 0, targetW, targetH);
-  texture.dispose();
-
-  const clamped = new THREE.CanvasTexture(canvas);
-  clamped.colorSpace = THREE.SRGBColorSpace;
-  clamped.minFilter = THREE.LinearFilter;
-  clamped.magFilter = THREE.LinearFilter;
-  clamped.needsUpdate = true;
-  return clamped;
+  return texture;
 }

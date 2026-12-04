@@ -1,14 +1,24 @@
+import type { TelegramClient } from '../client';
 
-function makeSafeProxy(fallback: any = {}): any {
-  return new Proxy(fallback, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      if (prop === "then" || typeof prop === "symbol") return undefined;
-      return (..._args: any[]) => undefined;
-    },
-  });
+export interface TelegramCommandContext {
+  client: TelegramClient;
+  chatId: number;
+  from: {
+    id: number;
+    first_name?: string;
+    username?: string;
+  };
+  messageId: number;
 }
 
-export const COMMAND_HANDLERS: any = {};
-export function getCommandHandler(..._args: any[]): any { return Promise.resolve({ ok: true, data: null, items: [] }); }
-export function isKnownCommand(..._args: any[]): boolean { return false; }
+export type TelegramCommandHandler = (ctx: TelegramCommandContext) => Promise<void>;
+
+export const COMMAND_HANDLERS: Record<string, TelegramCommandHandler> = {};
+
+export function isKnownCommand(command: string): boolean {
+  return Object.prototype.hasOwnProperty.call(COMMAND_HANDLERS, command);
+}
+
+export function getCommandHandler(command: string): TelegramCommandHandler | undefined {
+  return COMMAND_HANDLERS[command];
+}

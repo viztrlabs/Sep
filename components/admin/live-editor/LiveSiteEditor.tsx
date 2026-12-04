@@ -34,6 +34,7 @@ import {
   Play,
   Heading,
   AlignJustify,
+  Palette,
 } from 'lucide-react';
 import {
   useSiteContentDraftStore,
@@ -50,9 +51,11 @@ import {
 import { useAppStore } from '@/lib/store';
 import MediaPickerModal from '@/components/admin/live-editor/MediaPickerModal';
 import CMSBuilderBlocks from '@/components/site/CMSBuilderBlocks';
+import HomepageSectionOrganizer from '@/components/admin/customizer/HomepageSectionOrganizer';
+import ThemeTokensPanel from '@/components/admin/customizer/ThemeTokensPanel';
 
 type DeviceMode = 'desktop' | 'tablet' | 'mobile';
-type EditorWorkspaceTab = 'builder' | 'sections' | 'layout';
+type EditorWorkspaceTab = 'builder' | 'theme' | 'layout' | 'sections';
 type PreviewSurface = 'canvas' | 'iframe';
 
 const DEVICE_WIDTH: Record<DeviceMode, string> = {
@@ -116,7 +119,7 @@ export default function LiveSiteEditor() {
   const selectedElement =
     pageElements.find((el) => el.id === selectedElementId) ?? pageElements[0] ?? null;
 
-  const sortedSections = cms.themeCustomization.sectionOrder;
+  const livePalette = cms.themeCustomization.colorPalette;
 
   const setPage = (id: string) => {
     setPageId(id);
@@ -395,6 +398,7 @@ export default function LiveSiteEditor() {
           {(
             [
               ['builder', 'Live Element & Text Builder', Sparkles],
+              ['theme', 'Theme Tokens & Accents', Palette],
               ['layout', 'Homepage Sections & Order', Layers],
               ['sections', 'Structured Page Fields', Type],
             ] as const
@@ -929,72 +933,18 @@ export default function LiveSiteEditor() {
             </>
           )}
 
+          {workspaceTab === 'theme' && (
+            <ThemeTokensPanel
+              compact
+              onTokensChanged={() => setReplayKey((k) => k + 1)}
+            />
+          )}
+
           {workspaceTab === 'layout' && (
-            <div className="rounded-xl bg-[#161A1E] border border-white/10 overflow-hidden">
-              <div className="px-4 py-3 border-b border-white/10">
-                <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-[#63D7E8]">
-                  Homepage Section Order &amp; Visibility
-                </h3>
-                <p className="text-[11px] text-zinc-400 mt-0.5">
-                  Toggle homepage sections on or off and reorder their vertical flow on the live site.
-                </p>
-              </div>
-              <div className="divide-y divide-white/8">
-                {sortedSections.map((sec, idx) => (
-                  <div
-                    key={sec.id}
-                    className="flex items-center justify-between px-4 py-2.5 hover:bg-white/[0.03]"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-[10px] font-mono text-zinc-500 w-5 tabular-nums">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <span
-                        className={`text-xs truncate ${
-                          sec.isVisible ? 'text-white font-medium' : 'text-zinc-500 line-through'
-                        }`}
-                      >
-                        {sec.name}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => cms.toggleSectionVisibility(sec.id)}
-                        aria-label={sec.isVisible ? `Hide ${sec.name}` : `Show ${sec.name}`}
-                        className="p-1.5 rounded text-zinc-400 hover:text-white cursor-pointer"
-                      >
-                        {sec.isVisible ? (
-                          <Eye className="w-3.5 h-3.5 text-[#63D7E8]" />
-                        ) : (
-                          <EyeOff className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => idx > 0 && cms.reorderSections(idx, idx - 1)}
-                        disabled={idx === 0}
-                        aria-label={`Move ${sec.name} up`}
-                        className="p-1.5 rounded text-zinc-400 hover:text-white disabled:opacity-25 cursor-pointer"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          idx < sortedSections.length - 1 && cms.reorderSections(idx, idx + 1)
-                        }
-                        disabled={idx === sortedSections.length - 1}
-                        aria-label={`Move ${sec.name} down`}
-                        className="p-1.5 rounded text-zinc-400 hover:text-white disabled:opacity-25 cursor-pointer"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <HomepageSectionOrganizer
+              compact
+              onLayoutChanged={() => setReplayKey((k) => k + 1)}
+            />
           )}
 
           {workspaceTab === 'sections' && (
@@ -1111,14 +1061,39 @@ export default function LiveSiteEditor() {
               style={{ width: DEVICE_WIDTH[device], maxWidth: '100%' }}
             >
               {previewSurface === 'canvas' ? (
-                <div className="rounded-xl border border-white/10 bg-[#101316] p-6 sm:p-8 min-h-[540px] space-y-6">
-                  <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                    <span className="text-xs font-mono uppercase tracking-[0.16em] text-[#63D7E8]">
+                <div
+                  className="rounded-xl border p-6 sm:p-8 min-h-[540px] space-y-6 transition-colors duration-200"
+                  style={{
+                    backgroundColor: livePalette.background || '#101316',
+                    borderColor: `${livePalette.primary || '#63D7E8'}35`,
+                    fontFamily: cms.themeCustomization.typography.bodyFont,
+                  }}
+                >
+                  <div
+                    className="flex items-center justify-between border-b pb-4"
+                    style={{ borderColor: `${livePalette.primary || '#63D7E8'}24` }}
+                  >
+                    <span
+                      className="text-xs font-mono uppercase tracking-[0.16em]"
+                      style={{ color: livePalette.primary || '#63D7E8' }}
+                    >
                       VizTR Live Showcase Block
                     </span>
-                    <span className="text-[11px] font-mono text-zinc-500">
-                      Click any block to inspect
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="px-2 py-0.5 rounded text-[10px] font-mono border"
+                        style={{
+                          color: livePalette.primary,
+                          borderColor: `${livePalette.accent}66`,
+                          backgroundColor: `${livePalette.accent}22`,
+                        }}
+                      >
+                        {livePalette.primary} · {livePalette.accent}
+                      </span>
+                      <span className="text-[11px] font-mono text-zinc-500">
+                        Click any block to inspect
+                      </span>
+                    </div>
                   </div>
                   <CMSBuilderBlocks
                     pageId={activeBuilderPageId}

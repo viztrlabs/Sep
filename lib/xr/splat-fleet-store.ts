@@ -1,6 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
-
 export interface SplatFleetRecord {
   id: string;
   slug: string;
@@ -9,89 +6,75 @@ export interface SplatFleetRecord {
   colliderUrl?: string;
   scale: number;
   projectId?: string;
-  format: 'spz' | 'ply' | 'splat' | 'sog';
+  format: 'spz' | 'ply' | 'sog' | 'splat';
   createdAt: string;
+  updatedAt: string;
 }
 
-const REGISTRY_PATH = path.join(process.cwd(), '.data', 'splats', 'registry.json');
-
-const DEFAULT_SPLATS: SplatFleetRecord[] = [
+const DEFAULT_RECORDS: SplatFleetRecord[] = [
   {
-    id: 'splat-obsidian-pavilion',
-    slug: 'obsidian-pavilion',
-    title: 'Obsidian Pavilion (SparkJS 2.0)',
-    splatUrl: 'https://huggingface.co/cakewalk/splat-data/resolve/main/train.splat',
+    id: 'splat-pavilion-01',
+    slug: 'pavilion-site',
+    title: 'VizTR Architectural Pavilion',
+    splatUrl: '/splats/pavilion-site.spz',
     scale: 1,
-    projectId: 'proj_smart_luxury_villa',
-    format: 'splat',
-    createdAt: '2026-12-03T12:00:00.000Z',
+    format: 'spz',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
   },
 ];
 
-export async function listSplatRecords(): Promise<SplatFleetRecord[]> {
-  try {
-    const raw = await fs.readFile(REGISTRY_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
-    }
-  } catch {
-    // Seed defaults if registry does not exist yet
-  }
-  await saveSplatRecords(DEFAULT_SPLATS);
-  return DEFAULT_SPLATS;
-}
+const memoryFleet = new Map<string, SplatFleetRecord>(
+  DEFAULT_RECORDS.map((r) => [r.id, r])
+);
 
-export async function saveSplatRecords(records: SplatFleetRecord[]): Promise<void> {
-  await fs.mkdir(path.dirname(REGISTRY_PATH), { recursive: true });
-  await fs.writeFile(REGISTRY_PATH, JSON.stringify(records, null, 2), 'utf8');
+export async function listSplatRecords(): Promise<SplatFleetRecord[]> {
+  return Array.from(memoryFleet.values()).sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
 }
 
 export async function getSplatBySlug(slug: string): Promise<SplatFleetRecord | null> {
-  const records = await listSplatRecords();
-  const key = slug.trim().toLowerCase();
-  return records.find((r) => r.slug.toLowerCase() === key || r.id.toLowerCase() === key) || null;
+  const normalized = slug.trim().toLowerCase();
+  for (const record of memoryFleet.values()) {
+    if (record.slug.toLowerCase() === normalized || record.id === slug) {
+      return record;
+    }
+  }
+  return null;
 }
 
-export async function upsertSplatRecord(
-  input: Omit<SplatFleetRecord, 'id' | 'createdAt'> & { id?: string }
-): Promise<SplatFleetRecord> {
-  const records = await listSplatRecords();
-  const cleanSlug = input.slug
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-|-$/g, '') || `splat-${Date.now()}`;
-
-  const existingIdx = records.findIndex(
-    (r) => r.slug.toLowerCase() === cleanSlug || (input.id && r.id === input.id)
-  );
+export async function upsertSplatRecord(input: {
+  id?: string;
+  slug: string;
+  title: string;
+  splatUrl: string;
+  colliderUrl?: string;
+  scale?: number;
+  projectId?: string;
+  format?: 'spz' | 'ply' | 'sog' | 'splat';
+}): Promise<SplatFleetRecord> {
+  const now = new Date().toISOString();
+  const existing =
+    (input.id ? memoryFleet.get(input.id) : null) ||
+    Array.from(memoryFleet.values()).find((r) => r.slug === input.slug);
 
   const record: SplatFleetRecord = {
-    id: input.id || (existingIdx >= 0 ? records[existingIdx].id : `splat-${Date.now()}`),
-    slug: cleanSlug,
+    id: existing?.id || input.id || `splat-${Date.now().toString(36)}`,
+    slug: input.slug,
     title: input.title,
     splatUrl: input.splatUrl,
-    colliderUrl: input.colliderUrl || undefined,
-    scale: Number.isFinite(input.scale) && input.scale > 0 ? input.scale : 1,
-    projectId: input.projectId || undefined,
+    colliderUrl: input.colliderUrl,
+    scale: input.scale ?? 1,
+    projectId: input.projectId,
     format: input.format || 'spz',
-    createdAt: existingIdx >= 0 ? records[existingIdx].createdAt : new Date().toISOString(),
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
   };
-
-  if (existingIdx >= 0) {
-    records[existingIdx] = record;
-  } else {
-    records.unshift(record);
-  }
-  await saveSplatRecords(records);
+  memoryFleet.set(record.id, record);
   return record;
 }
 
-export async function deleteSplatRecord(idOrSlug: string): Promise<boolean> {
-  const records = await listSplatRecords();
-  const key = idOrSlug.toLowerCase();
-  const next = records.filter((r) => r.id.toLowerCase() !== key && r.slug.toLowerCase() !== key);
-  if (next.length === records.length) return false;
-  await saveSplatRecords(next);
-  return true;
+export async function deleteSplatRecord(id: string): Promise<boolean> {
+  return memoryFleet.delete(id);
 }

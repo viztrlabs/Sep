@@ -3,45 +3,27 @@ export interface TourScope {
   slug?: string;
   experienceId?: string;
   projectId?: string;
-  title?: string;
   ownerId?: string;
+  title?: string;
 }
 
-export interface ParsedTourParams {
+export function parseTourParams(searchParams: URLSearchParams): {
   scope: TourScope;
   isPublic: boolean;
-}
-
-function cleanParam(value: string | null | undefined, maxLen = 128): string | undefined {
-  if (!value) return undefined;
-  const trimmed = value.trim().slice(0, maxLen);
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-export function parseTourParams(searchParams: URLSearchParams | Record<string, string | undefined>): ParsedTourParams {
-  const get = (key: string): string | undefined => {
-    if (searchParams instanceof URLSearchParams) {
-      return cleanParam(searchParams.get(key));
-    }
-    return cleanParam(searchParams?.[key]);
-  };
-
-  const tourParam = get('tour') || get('tourId') || get('id') || get('slug');
-  const experienceId = get('experience') || get('experienceId');
-  const projectId = get('project') || get('projectId');
-  const title = get('title');
-  const publicFlag = get('public');
-
-  const scope: TourScope = {
-    tourId: tourParam,
-    slug: tourParam,
-    experienceId,
-    projectId,
-    title,
-  };
+} {
+  const tour = searchParams.get('tour') || searchParams.get('tourId') || searchParams.get('id') || undefined;
+  const slug = searchParams.get('slug') || undefined;
+  const experienceId = searchParams.get('experience') || searchParams.get('experienceId') || undefined;
+  const projectId = searchParams.get('project') || searchParams.get('projectId') || undefined;
+  const isPublic = searchParams.get('public') === '1' || searchParams.get('public') === 'true';
 
   return {
-    scope,
-    isPublic: publicFlag === '1' || publicFlag === 'true',
+    scope: {
+      tourId: tour,
+      slug: slug || tour,
+      experienceId,
+      projectId,
+    },
+    isPublic,
   };
 }

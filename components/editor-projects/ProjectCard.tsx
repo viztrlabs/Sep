@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { motion } from 'motion/react';
 
 export interface Project {
     id: number | string;
@@ -51,7 +52,11 @@ export default function ProjectCard({ project, onOpen, onDelete }: ProjectCardPr
     const bgColor = colors[project.name.length % colors.length];
 
     return (
-        <div className="group relative rounded-xl border border-white/[0.08] bg-[#111638] hover:border-[#D4A843]/40 transition-all duration-200 overflow-hidden">
+        <motion.div
+            whileHover={{ y: -4 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+            className="group relative rounded-xl border border-white/[0.08] bg-[#111638] hover:border-[#D4A843]/40 hover:shadow-lg hover:shadow-black/30 transition-colors duration-200 overflow-hidden"
+        >
             <div
                 className="h-32 flex items-center justify-center text-4xl font-bold text-white/20"
                 style={{ background: `linear-gradient(135deg, ${bgColor}22, ${bgColor}44)` }}
@@ -96,6 +101,6 @@ export default function ProjectCard({ project, onOpen, onDelete }: ProjectCardPr
                     </div>
                 </div>
             </div>
-        </div>
+        </motion.div>
     );
 }

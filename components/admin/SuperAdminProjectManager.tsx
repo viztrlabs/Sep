@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
+import { motion } from 'motion/react';
 import {
   Shield,
   Plus,
@@ -265,14 +266,16 @@ export default function SuperAdminProjectManager({
             {filteredProjects.map((proj) => {
               const isSelected = selectedProject?.id === proj.id;
               return (
-                <div
+                <motion.div
                   key={proj.id}
+                  whileHover={{ y: -3 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                   onClick={() => {
                     setSelectedProject(proj);
                     setIsEditing(false);
                     setIsCreating(false);
                   }}
-                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-3 hover:shadow-md ${
                     isSelected
                       ? 'bg-[#131314] border-[#dbfcff] ring-1 ring-[#dbfcff]/40'
                       : 'bg-[#131314]/60 border-[#353436] hover:border-[#71717A]'
@@ -325,7 +328,7 @@ export default function SuperAdminProjectManager({
                       {proj.progress}%
                     </div>
                   </div>
-                </div>
+                </motion.div>
               );
             })}
           </div>

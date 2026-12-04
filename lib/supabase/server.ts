@@ -1,11 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { cookies } from 'next/headers';
 
-/**
- * Server-side Supabase client reading/writing auth session cookies via Next.js `cookies()`.
- * Safe for Server Components, Route Handlers, and Server Actions.
- */
 export async function createClient(): Promise<SupabaseClient | null> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key =
@@ -17,7 +13,6 @@ export async function createClient(): Promise<SupabaseClient | null> {
   }
 
   const cookieStore = await cookies();
-
   return createServerClient(url, key, {
     cookies: {
       getAll() {
@@ -29,7 +24,7 @@ export async function createClient(): Promise<SupabaseClient | null> {
             cookieStore.set(name, value, options);
           });
         } catch {
-          // Called inside a Server Component where cookie mutation is handled by middleware.
+          // Called from Server Component where cookie mutation is disallowed
         }
       },
     },
