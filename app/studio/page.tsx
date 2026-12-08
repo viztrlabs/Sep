@@ -55,11 +55,11 @@ export default function StudioHubPage() {
   return (
     <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]">
       {/* HERO */}
-      <section className="relative w-full min-h-[78vh] flex items-end overflow-hidden bg-[#0A0D10] text-[#F3F0E9] pt-28 pb-16 sm:pb-20">
+      <section className="relative w-full min-h-[100dvh] flex items-end overflow-hidden bg-[#0A0D10] text-[#F3F0E9] pt-28 pb-16 sm:pb-20">
         <div className="absolute inset-0 z-0">
           <Image
             src="/images/viztr/studio-exterior.jpg"
-            alt="VizTR Studio Architectural CGI"
+            alt="VizTR Studio Architectural Visualization"
             fill
             priority
             sizes="100vw"
@@ -82,15 +82,15 @@ export default function StudioHubPage() {
             <div className="flex flex-wrap items-center gap-x-2.5 text-xs font-mono text-[#D5DDE3]">
               <span className="text-[#63D7E8] font-semibold">VizTR Studio</span>
               <span className="text-white/35">·</span>
-              <span>2 Core Services · Still Renders &amp; Walkthrough &amp; Animation</span>
+              <span>Still Renders &amp; Architectural Walkthroughs</span>
             </div>
 
             <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.06] text-[#F3F0E9]">
-              Exterior &amp; Interior Still Renders and Architectural Motion
+              Exterior &amp; Interior Still Renders and Architectural Walkthroughs
             </h1>
 
             <p className="text-base sm:text-lg text-[#D5DDE3] leading-relaxed max-w-2xl">
-              From tactile interior materiality and monumental exterior still renders to eye-level architectural walkthroughs and 4K cinema animations—crafted for developers, architects, and hospitality brands.
+              From natural interior lighting and exterior still photography to guided room-to-room walkthrough films—crafted for developers, architects, and hospitality brands.
             </p>
 
             <div className="pt-2 flex flex-wrap items-center gap-3.5">

@@ -56,8 +56,7 @@ export default function TourShowcaseFleet() {
   }, [loadFleet]);
 
   const getEmbedSnippet = (slug: string) => {
-    const embedUrl = buildPublicHttpsUrl(`/virtual-tour/${encodeURIComponent(slug)}`);
-    return `<iframe src="${embedUrl}" width="100%" height="600" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
+    return buildPublicHttpsUrl(`/virtual-tour/${encodeURIComponent(slug)}`);
   };
 
   const handleCopyEmbed = () => {

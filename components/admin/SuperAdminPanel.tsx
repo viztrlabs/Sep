@@ -14,6 +14,7 @@ import {
   SystemHealthLog
 } from '@/lib/super-admin-store';
 import { useAppStore } from '@/lib/store';
+import { useFrontendData } from '@/components/providers/FrontendDataProvider';
 import AIModelSettings from './AIModelSettings';
 import GA4CredentialsTab from './GA4CredentialsTab';
 import GTMSettingsTab from './GTMSettingsTab';
@@ -71,7 +72,7 @@ import {
   Tag
 } from 'lucide-react';
 
-type SuperAdminTab =
+export type SuperAdminTab =
   | 'users'
   | 'analytics'
   | 'revenue'
@@ -86,17 +87,24 @@ interface SuperAdminPanelProps {
   currentRoleView?: UserRole;
   onSwitchRoleView?: (role: UserRole) => void;
   initialTab?: SuperAdminTab;
+  embedded?: boolean;
+  visibleTabs?: SuperAdminTab[];
+  externalSearch?: string;
 }
 
 export default function SuperAdminPanel({
-  currentRoleView = 'super_admin',
-  onSwitchRoleView,
-  initialTab = 'users'
+  initialTab = 'users',
+  embedded = false,
+  visibleTabs,
+  externalSearch = '',
 }: SuperAdminPanelProps) {
   const { showToast } = useAppStore();
+  const { toggleFeatureFlag: syncFrontendFeatureFlag } = useFrontendData();
   const superAdmin = useSuperAdminStore();
 
   const [activeTab, setActiveTab] = useState<SuperAdminTab>(initialTab);
+  const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
+  const [confirmResetFlags, setConfirmResetFlags] = useState(false);
 
   // Sync initialTab when it changes from outside
   useEffect(() => {
@@ -206,43 +214,60 @@ export default function SuperAdminPanel({
     showToast(`Copied ${label} to clipboard!`, 'success');
   };
 
-  // Filtered Users
+  // Filtered Users (null-safe)
   const filteredUsers = useMemo(() => {
-    return superAdmin.users.filter((user) => {
+    const query = String(userSearch || externalSearch || '').trim().toLowerCase();
+    return (superAdmin.users || []).filter((user) => {
       const matchesSearch =
-        user.name.toLowerCase().includes(userSearch.toLowerCase()) ||
-        user.email.toLowerCase().includes(userSearch.toLowerCase()) ||
-        user.department.toLowerCase().includes(userSearch.toLowerCase()) ||
-        (user.company && user.company.toLowerCase().includes(userSearch.toLowerCase()));
-      const matchesRole = roleFilter === 'ALL' || user.role === roleFilter;
-      const matchesStatus = statusFilter === 'ALL' || user.status === statusFilter;
+        !query ||
+        String(user?.name ?? '').toLowerCase().includes(query) ||
+        String(user?.email ?? '').toLowerCase().includes(query) ||
+        String(user?.department ?? '').toLowerCase().includes(query) ||
+        String(user?.company ?? '').toLowerCase().includes(query) ||
+        String(user?.role ?? '').toLowerCase().includes(query);
+      const matchesRole =
+        roleFilter === 'ALL' ||
+        String(user?.role ?? '').toLowerCase() === String(roleFilter).toLowerCase();
+      const matchesStatus =
+        statusFilter === 'ALL' ||
+        String(user?.status ?? '').toLowerCase() === String(statusFilter).toLowerCase();
       return matchesSearch && matchesRole && matchesStatus;
     });
-  }, [superAdmin.users, userSearch, roleFilter, statusFilter]);
+  }, [superAdmin.users, userSearch, externalSearch, roleFilter, statusFilter]);
 
-  // Filtered Feature Toggles
+  // Filtered Feature Toggles (null-safe)
   const filteredFeatures = useMemo(() => {
-    return superAdmin.featureToggles.filter((f) => {
+    const query = String(featureSearch || externalSearch || '').trim().toLowerCase();
+    return (superAdmin.featureToggles || []).filter((f) => {
+      const displayName = String(f?.name ?? f?.label ?? '').toLowerCase();
+      const keyStr = String(f?.key ?? '').toLowerCase();
+      const descStr = String(f?.description ?? '').toLowerCase();
       const matchesSearch =
-        f.name.toLowerCase().includes(featureSearch.toLowerCase()) ||
-        f.key.toLowerCase().includes(featureSearch.toLowerCase()) ||
-        f.description.toLowerCase().includes(featureSearch.toLowerCase());
-      const matchesCat = featureCategory === 'ALL' || f.category === featureCategory;
+        !query ||
+        displayName.includes(query) ||
+        keyStr.includes(query) ||
+        descStr.includes(query);
+      const matchesCat = featureCategory === 'ALL' || String(f?.category ?? '') === featureCategory;
       return matchesSearch && matchesCat;
     });
-  }, [superAdmin.featureToggles, featureSearch, featureCategory]);
+  }, [superAdmin.featureToggles, featureSearch, externalSearch, featureCategory]);
 
-  // Filtered System Logs
+  // Filtered System Logs (null-safe)
   const filteredLogs = useMemo(() => {
-    return superAdmin.systemLogs.filter((log) => {
-      const matchesLevel = logLevelFilter === 'ALL' || log.level === logLevelFilter.toLowerCase();
+    const query = String(logSearch || externalSearch || '').trim().toLowerCase();
+    const logs = superAdmin.systemLogs || superAdmin.healthLogs || [];
+    return logs.filter((log) => {
+      const matchesLevel =
+        logLevelFilter === 'ALL' ||
+        String(log?.level ?? '').toLowerCase() === String(logLevelFilter).toLowerCase();
       const matchesSearch =
-        log.message.toLowerCase().includes(logSearch.toLowerCase()) ||
-        log.service.toLowerCase().includes(logSearch.toLowerCase()) ||
-        (log.details && log.details.toLowerCase().includes(logSearch.toLowerCase()));
+        !query ||
+        String(log?.message ?? '').toLowerCase().includes(query) ||
+        String(log?.service ?? '').toLowerCase().includes(query) ||
+        String(log?.details ?? '').toLowerCase().includes(query);
       return matchesLevel && matchesSearch;
     });
-  }, [superAdmin.systemLogs, logLevelFilter, logSearch]);
+  }, [superAdmin.systemLogs, superAdmin.healthLogs, logLevelFilter, logSearch, externalSearch]);
 
   // Handle Add User
   const handleCreateUser = (e: React.FormEvent) => {
@@ -285,35 +310,41 @@ export default function SuperAdminPanel({
     showToast(`Updated user role to [${newRole}].`, 'success');
   };
 
-  // Helper badge for role
+  // Helper badge for role (VizTR Obsidian Charcoal & Cyan theme)
   const getRoleBadge = (role: UserRole) => {
     switch (role) {
       case 'super_admin':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-500/10 text-purple-400 border border-purple-500/30">
-            <Shield className="w-3 h-3 text-purple-400" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-[#dbfcff]/10 text-[#dbfcff] border border-[#dbfcff]/30">
+            <Shield className="w-3 h-3 text-[#dbfcff]" />
             SUPER ADMIN
           </span>
         );
       case 'admin':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#dbfcff]/10 text-[#dbfcff] border border-[#dbfcff]/30">
-            <Zap className="w-3 h-3 text-[#dbfcff]" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-[#63D7E8]/10 text-[#63D7E8] border border-[#63D7E8]/30">
+            <Zap className="w-3 h-3 text-[#63D7E8]" />
             STUDIO ADMIN
           </span>
         );
       case 'user':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-sky-500/10 text-sky-400 border border-sky-500/30">
-            <Users className="w-3 h-3 text-sky-400" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-sky-500/10 text-sky-300 border border-sky-500/30">
+            <Users className="w-3 h-3 text-sky-300" />
             3D ARTIST / USER
           </span>
         );
       case 'client':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
-            <Building className="w-3 h-3 text-amber-400" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/30">
+            <Building className="w-3 h-3 text-amber-300" />
             VIP CLIENT
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-[#131314] text-[#A1A1AA] border border-[#353436]">
+            {String(role || 'member').toUpperCase()}
           </span>
         );
     }
@@ -323,158 +354,142 @@ export default function SuperAdminPanel({
     switch (status) {
       case 'active':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             Active
           </span>
         );
       case 'invited':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/30">
             <Clock className="w-3 h-3" />
             Invite Pending
           </span>
         );
       case 'suspended':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-500/10 text-rose-400 border border-rose-500/30">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/30">
             <X className="w-3 h-3" />
             Suspended
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-zinc-800 text-zinc-400">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-[#131314] text-[#A1A1AA] border border-[#353436]">
             Inactive
           </span>
         );
     }
   };
 
+  const allTabs: Array<{
+    id: SuperAdminTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    count?: number;
+  }> = [
+    { id: 'users', label: 'Admins & Users', icon: Users, count: superAdmin.users.length },
+    { id: 'analytics', label: 'System Analytics', icon: BarChart3 },
+    { id: 'revenue', label: 'Revenue & MRR', icon: DollarSign },
+    { id: 'feature-toggles', label: 'Feature Switchboard', icon: SlidersHorizontal, count: superAdmin.featureToggles.length },
+    { id: 'system-health', label: 'System Health & Logs', icon: Activity, count: superAdmin.systemLogs.length },
+    { id: 'permissions-matrix', label: 'RBAC Matrix', icon: Lock },
+    { id: 'model-settings', label: 'AI Models', icon: Zap },
+    { id: 'ga4-credentials', label: 'GA4 Credentials', icon: Key, count: superAdmin.ga4Credentials ? 1 : 0 },
+    { id: 'gtm-settings', label: 'Tag Manager', icon: Tag, count: superAdmin.gtmSettings?.enabled ? 1 : 0 },
+  ];
+
+  const tabsToRender = visibleTabs
+    ? allTabs.filter((t) => visibleTabs.includes(t.id))
+    : allTabs;
+
   return (
     <div className="space-y-6" id="super-admin-panel-root">
-      {/* 1. TOP SUPER ADMIN HEADER & ROLE PREVIEW SWITCHBOARD */}
-      <div className="p-5 rounded-2xl bg-gradient-to-r from-[#201f20] via-[#14151C] to-[#101014] border border-[#353436] shadow-2xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-purple-600/5 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/3 w-64 h-64 bg-[#dbfcff]/5 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-400 shadow-md">
-                <Shield className="w-4 h-4" />
+      {/* 1. CLEAN SUPER ADMIN HEADER (NO DUPLICATE PERSONA SWITCHER) */}
+      {!embedded && (
+        <div className="p-5 rounded-xl bg-[#201f20] border border-[#353436]">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="w-8 h-8 rounded-lg bg-[#131314] border border-[#dbfcff]/30 flex items-center justify-center text-[#dbfcff]">
+                  <Shield className="w-4 h-4" />
+                </div>
+                <h2 className="text-lg sm:text-xl font-bold font-display text-white tracking-tight">
+                  Super Admin Governance &amp; Infrastructure
+                </h2>
+                <span className="px-2 py-0.5 rounded-md bg-[#dbfcff]/10 border border-[#dbfcff]/30 text-[#dbfcff] text-[10px] font-mono font-semibold uppercase tracking-wider">
+                  Full Authority
+                </span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-bold font-display text-white tracking-tight">
-                Super Admin Governance & Infrastructure
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-purple-500/20 border border-purple-500/40 text-purple-300 text-[10px] font-mono font-bold uppercase tracking-wider">
-                ROOT PRIVILEGES ACTIVE
-              </span>
-            </div>
-            <p className="text-xs text-[#A1A1AA] max-w-3xl">
-              Central command console for full-spectrum user RBAC management, monthly recurring revenue telemetry, XR World runtime governance, feature switchboard, and live diagnostic health.
-            </p>
-          </div>
-
-          {/* Global Actions & Role-Specific View Switcher */}
-          <div className="flex items-center gap-3 flex-wrap">
-            {/* Role View Switcher */}
-            <div className="flex items-center gap-2 p-1 rounded-xl bg-[#131314] border border-[#353436]">
-              <span className="text-[10px] font-mono font-bold text-[#71717A] px-2 uppercase">
-                Active View:
-              </span>
-              {(['super_admin', 'admin', 'user', 'client'] as UserRole[]).map((r) => (
-                <button
-                  key={r}
-                  onClick={() => {
-                    if (onSwitchRoleView) onSwitchRoleView(r);
-                    showToast(`Switched active preview role to ${r}`, 'info');
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold transition-all cursor-pointer ${
-                    currentRoleView === r
-                      ? 'bg-purple-600 text-white shadow-sm'
-                      : 'text-[#A1A1AA] hover:text-white hover:bg-[#353436]'
-                  }`}
-                >
-                  {r === 'super_admin'
-                    ? 'Super Admin'
-                    : r === 'admin'
-                    ? 'Studio Admin'
-                    : r === 'user'
-                    ? '3D Artist'
-                    : 'VIP Client'}
-                </button>
-              ))}
+              <p className="text-xs text-[#A1A1AA] max-w-3xl">
+                Central console for team RBAC governance, recurring revenue telemetry, unified feature switchboard, and diagnostic health.
+              </p>
             </div>
 
-            <button
-              onClick={() => {
-                superAdmin.toggleLiveSimulation();
-                showToast(
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  superAdmin.toggleLiveSimulation();
+                  showToast(
+                    superAdmin.isLiveSimulationActive
+                      ? 'Paused live GPU telemetry simulation'
+                      : 'Resumed real-time GPU telemetry simulation',
+                    'info'
+                  );
+                }}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   superAdmin.isLiveSimulationActive
-                    ? 'Paused live GPU telemetry simulation'
-                    : 'Resumed real-time GPU telemetry simulation',
-                  'info'
-                );
-              }}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-                superAdmin.isLiveSimulationActive
-                  ? 'bg-emerald-950/60 border-emerald-800 text-emerald-400'
-                  : 'bg-[#353436]/70 border-[#3F3F46] text-zinc-400'
-              }`}
-              title="Toggle simulated telemetry data feed"
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  superAdmin.isLiveSimulationActive ? 'bg-emerald-400 animate-ping' : 'bg-zinc-500'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                    : 'bg-[#131314] border-[#353436] text-[#A1A1AA] hover:text-white'
                 }`}
-              />
-              <span>{superAdmin.isLiveSimulationActive ? 'Live Telemetry ON' : 'Telemetry Paused'}</span>
-            </button>
+                title="Toggle simulated telemetry data feed"
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    superAdmin.isLiveSimulationActive ? 'bg-emerald-400' : 'bg-[#71717A]'
+                  }`}
+                />
+                <span>{superAdmin.isLiveSimulationActive ? 'Live Telemetry ON' : 'Telemetry Paused'}</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* 2. SUB-NAVIGATION TABS */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-[#353436] scrollbar-thin">
-        {[
-          { id: 'users', label: 'Admins & Users', icon: Users, count: superAdmin.users.length },
-          { id: 'analytics', label: 'System Analytics', icon: BarChart3 },
-          { id: 'revenue', label: 'Revenue & MRR Tracking', icon: DollarSign },
-          { id: 'feature-toggles', label: 'Feature Switchboard', icon: SlidersHorizontal, count: superAdmin.featureToggles.length },
-          { id: 'system-health', label: 'Global Health & Error Logs', icon: Activity, count: superAdmin.systemLogs.length },
-          { id: 'permissions-matrix', label: 'RBAC Permissions Matrix', icon: Lock },
-          { id: 'model-settings', label: 'AI Models & Providers', icon: Zap },
-          { id: 'ga4-credentials', label: 'GA4 Credentials', icon: Key, count: superAdmin.ga4Credentials ? 1 : 0 },
-          { id: 'gtm-settings', label: 'Google Tag Manager', icon: Tag, count: superAdmin.gtmSettings?.isEnabled ? 1 : 0 },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as SuperAdminTab)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-mono font-bold transition-all shrink-0 cursor-pointer ${
-                isActive
-                  ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-500/20'
-                  : 'bg-[#201f20] text-[#A1A1AA] hover:text-white hover:bg-[#353436] border border-[#353436]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{tab.label}</span>
-              {typeof tab.count === 'number' && (
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-[#353436] text-[#A1A1AA]'
-                  }`}
-                >
-                  {tab.count}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {/* 2. SUB-NAVIGATION TABS (ONLY WHEN MULTIPLE TABS ARE VISIBLE) */}
+      {tabsToRender.length > 1 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-[#353436]">
+          {tabsToRender.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer border ${
+                  isActive
+                    ? 'bg-[#dbfcff] text-[#131314] border-[#dbfcff]'
+                    : 'bg-[#201f20] text-[#A1A1AA] hover:text-white hover:bg-[#131314] border-[#353436]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+                {typeof tab.count === 'number' && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums ${
+                      isActive ? 'bg-[#131314]/15 text-[#131314]' : 'bg-[#131314] text-[#A1A1AA]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* 3. TAB CONTENT VIEWS */}
       <AnimatePresence mode="wait" initial={false}>
@@ -500,10 +515,11 @@ export default function SuperAdminPanel({
                   placeholder="Search users by name, email, department, company..."
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-purple-500 font-mono"
+                  className="w-full pl-9 pr-4 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff] font-mono"
                 />
                 {userSearch && (
                   <button
+                    type="button"
                     onClick={() => setUserSearch('')}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-white cursor-pointer"
                   >
@@ -518,20 +534,20 @@ export default function SuperAdminPanel({
               <select
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-zinc-300 font-mono focus:outline-none focus:border-purple-500 cursor-pointer"
+                className="px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-[#e5e2e3] font-mono focus:outline-none focus:border-[#dbfcff] cursor-pointer"
               >
                 <option value="ALL">All Roles ({superAdmin.users.length})</option>
-                <option value="SUPER_ADMIN">Super Admins</option>
-                <option value="ADMIN">Studio Admins</option>
-                <option value="USER">3D Artists / Users</option>
-                <option value="CLIENT">VIP Clients</option>
+                <option value="super_admin">Super Admins</option>
+                <option value="admin">Studio Admins</option>
+                <option value="user">3D Artists / Users</option>
+                <option value="client">VIP Clients</option>
               </select>
 
               {/* Status filter */}
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-zinc-300 font-mono focus:outline-none focus:border-purple-500 cursor-pointer"
+                className="px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-[#e5e2e3] font-mono focus:outline-none focus:border-[#dbfcff] cursor-pointer"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="active">Active</option>
@@ -541,10 +557,11 @@ export default function SuperAdminPanel({
 
               {/* Add User Button */}
               <button
+                type="button"
                 onClick={() => setIsAddUserModalOpen(true)}
-                className="px-3.5 py-2 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
+                className="px-3.5 py-2 rounded-lg bg-[#dbfcff] hover:bg-[#63D7E8] text-[#131314] text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>Add Admin / User</span>
               </button>
             </div>
@@ -595,12 +612,13 @@ export default function SuperAdminPanel({
                               <div className="font-bold text-white font-display flex items-center gap-1.5">
                                 <span>{user.name}</span>
                                 {user.role === 'super_admin' && (
-                                  <Shield className="w-3.5 h-3.5 text-purple-400 inline" />
+                                  <Shield className="w-3.5 h-3.5 text-[#dbfcff] inline" />
                                 )}
                               </div>
                               <div className="text-[11px] text-[#A1A1AA] font-mono flex items-center gap-1">
                                 <span>{user.email}</span>
                                 <button
+                                  type="button"
                                   onClick={() => handleCopy(user.email, 'email')}
                                   className="opacity-0 group-hover:opacity-100 hover:text-white transition-opacity cursor-pointer"
                                   title="Copy Email"
@@ -621,7 +639,7 @@ export default function SuperAdminPanel({
                               <select
                                 value={user.role}
                                 onChange={(e) => handleRoleQuickChange(user.id, e.target.value as UserRole)}
-                                className="text-[10px] font-mono bg-[#131314] border border-[#353436] rounded px-1.5 py-0.5 text-zinc-300 focus:outline-none focus:border-purple-500 cursor-pointer"
+                                className="text-[10px] font-mono bg-[#131314] border border-[#353436] rounded px-1.5 py-0.5 text-[#e5e2e3] focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                                 title="Change User Role"
                               >
                                 <option value="super_admin">Promote: SUPER_ADMIN</option>
@@ -706,18 +724,37 @@ export default function SuperAdminPanel({
                               {user.status === 'suspended' ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
                             </button>
 
-                            <button
-                              onClick={() => {
-                                if (confirm(`Are you sure you want to permanently delete user "${user.name}" (${user.email})?`)) {
-                                  superAdmin.deleteUser(user.id);
-                                  showToast(`Permanently removed user ${user.name}.`, 'info');
-                                }
-                              }}
-                              className="p-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900/80 border border-rose-800/80 text-rose-300 transition-colors cursor-pointer"
-                              title="Delete User"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {confirmDeleteUserId === user.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    superAdmin.deleteUser(user.id);
+                                    setConfirmDeleteUserId(null);
+                                    showToast(`Removed user ${user.name}.`, 'info');
+                                  }}
+                                  className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-mono font-bold cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteUserId(null)}
+                                  className="px-2 py-1 rounded bg-[#353436] text-[#A1A1AA] hover:text-white text-[10px] font-mono cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteUserId(user.id)}
+                                className="p-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900/80 border border-rose-800/80 text-rose-300 transition-colors cursor-pointer"
+                                title="Delete User"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -728,17 +765,17 @@ export default function SuperAdminPanel({
             </div>
 
             {/* Table Footer Count */}
-            <div className="p-3.5 bg-[#131314] border-t border-[#353436] flex items-center justify-between text-xs font-mono text-[#A1A1AA]">
-              <div>
+            <div className="p-3.5 bg-[#131314] border-t border-[#353436] flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#A1A1AA]">
+              <div className="tabular-nums">
                 Showing {filteredUsers.length} of {superAdmin.users.length} registered accounts
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-4 flex-wrap tabular-nums">
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-purple-400" />
+                  <span className="w-2 h-2 rounded-full bg-[#dbfcff]" />
                   Super Admins: {superAdmin.users.filter((u) => u.role === 'super_admin').length}
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#dbfcff]" />
+                  <span className="w-2 h-2 rounded-full bg-[#63D7E8]" />
                   Admins: {superAdmin.users.filter((u) => u.role === 'admin').length}
                 </span>
                 <span className="flex items-center gap-1.5">
@@ -1125,7 +1162,7 @@ export default function SuperAdminPanel({
                   placeholder="Filter feature flags & kill-switches..."
                   value={featureSearch}
                   onChange={(e) => setFeatureSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-purple-500 font-mono"
+                  className="w-full pl-9 pr-4 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff] font-mono"
                 />
               </div>
             </div>
@@ -1134,29 +1171,48 @@ export default function SuperAdminPanel({
               <select
                 value={featureCategory}
                 onChange={(e) => setFeatureCategory(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-zinc-300 font-mono focus:outline-none focus:border-purple-500 cursor-pointer"
+                className="px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs text-[#e5e2e3] font-mono focus:outline-none focus:border-[#dbfcff] cursor-pointer"
               >
                 <option value="ALL">All Categories</option>
-                <option value="xr">Spatial WebXR & AR</option>
+                <option value="xr">Spatial WebXR &amp; AR</option>
                 <option value="rendering">Studio Rendering &amp; VizSplat</option>
-                <option value="ai">Gemini AI Features</option>
                 <option value="storage">Multi-Cloud Storage</option>
-                <option value="security">Security & 2FA</option>
+                <option value="security">Security &amp; 2FA</option>
+                <option value="communications">Communications</option>
                 <option value="core">Core Platform</option>
               </select>
 
-              <button
-                onClick={() => {
-                  if (confirm('Reset all feature flags to initial factory defaults?')) {
-                    superAdmin.resetFeatureToggles();
-                    showToast('Reset all feature toggles to factory state.', 'info');
-                  }
-                }}
-                className="px-3 py-2 rounded-lg bg-[#353436] hover:bg-[#3F3F46] text-zinc-300 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Reset Defaults</span>
-              </button>
+              {confirmResetFlags ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      superAdmin.resetFeatureToggles();
+                      setConfirmResetFlags(false);
+                      showToast('Reset all feature toggles to factory state.', 'info');
+                    }}
+                    className="px-3 py-2 rounded-lg bg-[#dbfcff] text-[#131314] text-xs font-mono font-bold cursor-pointer"
+                  >
+                    Confirm Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetFlags(false)}
+                    className="px-2.5 py-2 rounded-lg bg-[#131314] border border-[#353436] text-[#A1A1AA] hover:text-white text-xs font-mono cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetFlags(true)}
+                  className="px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] hover:border-[#dbfcff]/40 text-[#A1A1AA] hover:text-white text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Reset Defaults</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1165,39 +1221,48 @@ export default function SuperAdminPanel({
             {filteredFeatures.map((toggle) => (
               <div
                 key={toggle.key}
-                className={`p-5 rounded-2xl border transition-all space-y-3 flex flex-col justify-between ${
+                className={`p-5 rounded-xl border transition-colors space-y-3 flex flex-col justify-between ${
                   toggle.enabled
-                    ? 'bg-gradient-to-br from-[#201f20] via-[#14151C] to-[#131314] border-[#353436] hover:border-purple-500/50'
-                    : 'bg-[#131314] border-zinc-800 opacity-70'
+                    ? 'bg-[#201f20] border-[#353436] hover:border-[#dbfcff]/40'
+                    : 'bg-[#131314] border-[#353436]/80 opacity-80'
                 }`}
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <h4 className="font-bold text-white text-sm font-display">{toggle.name}</h4>
-                        <span className="px-2 py-0.2 rounded text-[9px] font-mono uppercase bg-[#353436] text-[#A1A1AA]">
-                          {toggle.category}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="font-bold text-white text-sm font-display">
+                          {toggle.name || toggle.label || toggle.key}
+                        </h4>
+                        <span className="px-2 py-0.5 rounded text-[9px] font-mono uppercase bg-[#131314] border border-[#353436] text-[#A1A1AA]">
+                          {toggle.category || 'general'}
                         </span>
                       </div>
-                      <p className="text-xs text-[#A1A1AA] leading-relaxed">{toggle.description}</p>
+                      <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                        {toggle.description || 'No description configured.'}
+                      </p>
                     </div>
 
                     {/* Master Switch */}
                     <button
+                      type="button"
+                      role="switch"
+                      aria-checked={toggle.enabled}
                       onClick={() => {
-                        superAdmin.toggleFeature(toggle.key);
+                        const next = !toggle.enabled;
+                        void superAdmin.toggleFeature(toggle.key, next);
+                        syncFrontendFeatureFlag(toggle.key);
                         showToast(
-                          `${toggle.name} is now ${!toggle.enabled ? 'ENABLED' : 'DISABLED'}.`,
-                          !toggle.enabled ? 'success' : 'info'
+                          `${toggle.name || toggle.label || toggle.key} is now ${next ? 'ENABLED' : 'DISABLED'}.`,
+                          next ? 'success' : 'info'
                         );
                       }}
                       className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                        toggle.enabled ? 'bg-purple-600' : 'bg-[#353436]'
+                        toggle.enabled ? 'bg-[#63D7E8]' : 'bg-[#353436]'
                       }`}
                     >
                       <span
-                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[#131314] shadow transition duration-200 ease-in-out ${
                           toggle.enabled ? 'translate-x-5' : 'translate-x-0'
                         }`}
                       />
@@ -1205,14 +1270,18 @@ export default function SuperAdminPanel({
                   </div>
 
                   <div className="p-2.5 rounded-lg bg-[#131314] border border-[#353436] font-mono text-[10px] text-[#71717A] flex items-center justify-between">
-                    <span className="text-purple-400 font-bold">{toggle.key}</span>
-                    <span>Env: {toggle.environment}</span>
+                    <span className="text-[#dbfcff] font-semibold">{toggle.key}</span>
+                    <span>Env: {toggle.environment || 'production'}</span>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-[#353436] flex items-center justify-between text-[10px] font-mono text-[#71717A]">
-                  <div>Modified by {toggle.lastModifiedBy}</div>
-                  <div>{new Date(toggle.lastModifiedAt).toLocaleDateString()}</div>
+                  <div>Modified by {toggle.lastModifiedBy || 'System'}</div>
+                  <div className="tabular-nums">
+                    {toggle.lastModifiedAt || toggle.updatedAt
+                      ? new Date(toggle.lastModifiedAt || toggle.updatedAt || '').toLocaleDateString()
+                      : '—'}
+                  </div>
                 </div>
               </div>
             ))}
@@ -1228,17 +1297,17 @@ export default function SuperAdminPanel({
           {/* Subsystem Health Status Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
-              { service: 'PostgreSQL DB', status: 'Operational', ping: '12ms', color: 'emerald' },
-              { service: 'Firebase Auth', status: 'Operational', ping: '24ms', color: 'emerald' },
-              { service: 'Google Meet Fleet', status: 'Operational', ping: '38ms', color: 'emerald' },
-              { service: 'AWS S3 & Cloudflare', status: 'Operational', ping: '16ms', color: 'emerald' },
-              { service: 'TURN Signaling', status: 'Operational', ping: '19ms', color: 'emerald' },
-              { service: 'Gemini AI Vision', status: 'Operational', ping: '140ms', color: 'emerald' },
+              { service: 'PostgreSQL DB', status: 'Operational', ping: '12ms' },
+              { service: 'Firebase Auth', status: 'Operational', ping: '24ms' },
+              { service: 'Google Meet Fleet', status: 'Operational', ping: '38ms' },
+              { service: 'AWS S3 & Cloudflare', status: 'Operational', ping: '16ms' },
+              { service: 'TURN Signaling', status: 'Operational', ping: '19ms' },
+              { service: 'Gemini AI Vision', status: 'Operational', ping: '140ms' },
             ].map((sub) => (
               <div key={sub.service} className="p-3.5 rounded-xl bg-[#201f20] border border-[#353436] space-y-1.5 font-mono">
                 <div className="flex items-center justify-between">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="text-[10px] text-[#71717A]">{sub.ping}</span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <span className="text-[10px] text-[#71717A] tabular-nums">{sub.ping}</span>
                 </div>
                 <div className="text-xs font-bold text-white truncate">{sub.service}</div>
                 <div className="text-[10px] text-emerald-400 font-semibold">{sub.status}</div>
@@ -1247,16 +1316,16 @@ export default function SuperAdminPanel({
           </div>
 
           {/* Diagnostic Log Console */}
-          <div className="rounded-2xl bg-[#131314] border border-[#353436] overflow-hidden shadow-2xl space-y-0">
+          <div className="rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden space-y-0">
             {/* Terminal Header */}
             <div className="p-4 bg-[#131314] border-b border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <Terminal className="w-4 h-4 text-purple-400" />
+                <Terminal className="w-4 h-4 text-[#dbfcff]" />
                 <h4 className="text-xs font-mono font-bold uppercase text-white tracking-wider">
-                  Live Global Diagnostic & Telemetry Stream
+                  Live Global Diagnostic &amp; Telemetry Stream
                 </h4>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[10px] font-mono font-bold">
-                  STREAMING ACTIVE
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-semibold">
+                  ACTIVE
                 </span>
               </div>
 
@@ -1329,9 +1398,9 @@ export default function SuperAdminPanel({
                       </span>
 
                       <span
-                        className={`px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0 uppercase ${
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 uppercase ${
                           log.level === 'critical'
-                            ? 'bg-rose-600 text-white animate-pulse'
+                            ? 'bg-rose-600 text-white'
                             : isErr
                             ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
                             : isWarn
@@ -1342,7 +1411,7 @@ export default function SuperAdminPanel({
                         {log.level}
                       </span>
 
-                      <span className="text-purple-400 font-bold shrink-0">[{log.service}]</span>
+                      <span className="text-[#dbfcff] font-semibold shrink-0">[{log.service}]</span>
 
                       <div className="flex-1 text-zinc-200">
                         <span>{log.message}</span>
@@ -1495,7 +1564,7 @@ export default function SuperAdminPanel({
           <div className="w-full max-w-lg rounded-2xl bg-[#201f20] border border-[#353436] p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center">
+                <div className="w-7 h-7 rounded-lg bg-[#131314] border border-[#dbfcff]/30 text-[#dbfcff] flex items-center justify-center">
                   <Plus className="w-4 h-4" />
                 </div>
                 <h3 className="text-base font-bold font-display text-white">
@@ -1503,6 +1572,7 @@ export default function SuperAdminPanel({
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsAddUserModalOpen(false)}
                 className="text-[#71717A] hover:text-white cursor-pointer"
               >
@@ -1519,7 +1589,7 @@ export default function SuperAdminPanel({
                   placeholder="e.g. Liam Sterling"
                   value={newUserForm.name}
                   onChange={(e) => setNewUserForm({ ...newUserForm, name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500"
+                  className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                 />
               </div>
 
@@ -1531,7 +1601,7 @@ export default function SuperAdminPanel({
                   placeholder="e.g. liam.sterling@viztr.studio"
                   value={newUserForm.email}
                   onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500"
+                  className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                 />
               </div>
 
@@ -1541,7 +1611,7 @@ export default function SuperAdminPanel({
                   <select
                     value={newUserForm.role}
                     onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value as UserRole })}
-                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500 cursor-pointer"
+                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                   >
                     <option value="super_admin">SUPER_ADMIN (Root Access)</option>
                     <option value="admin">ADMIN (Studio Operations)</option>
@@ -1555,7 +1625,7 @@ export default function SuperAdminPanel({
                   <select
                     value={newUserForm.status}
                     onChange={(e) => setNewUserForm({ ...newUserForm, status: e.target.value as UserStatus })}
-                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500 cursor-pointer"
+                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                   >
                     <option value="active">Active (Immediate Login)</option>
                     <option value="invited">Invited (Send Email Link)</option>
@@ -1571,7 +1641,7 @@ export default function SuperAdminPanel({
                     type="text"
                     value={newUserForm.department}
                     onChange={(e) => setNewUserForm({ ...newUserForm, department: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500"
+                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   />
                 </div>
                 <div>
@@ -1580,7 +1650,7 @@ export default function SuperAdminPanel({
                     type="text"
                     value={newUserForm.company}
                     onChange={(e) => setNewUserForm({ ...newUserForm, company: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500"
+                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   />
                 </div>
               </div>
@@ -1591,7 +1661,7 @@ export default function SuperAdminPanel({
                     type="checkbox"
                     checked={newUserForm.twoFactorEnabled}
                     onChange={(e) => setNewUserForm({ ...newUserForm, twoFactorEnabled: e.target.checked })}
-                    className="rounded accent-purple-600"
+                    className="rounded accent-[#63D7E8]"
                   />
                   <span>Enforce Two-Factor Authentication (2FA)</span>
                 </label>
@@ -1601,13 +1671,13 @@ export default function SuperAdminPanel({
                 <button
                   type="button"
                   onClick={() => setIsAddUserModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-[#353436] hover:bg-[#3F3F46] text-white font-mono text-xs cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[#131314] border border-[#353436] hover:text-white text-[#A1A1AA] font-mono text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-mono text-xs font-bold shadow-md cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[#dbfcff] hover:bg-[#63D7E8] text-[#131314] font-mono text-xs font-bold cursor-pointer"
                 >
                   Create User Account
                 </button>
@@ -1625,14 +1695,15 @@ export default function SuperAdminPanel({
           <div className="w-full max-w-lg rounded-2xl bg-[#201f20] border border-[#353436] p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center">
+                <div className="w-7 h-7 rounded-lg bg-[#131314] border border-[#dbfcff]/30 text-[#dbfcff] flex items-center justify-center">
                   <Edit3 className="w-4 h-4" />
                 </div>
                 <h3 className="text-base font-bold font-display text-white">
-                  Edit User Profile & Role Privileges
+                  Edit User Profile &amp; Role Privileges
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsEditUserModalOpen(false)}
                 className="text-[#71717A] hover:text-white cursor-pointer"
               >
@@ -1648,7 +1719,7 @@ export default function SuperAdminPanel({
                   required
                   value={userToEdit.name}
                   onChange={(e) => setUserToEdit({ ...userToEdit, name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500"
+                  className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                 />
               </div>
 
@@ -1659,7 +1730,7 @@ export default function SuperAdminPanel({
                   required
                   value={userToEdit.email}
                   onChange={(e) => setUserToEdit({ ...userToEdit, email: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500"
+                  className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                 />
               </div>
 
@@ -1669,7 +1740,7 @@ export default function SuperAdminPanel({
                   <select
                     value={userToEdit.role}
                     onChange={(e) => setUserToEdit({ ...userToEdit, role: e.target.value as UserRole })}
-                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500 cursor-pointer"
+                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                   >
                     <option value="super_admin">SUPER_ADMIN (Root Authority)</option>
                     <option value="admin">ADMIN (Studio Operations)</option>
@@ -1683,7 +1754,7 @@ export default function SuperAdminPanel({
                   <select
                     value={userToEdit.status}
                     onChange={(e) => setUserToEdit({ ...userToEdit, status: e.target.value as UserStatus })}
-                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500 cursor-pointer"
+                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                   >
                     <option value="active">Active</option>
                     <option value="invited">Invited</option>
@@ -1697,9 +1768,9 @@ export default function SuperAdminPanel({
                   <label className="block text-[#A1A1AA] mb-1">Department</label>
                   <input
                     type="text"
-                    value={userToEdit.department}
+                    value={userToEdit.department || ''}
                     onChange={(e) => setUserToEdit({ ...userToEdit, department: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500"
+                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   />
                 </div>
                 <div>
@@ -1708,7 +1779,7 @@ export default function SuperAdminPanel({
                     type="text"
                     value={userToEdit.company || ''}
                     onChange={(e) => setUserToEdit({ ...userToEdit, company: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-purple-500"
+                    className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   />
                 </div>
               </div>
@@ -1717,9 +1788,9 @@ export default function SuperAdminPanel({
                 <label className="flex items-center gap-2 text-[#A1A1AA] cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={userToEdit.twoFactorEnabled}
+                    checked={Boolean(userToEdit.twoFactorEnabled)}
                     onChange={(e) => setUserToEdit({ ...userToEdit, twoFactorEnabled: e.target.checked })}
-                    className="rounded accent-purple-600"
+                    className="rounded accent-[#63D7E8]"
                   />
                   <span>Two-Factor Authentication (2FA)</span>
                 </label>
@@ -1729,13 +1800,13 @@ export default function SuperAdminPanel({
                 <button
                   type="button"
                   onClick={() => setIsEditUserModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-[#353436] hover:bg-[#3F3F46] text-white font-mono text-xs cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[#131314] border border-[#353436] hover:text-white text-[#A1A1AA] font-mono text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-mono text-xs font-bold shadow-md cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[#dbfcff] hover:bg-[#63D7E8] text-[#131314] font-mono text-xs font-bold cursor-pointer"
                 >
                   Save Changes
                 </button>

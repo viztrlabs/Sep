@@ -20,10 +20,12 @@ import {
   Sparkles,
   ExternalLink,
   Globe,
+  Table2,
 } from 'lucide-react';
 
 const ADMIN_CMS_ROUTES = [
   { href: '/admin/pages', label: 'Pages & SEO', icon: FileText },
+  { href: '/admin/pages-seo', label: 'Pages Metadata & Bulk Status', icon: Table2 },
   { href: '/admin/seo', label: 'SEO Matrix', icon: Globe },
   { href: '/admin/leads', label: 'Leads & Intake', icon: Mail },
   { href: '/admin/blog', label: 'Blog Dispatch', icon: BookOpen },

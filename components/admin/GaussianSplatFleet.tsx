@@ -160,8 +160,7 @@ export default function GaussianSplatFleet() {
   };
 
   const getEmbedSnippet = (slug: string) => {
-    const embedUrl = buildPublicHttpsUrl(`/xr-world/vizsplat/${encodeURIComponent(slug)}`);
-    return `<iframe src="${embedUrl}" width="100%" height="600" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
+    return buildPublicHttpsUrl(`/xr-world/vizsplat/${encodeURIComponent(slug)}`);
   };
 
   return (

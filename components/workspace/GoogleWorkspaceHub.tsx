@@ -1,11 +1,16 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import type { User } from 'firebase/auth';
 import {
+  ArrowLeft,
   CheckCircle2,
   CheckSquare,
+  ClipboardList,
   ExternalLink,
+  FileSpreadsheet,
+  FileText,
   FolderOpen,
   FolderPlus,
   HardDrive,
@@ -34,24 +39,53 @@ import {
   type DriveStorageQuota,
 } from '@/lib/google-drive';
 import {
+  addGoogleFormQuestion,
+  appendGoogleDocText,
+  appendSpreadsheetRow,
+  createGoogleDoc,
+  createGoogleForm,
+  createGoogleSpreadsheet,
   createTask,
   deleteTask,
+  getGoogleDoc,
+  getGoogleForm,
+  getSpreadsheetMetadata,
   listGmailMessages,
+  listGoogleDocs,
+  listGoogleFormResponses,
+  listGoogleForms,
+  listGoogleSpreadsheets,
   listTaskLists,
   listTasks,
   openGoogleDrivePicker,
+  readSpreadsheetValues,
   sendGmailMessage,
   trashGmailMessage,
   updateTaskStatus,
   type GmailMessageSummary,
+  type GoogleDocDetail,
+  type GoogleFormDetail,
+  type GoogleFormResponseSummary,
+  type GoogleSpreadsheetMetadata,
   type GoogleTaskItem,
   type GoogleTaskList,
   type PickedDriveFile,
+  type WorkspaceDriveItemSummary,
 } from '@/lib/google-workspace';
 import { Button, Dialog, Input, Surface, Textarea } from '@/components/ui';
 import { useAppStore } from '@/lib/store';
 
-type WorkspaceTab = 'drive' | 'picker' | 'gmail' | 'tasks';
+type WorkspaceTab = 'drive' | 'picker' | 'docs' | 'sheets' | 'forms' | 'gmail' | 'tasks';
+
+const VALID_WORKSPACE_TABS: readonly WorkspaceTab[] = [
+  'drive',
+  'picker',
+  'docs',
+  'sheets',
+  'forms',
+  'gmail',
+  'tasks',
+];
 
 interface PendingConfirmAction {
   title: string;
@@ -97,9 +131,52 @@ export default function GoogleWorkspaceHub() {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskNotes, setNewTaskNotes] = useState('');
 
+  // Docs state
+  const [docsList, setDocsList] = useState<WorkspaceDriveItemSummary[]>([]);
+  const [docsSearch, setDocsSearch] = useState('');
+  const [loadingDocs, setLoadingDocs] = useState(false);
+  const [selectedDoc, setSelectedDoc] = useState<GoogleDocDetail | null>(null);
+  const [loadingDocDetail, setLoadingDocDetail] = useState(false);
+  const [newDocTitle, setNewDocTitle] = useState('');
+  const [appendDocInput, setAppendDocInput] = useState('');
+
+  // Sheets state
+  const [sheetsList, setSheetsList] = useState<WorkspaceDriveItemSummary[]>([]);
+  const [sheetsSearch, setSheetsSearch] = useState('');
+  const [loadingSheets, setLoadingSheets] = useState(false);
+  const [selectedSpreadsheet, setSelectedSpreadsheet] = useState<GoogleSpreadsheetMetadata | null>(
+    null
+  );
+  const [activeSheetTab, setActiveSheetTab] = useState<string>('');
+  const [sheetRows, setSheetRows] = useState<string[][]>([]);
+  const [loadingSheetGrid, setLoadingSheetGrid] = useState(false);
+  const [newSheetTitle, setNewSheetTitle] = useState('');
+  const [appendRowCsv, setAppendRowCsv] = useState('');
+
+  // Forms state
+  const [formsList, setFormsList] = useState<WorkspaceDriveItemSummary[]>([]);
+  const [formsSearch, setFormsSearch] = useState('');
+  const [loadingForms, setLoadingForms] = useState(false);
+  const [selectedForm, setSelectedForm] = useState<GoogleFormDetail | null>(null);
+  const [formResponses, setFormResponses] = useState<GoogleFormResponseSummary[]>([]);
+  const [loadingFormDetail, setLoadingFormDetail] = useState(false);
+  const [newFormTitle, setNewFormTitle] = useState('');
+  const [newQuestionTitle, setNewQuestionTitle] = useState('');
+
   // Mandatory explicit confirmation dialog for every mutating/destructive Workspace API call
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
   const [executingConfirm, setExecutingConfirm] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const requestedTab = new URLSearchParams(window.location.search).get('tab');
+    if (
+      requestedTab &&
+      (VALID_WORKSPACE_TABS as readonly string[]).includes(requestedTab)
+    ) {
+      setActiveTab(requestedTab as WorkspaceTab);
+    }
+  }, []);
 
   useEffect(() => {
     const unsubscribe = initAuth(
@@ -186,6 +263,145 @@ export default function GoogleWorkspaceHub() {
     [requireToken]
   );
 
+  const loadDocs = useCallback(
+    async (queryOverride?: string) => {
+      const token = await requireToken();
+      if (!token) return;
+      setLoadingDocs(true);
+      setErrorMsg(null);
+      try {
+        const list = await listGoogleDocs(token, queryOverride ?? docsSearch);
+        setDocsList(list);
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Unable to load Google Docs.');
+      } finally {
+        setLoadingDocs(false);
+      }
+    },
+    [docsSearch, requireToken]
+  );
+
+  const openDocDetail = useCallback(
+    async (docId: string) => {
+      const token = await requireToken();
+      if (!token) return;
+      setLoadingDocDetail(true);
+      setErrorMsg(null);
+      try {
+        const detail = await getGoogleDoc(token, docId);
+        setSelectedDoc(detail);
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Unable to read Google Doc.');
+      } finally {
+        setLoadingDocDetail(false);
+      }
+    },
+    [requireToken]
+  );
+
+  const loadSheets = useCallback(
+    async (queryOverride?: string) => {
+      const token = await requireToken();
+      if (!token) return;
+      setLoadingSheets(true);
+      setErrorMsg(null);
+      try {
+        const list = await listGoogleSpreadsheets(token, queryOverride ?? sheetsSearch);
+        setSheetsList(list);
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Unable to load Google Sheets.');
+      } finally {
+        setLoadingSheets(false);
+      }
+    },
+    [requireToken, sheetsSearch]
+  );
+
+  const loadSheetTabValues = useCallback(
+    async (spreadsheetId: string, tabTitle: string) => {
+      const token = await requireToken();
+      if (!token) return;
+      setLoadingSheetGrid(true);
+      setErrorMsg(null);
+      try {
+        setActiveSheetTab(tabTitle);
+        const rows = await readSpreadsheetValues(token, spreadsheetId, tabTitle);
+        setSheetRows(rows);
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Unable to read spreadsheet values.');
+      } finally {
+        setLoadingSheetGrid(false);
+      }
+    },
+    [requireToken]
+  );
+
+  const openSpreadsheetDetail = useCallback(
+    async (spreadsheetId: string) => {
+      const token = await requireToken();
+      if (!token) return;
+      setLoadingSheetGrid(true);
+      setErrorMsg(null);
+      try {
+        const meta = await getSpreadsheetMetadata(token, spreadsheetId);
+        setSelectedSpreadsheet(meta);
+        const firstTab = meta.sheets[0]?.title || '';
+        setActiveSheetTab(firstTab);
+        if (firstTab) {
+          const rows = await readSpreadsheetValues(token, meta.spreadsheetId, firstTab);
+          setSheetRows(rows);
+        } else {
+          setSheetRows([]);
+        }
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Unable to open Google Spreadsheet.');
+      } finally {
+        setLoadingSheetGrid(false);
+      }
+    },
+    [requireToken]
+  );
+
+  const loadForms = useCallback(
+    async (queryOverride?: string) => {
+      const token = await requireToken();
+      if (!token) return;
+      setLoadingForms(true);
+      setErrorMsg(null);
+      try {
+        const list = await listGoogleForms(token, queryOverride ?? formsSearch);
+        setFormsList(list);
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Unable to load Google Forms.');
+      } finally {
+        setLoadingForms(false);
+      }
+    },
+    [formsSearch, requireToken]
+  );
+
+  const openFormDetail = useCallback(
+    async (formId: string) => {
+      const token = await requireToken();
+      if (!token) return;
+      setLoadingFormDetail(true);
+      setErrorMsg(null);
+      try {
+        const [detail, responses] = await Promise.all([
+          getGoogleForm(token, formId),
+          listGoogleFormResponses(token, formId).catch(() => []),
+        ]);
+        setSelectedForm(detail);
+        setFormResponses(responses);
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Unable to inspect Google Form.');
+      } finally {
+        setLoadingFormDetail(false);
+      }
+    },
+    [requireToken]
+  );
+
   const handleLogin = async () => {
     setIsLoggingIn(true);
     setErrorMsg(null);
@@ -196,6 +412,9 @@ export default function GoogleWorkspaceHub() {
         setNeedsAuth(false);
         showToast(`Connected Google Workspace as ${result.user.email || 'Google user'}.`, 'success');
         void loadDrive('');
+        void loadDocs('');
+        void loadSheets('');
+        void loadForms('');
         void loadGmail('');
         void loadTasks();
       }
@@ -214,6 +433,15 @@ export default function GoogleWorkspaceHub() {
     setMessages([]);
     setTasks([]);
     setPickedFiles([]);
+    setDocsList([]);
+    setSelectedDoc(null);
+    setSheetsList([]);
+    setSelectedSpreadsheet(null);
+    setActiveSheetTab('');
+    setSheetRows([]);
+    setFormsList([]);
+    setSelectedForm(null);
+    setFormResponses([]);
     showToast('Signed out of Google Workspace.', 'info');
   };
 
@@ -255,14 +483,24 @@ export default function GoogleWorkspaceHub() {
     <div className="space-y-6">
       <Surface padding="md" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="text-xs font-mono uppercase tracking-wider text-[#63D7E8]">
-            Google Workspace · Drive · Picker · Gmail · Tasks
+          <div className="flex items-center gap-3 flex-wrap">
+            <Link
+              href="/admin/dashboard"
+              className="inline-flex items-center gap-1 text-xs font-mono text-[var(--vz-text-secondary)] hover:text-[#63D7E8] transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Command Center</span>
+            </Link>
+            <span className="text-[var(--vz-text-tertiary)]" aria-hidden="true">·</span>
+            <span className="text-xs font-mono text-[#63D7E8]">
+              Drive · Picker · Docs · Sheets · Forms · Gmail · Tasks
+            </span>
           </div>
           <h2 className="text-xl font-display font-bold text-[var(--vz-text-primary)]">
             Google Workspace Studio Hub
           </h2>
           <p className="text-xs text-[var(--vz-text-secondary)]">
-            Browse Drive archives, pick architectural files via Google Picker, triage client Gmail threads, and track studio tasks.
+            Manage Drive archives, launch Google Picker, author studio Docs, edit project Sheets, inspect client Forms, triage Gmail, and track Tasks.
           </p>
         </div>
 
@@ -314,6 +552,9 @@ export default function GoogleWorkspaceHub() {
               [
                 { id: 'drive', label: 'Google Drive', icon: HardDrive },
                 { id: 'picker', label: 'Google Picker', icon: FolderOpen },
+                { id: 'docs', label: 'Google Docs', icon: FileText },
+                { id: 'sheets', label: 'Google Sheets', icon: FileSpreadsheet },
+                { id: 'forms', label: 'Google Forms', icon: ClipboardList },
                 { id: 'gmail', label: 'Gmail', icon: Mail },
                 { id: 'tasks', label: 'Google Tasks', icon: CheckSquare },
               ] as const
@@ -518,6 +759,714 @@ export default function GoogleWorkspaceHub() {
                 </div>
               )}
             </Surface>
+          )}
+
+          {/* GOOGLE DOCS TAB */}
+          {activeTab === 'docs' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <Surface padding="md" className="lg:col-span-5 space-y-4">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-[var(--vz-text-tertiary)] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={docsSearch}
+                      onChange={(e) => setDocsSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void loadDocs();
+                      }}
+                      placeholder="Search Google Docs..."
+                      className="w-full pl-9 pr-3 py-2 rounded-lg text-xs bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-[var(--vz-text-primary)]"
+                    />
+                  </div>
+                  <Button size="sm" variant="secondary" onClick={() => void loadDocs()} disabled={loadingDocs}>
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingDocs ? 'animate-spin' : ''}`} />
+                    Sync
+                  </Button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newDocTitle}
+                    onChange={(e) => setNewDocTitle(e.target.value)}
+                    placeholder="New document title..."
+                    className="flex-1 px-3 py-2 rounded-lg text-xs bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-[var(--vz-text-primary)]"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      if (!newDocTitle.trim()) return;
+                      const title = newDocTitle.trim();
+                      setPendingConfirm({
+                        title: 'Create Google Doc?',
+                        description: `Create a new Google Document titled "${title}" in your Workspace Drive?`,
+                        confirmLabel: 'Create Doc',
+                        onConfirm: async () => {
+                          const token = await requireToken();
+                          if (!token) return;
+                          const created = await createGoogleDoc(token, title);
+                          setNewDocTitle('');
+                          showToast(`Created Google Doc "${created.title}".`, 'success');
+                          await loadDocs();
+                          await openDocDetail(created.documentId);
+                        },
+                      });
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New Doc
+                  </Button>
+                </div>
+
+                <div className="divide-y divide-[var(--vz-border)] border border-[var(--vz-border)] rounded-xl overflow-hidden max-h-[420px] overflow-y-auto">
+                  {loadingDocs ? (
+                    <div className="p-6 text-center text-xs text-[var(--vz-text-secondary)] flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#63D7E8]" />
+                      Loading Google Docs…
+                    </div>
+                  ) : docsList.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-[var(--vz-text-tertiary)]">
+                      No Google Docs found. Click Sync or create a new document.
+                    </div>
+                  ) : (
+                    docsList.map((doc) => {
+                      const isSelected = selectedDoc?.documentId === doc.id;
+                      return (
+                        <div
+                          key={doc.id}
+                          className={`px-3.5 py-3 flex items-center justify-between gap-2 transition-colors ${
+                            isSelected ? 'bg-[#0d141c]' : 'hover:bg-white/[0.02]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void openDocDetail(doc.id)}
+                            className="text-left min-w-0 flex-1 cursor-pointer"
+                          >
+                            <div className="text-xs font-semibold text-[var(--vz-text-primary)] truncate">
+                              {doc.name}
+                            </div>
+                            <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+                              {doc.modifiedTime ? new Date(doc.modifiedTime).toLocaleDateString() : '—'}
+                            </div>
+                          </button>
+                          {doc.webViewLink && (
+                            <a
+                              href={doc.webViewLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1.5 rounded-lg border border-[var(--vz-border)] text-[var(--vz-text-secondary)] hover:text-[#63D7E8] shrink-0"
+                              title="Open in Google Docs"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </Surface>
+
+              <Surface padding="md" className="lg:col-span-7 space-y-4">
+                {loadingDocDetail ? (
+                  <div className="p-10 text-center text-xs text-[var(--vz-text-secondary)] flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#63D7E8]" />
+                    Reading document content…
+                  </div>
+                ) : selectedDoc ? (
+                  <>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-[var(--vz-text-primary)] truncate">
+                          {selectedDoc.title}
+                        </h3>
+                        <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)] truncate">
+                          Doc ID: {selectedDoc.documentId}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void openDocDetail(selectedDoc.documentId)}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Reload
+                      </Button>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] max-h-[260px] overflow-y-auto whitespace-pre-wrap text-xs text-[var(--vz-text-secondary)] font-mono">
+                      {selectedDoc.bodyText.trim() || '(Document is currently empty)'}
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-[var(--vz-border)]">
+                      <Textarea
+                        id="gdoc-append"
+                        label="Append Text to Document"
+                        rows={3}
+                        placeholder="Add studio design notes, client revisions, or milestone summaries..."
+                        value={appendDocInput}
+                        onChange={(e) => setAppendDocInput(e.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          if (!appendDocInput.trim()) {
+                            showToast('Enter text to append first.', 'error');
+                            return;
+                          }
+                          const textToAppend = appendDocInput.trim();
+                          const targetDoc = selectedDoc;
+                          setPendingConfirm({
+                            title: 'Append Text to Google Doc?',
+                            description: `Insert new text at the end of "${targetDoc.title}"?`,
+                            confirmLabel: 'Append Text',
+                            onConfirm: async () => {
+                              const token = await requireToken();
+                              if (!token) return;
+                              await appendGoogleDocText(token, targetDoc.documentId, textToAppend);
+                              setAppendDocInput('');
+                              showToast(`Updated "${targetDoc.title}".`, 'success');
+                              await openDocDetail(targetDoc.documentId);
+                            },
+                          });
+                        }}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Append to Doc
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="p-10 rounded-xl border border-dashed border-[var(--vz-border)] text-center text-xs text-[var(--vz-text-tertiary)]">
+                    Select a Google Doc on the left to inspect its text content or append updates.
+                  </div>
+                )}
+              </Surface>
+            </div>
+          )}
+
+          {/* GOOGLE SHEETS TAB */}
+          {activeTab === 'sheets' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <Surface padding="md" className="lg:col-span-4 space-y-4">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-[var(--vz-text-tertiary)] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={sheetsSearch}
+                      onChange={(e) => setSheetsSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void loadSheets();
+                      }}
+                      placeholder="Search Spreadsheets..."
+                      className="w-full pl-9 pr-3 py-2 rounded-lg text-xs bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-[var(--vz-text-primary)]"
+                    />
+                  </div>
+                  <Button size="sm" variant="secondary" onClick={() => void loadSheets()} disabled={loadingSheets}>
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingSheets ? 'animate-spin' : ''}`} />
+                    Sync
+                  </Button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newSheetTitle}
+                    onChange={(e) => setNewSheetTitle(e.target.value)}
+                    placeholder="New spreadsheet title..."
+                    className="flex-1 px-3 py-2 rounded-lg text-xs bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-[var(--vz-text-primary)]"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      if (!newSheetTitle.trim()) return;
+                      const title = newSheetTitle.trim();
+                      setPendingConfirm({
+                        title: 'Create Google Spreadsheet?',
+                        description: `Create a new Google Sheet titled "${title}" in your Workspace Drive?`,
+                        confirmLabel: 'Create Sheet',
+                        onConfirm: async () => {
+                          const token = await requireToken();
+                          if (!token) return;
+                          const created = await createGoogleSpreadsheet(token, title);
+                          setNewSheetTitle('');
+                          showToast(`Created Google Sheet "${created.title}".`, 'success');
+                          await loadSheets();
+                          await openSpreadsheetDetail(created.spreadsheetId);
+                        },
+                      });
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New
+                  </Button>
+                </div>
+
+                <div className="divide-y divide-[var(--vz-border)] border border-[var(--vz-border)] rounded-xl overflow-hidden max-h-[420px] overflow-y-auto">
+                  {loadingSheets ? (
+                    <div className="p-6 text-center text-xs text-[var(--vz-text-secondary)] flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#63D7E8]" />
+                      Loading Spreadsheets…
+                    </div>
+                  ) : sheetsList.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-[var(--vz-text-tertiary)]">
+                      No Google Sheets found. Click Sync or create a new spreadsheet.
+                    </div>
+                  ) : (
+                    sheetsList.map((sheet) => {
+                      const isSelected = selectedSpreadsheet?.spreadsheetId === sheet.id;
+                      return (
+                        <div
+                          key={sheet.id}
+                          className={`px-3.5 py-3 flex items-center justify-between gap-2 transition-colors ${
+                            isSelected ? 'bg-[#0d141c]' : 'hover:bg-white/[0.02]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void openSpreadsheetDetail(sheet.id)}
+                            className="text-left min-w-0 flex-1 cursor-pointer"
+                          >
+                            <div className="text-xs font-semibold text-[var(--vz-text-primary)] truncate">
+                              {sheet.name}
+                            </div>
+                            <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+                              {sheet.modifiedTime ? new Date(sheet.modifiedTime).toLocaleDateString() : '—'}
+                            </div>
+                          </button>
+                          {sheet.webViewLink && (
+                            <a
+                              href={sheet.webViewLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1.5 rounded-lg border border-[var(--vz-border)] text-[var(--vz-text-secondary)] hover:text-[#63D7E8] shrink-0"
+                              title="Open in Google Sheets"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </Surface>
+
+              <Surface padding="md" className="lg:col-span-8 space-y-4">
+                {selectedSpreadsheet ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-[var(--vz-text-primary)] truncate">
+                          {selectedSpreadsheet.title}
+                        </h3>
+                        <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+                          Active tab: {activeSheetTab || 'None'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {selectedSpreadsheet.spreadsheetUrl && (
+                          <a
+                            href={selectedSpreadsheet.spreadsheetUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--vz-border)] text-xs font-mono text-[#63D7E8] hover:underline"
+                          >
+                            Open Sheet
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                        {activeSheetTab && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              void loadSheetTabValues(
+                                selectedSpreadsheet.spreadsheetId,
+                                activeSheetTab
+                              )
+                            }
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${loadingSheetGrid ? 'animate-spin' : ''}`} />
+                            Reload
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {selectedSpreadsheet.sheets.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {selectedSpreadsheet.sheets.map((tab) => (
+                          <button
+                            key={tab.sheetId}
+                            type="button"
+                            onClick={() =>
+                              void loadSheetTabValues(selectedSpreadsheet.spreadsheetId, tab.title)
+                            }
+                            className={`px-3 py-1 rounded-lg text-xs font-mono border cursor-pointer ${
+                              activeSheetTab === tab.title
+                                ? 'bg-[#0d141c] text-[#63D7E8] border-cyan-400/50'
+                                : 'bg-[var(--vz-bg-canvas)] text-[var(--vz-text-secondary)] border-[var(--vz-border)]'
+                            }`}
+                          >
+                            {tab.title}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="border border-[var(--vz-border)] rounded-xl overflow-auto max-h-[260px]">
+                      {loadingSheetGrid ? (
+                        <div className="p-8 text-center text-xs text-[var(--vz-text-secondary)] flex items-center justify-center gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#63D7E8]" />
+                          Loading sheet values…
+                        </div>
+                      ) : sheetRows.length === 0 ? (
+                        <div className="p-8 text-center text-xs text-[var(--vz-text-tertiary)]">
+                          No cell values found in &ldquo;{activeSheetTab}&rdquo; (A1:J50).
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse text-xs font-mono">
+                          <tbody>
+                            {sheetRows.map((row, rowIdx) => (
+                              <tr
+                                key={`row-${rowIdx}`}
+                                className={`border-b border-[var(--vz-border)] ${
+                                  rowIdx === 0 ? 'bg-[#0d141c] text-[#63D7E8] font-semibold' : ''
+                                }`}
+                              >
+                                {row.map((cell, cellIdx) => (
+                                  <td
+                                    key={`cell-${rowIdx}-${cellIdx}`}
+                                    className="px-3 py-2 border-r border-[var(--vz-border)] whitespace-nowrap max-w-[200px] truncate text-[var(--vz-text-primary)]"
+                                  >
+                                    {cell}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+
+                    {activeSheetTab && (
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2 pt-2 border-t border-[var(--vz-border)]">
+                        <div className="flex-1">
+                          <Input
+                            id="gsheet-append-row"
+                            label={`Append Row to "${activeSheetTab}" (comma-separated cells)`}
+                            placeholder="Project Name, Client, In Progress, $12000"
+                            value={appendRowCsv}
+                            onChange={(e) => setAppendRowCsv(e.target.value)}
+                          />
+                        </div>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            const cells = appendRowCsv
+                              .split(',')
+                              .map((c) => c.trim())
+                              .filter((c) => c.length > 0);
+                            if (cells.length === 0) {
+                              showToast('Enter at least one cell value separated by commas.', 'error');
+                              return;
+                            }
+                            const targetSheet = selectedSpreadsheet;
+                            const targetTab = activeSheetTab;
+                            setPendingConfirm({
+                              title: 'Append Row to Google Sheet?',
+                              description: `Append [${cells.join(' | ')}] to tab "${targetTab}" in "${targetSheet.title}"?`,
+                              confirmLabel: 'Append Row',
+                              onConfirm: async () => {
+                                const token = await requireToken();
+                                if (!token) return;
+                                await appendSpreadsheetRow(
+                                  token,
+                                  targetSheet.spreadsheetId,
+                                  targetTab,
+                                  cells
+                                );
+                                setAppendRowCsv('');
+                                showToast(`Appended row to "${targetTab}".`, 'success');
+                                await loadSheetTabValues(targetSheet.spreadsheetId, targetTab);
+                              },
+                            });
+                          }}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Append Row
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="p-10 rounded-xl border border-dashed border-[var(--vz-border)] text-center text-xs text-[var(--vz-text-tertiary)]">
+                    Select a Google Spreadsheet on the left to browse its real tabs, inspect values, and append rows.
+                  </div>
+                )}
+              </Surface>
+            </div>
+          )}
+
+          {/* GOOGLE FORMS TAB */}
+          {activeTab === 'forms' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <Surface padding="md" className="lg:col-span-5 space-y-4">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-[var(--vz-text-tertiary)] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={formsSearch}
+                      onChange={(e) => setFormsSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void loadForms();
+                      }}
+                      placeholder="Search Google Forms..."
+                      className="w-full pl-9 pr-3 py-2 rounded-lg text-xs bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-[var(--vz-text-primary)]"
+                    />
+                  </div>
+                  <Button size="sm" variant="secondary" onClick={() => void loadForms()} disabled={loadingForms}>
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingForms ? 'animate-spin' : ''}`} />
+                    Sync
+                  </Button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newFormTitle}
+                    onChange={(e) => setNewFormTitle(e.target.value)}
+                    placeholder="New form title..."
+                    className="flex-1 px-3 py-2 rounded-lg text-xs bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] text-[var(--vz-text-primary)]"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      if (!newFormTitle.trim()) return;
+                      const title = newFormTitle.trim();
+                      setPendingConfirm({
+                        title: 'Create Google Form?',
+                        description: `Create a new Google Form titled "${title}" in your Workspace Drive?`,
+                        confirmLabel: 'Create Form',
+                        onConfirm: async () => {
+                          const token = await requireToken();
+                          if (!token) return;
+                          const created = await createGoogleForm(token, title);
+                          setNewFormTitle('');
+                          showToast(`Created Google Form "${created.title}".`, 'success');
+                          await loadForms();
+                          await openFormDetail(created.formId);
+                        },
+                      });
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New Form
+                  </Button>
+                </div>
+
+                <div className="divide-y divide-[var(--vz-border)] border border-[var(--vz-border)] rounded-xl overflow-hidden max-h-[420px] overflow-y-auto">
+                  {loadingForms ? (
+                    <div className="p-6 text-center text-xs text-[var(--vz-text-secondary)] flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#63D7E8]" />
+                      Loading Google Forms…
+                    </div>
+                  ) : formsList.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-[var(--vz-text-tertiary)]">
+                      No Google Forms found. Click Sync or create a new client intake form.
+                    </div>
+                  ) : (
+                    formsList.map((form) => {
+                      const isSelected = selectedForm?.formId === form.id;
+                      return (
+                        <div
+                          key={form.id}
+                          className={`px-3.5 py-3 flex items-center justify-between gap-2 transition-colors ${
+                            isSelected ? 'bg-[#0d141c]' : 'hover:bg-white/[0.02]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void openFormDetail(form.id)}
+                            className="text-left min-w-0 flex-1 cursor-pointer"
+                          >
+                            <div className="text-xs font-semibold text-[var(--vz-text-primary)] truncate">
+                              {form.name}
+                            </div>
+                            <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+                              {form.modifiedTime ? new Date(form.modifiedTime).toLocaleDateString() : '—'}
+                            </div>
+                          </button>
+                          {form.webViewLink && (
+                            <a
+                              href={form.webViewLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1.5 rounded-lg border border-[var(--vz-border)] text-[var(--vz-text-secondary)] hover:text-[#63D7E8] shrink-0"
+                              title="Open in Google Forms"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </Surface>
+
+              <Surface padding="md" className="lg:col-span-7 space-y-4">
+                {loadingFormDetail ? (
+                  <div className="p-10 text-center text-xs text-[var(--vz-text-secondary)] flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#63D7E8]" />
+                    Inspecting form schema and responses…
+                  </div>
+                ) : selectedForm ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-[var(--vz-text-primary)] truncate">
+                          {selectedForm.title}
+                        </h3>
+                        {selectedForm.description && (
+                          <p className="text-xs text-[var(--vz-text-secondary)]">
+                            {selectedForm.description}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {selectedForm.responderUri && (
+                          <a
+                            href={selectedForm.responderUri}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--vz-border)] text-xs font-mono text-[#63D7E8] hover:underline"
+                          >
+                            Open Live Form
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => void openFormDetail(selectedForm.formId)}
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          Reload
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="text-xs font-mono uppercase tracking-wider text-[var(--vz-text-tertiary)]">
+                        Questions ({selectedForm.questions.length})
+                      </div>
+                      <div className="divide-y divide-[var(--vz-border)] border border-[var(--vz-border)] rounded-xl overflow-hidden max-h-[160px] overflow-y-auto">
+                        {selectedForm.questions.length === 0 ? (
+                          <div className="p-4 text-xs text-[var(--vz-text-tertiary)]">
+                            No questions in this form yet.
+                          </div>
+                        ) : (
+                          selectedForm.questions.map((q) => (
+                            <div
+                              key={q.itemId}
+                              className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <span className="text-[var(--vz-text-primary)]">{q.title}</span>
+                              {q.required && (
+                                <span className="text-[10px] font-mono uppercase text-amber-400">
+                                  Required
+                                </span>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-end gap-2">
+                      <div className="flex-1">
+                        <Input
+                          id="gform-new-question"
+                          label="Add Short-Answer Question"
+                          placeholder="e.g. Target delivery date or CAD format?"
+                          value={newQuestionTitle}
+                          onChange={(e) => setNewQuestionTitle(e.target.value)}
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          if (!newQuestionTitle.trim()) {
+                            showToast('Enter a question prompt first.', 'error');
+                            return;
+                          }
+                          const qTitle = newQuestionTitle.trim();
+                          const targetForm = selectedForm;
+                          setPendingConfirm({
+                            title: 'Add Question to Google Form?',
+                            description: `Add question "${qTitle}" to "${targetForm.title}"?`,
+                            confirmLabel: 'Add Question',
+                            onConfirm: async () => {
+                              const token = await requireToken();
+                              if (!token) return;
+                              await addGoogleFormQuestion(token, targetForm.formId, qTitle, false);
+                              setNewQuestionTitle('');
+                              showToast(`Added question to "${targetForm.title}".`, 'success');
+                              await openFormDetail(targetForm.formId);
+                            },
+                          });
+                        }}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Question
+                      </Button>
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-[var(--vz-border)]">
+                      <div className="text-xs font-mono uppercase tracking-wider text-[var(--vz-text-tertiary)]">
+                        Submitted Responses ({formResponses.length})
+                      </div>
+                      <div className="divide-y divide-[var(--vz-border)] border border-[var(--vz-border)] rounded-xl overflow-hidden max-h-[180px] overflow-y-auto">
+                        {formResponses.length === 0 ? (
+                          <div className="p-4 text-xs text-[var(--vz-text-tertiary)]">
+                            No responses submitted yet.
+                          </div>
+                        ) : (
+                          formResponses.map((resp) => (
+                            <div key={resp.responseId} className="p-3 space-y-1">
+                              <div className="flex items-center justify-between text-[11px] font-mono text-[#63D7E8]">
+                                <span>{resp.respondentEmail || `Response ${resp.responseId.slice(0, 8)}`}</span>
+                                <span className="text-[var(--vz-text-tertiary)]">
+                                  {resp.lastSubmittedTime
+                                    ? new Date(resp.lastSubmittedTime).toLocaleString()
+                                    : ''}
+                                </span>
+                              </div>
+                              <div className="text-xs text-[var(--vz-text-secondary)]">
+                                {resp.answers
+                                  .map((a) => a.values.join(', '))
+                                  .filter(Boolean)
+                                  .join(' · ') || '(No text answers)'}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="p-10 rounded-xl border border-dashed border-[var(--vz-border)] text-center text-xs text-[var(--vz-text-tertiary)]">
+                    Select a Google Form on the left to inspect its questions, add prompts, and view responses.
+                  </div>
+                )}
+              </Surface>
+            </div>
           )}
 
           {/* GMAIL TAB */}

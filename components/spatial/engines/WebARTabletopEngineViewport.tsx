@@ -4,7 +4,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Camera, CameraOff, SwitchCamera } from 'lucide-react';
 import { MultiFormatSpatialModelLoader } from '@/lib/xr/spatial-model-loader';
+import { startCameraPassthroughStream, stopMediaStream } from '@/lib/xr/capabilities';
 import {
   bindWebGLContextEvents,
   disposeThreeScene,
@@ -38,12 +40,89 @@ export default function WebARTabletopEngineViewport({
   onPerfSample,
 }: WebARTabletopEngineViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const gridRef = useRef<THREE.GridHelper | null>(null);
   const modelGroupRef = useRef<THREE.Group | null>(null);
   const pedestalRingRef = useRef<THREE.Mesh | null>(null);
   const onPerfRef = useRef(onPerfSample);
   onPerfRef.current = onPerfSample;
   const [contextLost, setContextLost] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
+  const [cameraLoading, setCameraLoading] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+
+  useEffect(() => {
+    cameraStreamRef.current = cameraStream;
+    const videoEl = videoRef.current;
+    if (videoEl) {
+      if (cameraStream) {
+        videoEl.srcObject = cameraStream;
+        videoEl.play().catch(() => {});
+      } else {
+        videoEl.srcObject = null;
+      }
+    }
+    const scene = sceneRef.current;
+    const renderer = rendererRef.current;
+    if (scene && renderer) {
+      if (cameraStream) {
+        scene.background = null;
+        scene.fog = null;
+        renderer.setClearColor(0x000000, 0);
+        if (gridRef.current) gridRef.current.visible = false;
+      } else {
+        scene.background = new THREE.Color('#080b12');
+        scene.fog = new THREE.FogExp2('#080b12', 0.035);
+        renderer.setClearColor(0x080b12, 1);
+        if (gridRef.current) gridRef.current.visible = true;
+      }
+    }
+  }, [cameraStream]);
+
+  useEffect(() => {
+    return () => {
+      stopMediaStream(cameraStreamRef.current);
+      cameraStreamRef.current = null;
+    };
+  }, []);
+
+  const handleToggleCamera = async () => {
+    setCameraError(null);
+    if (cameraStream) {
+      stopMediaStream(cameraStream);
+      setCameraStream(null);
+      return;
+    }
+    setCameraLoading(true);
+    const res = await startCameraPassthroughStream(cameraFacing);
+    setCameraLoading(false);
+    if (res.stream) {
+      setCameraStream(res.stream);
+    } else {
+      setCameraError(res.error || 'Unable to start the live camera feed.');
+    }
+  };
+
+  const handleFlipCamera = async () => {
+    const next = cameraFacing === 'environment' ? 'user' : 'environment';
+    setCameraFacing(next);
+    if (!cameraStream) return;
+    stopMediaStream(cameraStream);
+    setCameraStream(null);
+    setCameraLoading(true);
+    const res = await startCameraPassthroughStream(next);
+    setCameraLoading(false);
+    if (res.stream) {
+      setCameraStream(res.stream);
+    } else {
+      setCameraError(res.error || 'Unable to switch camera.');
+    }
+  };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -54,8 +133,10 @@ export default function WebARTabletopEngineViewport({
     const height = Math.max(container.clientHeight || window.innerHeight, 1);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#080b12');
-    scene.fog = new THREE.FogExp2('#080b12', 0.035);
+    sceneRef.current = scene;
+    const hasCam = Boolean(cameraStreamRef.current);
+    scene.background = hasCam ? null : new THREE.Color('#080b12');
+    scene.fog = hasCam ? null : new THREE.FogExp2('#080b12', 0.035);
 
     const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 150);
     camera.position.set(0, 4.3, 6.9);
@@ -66,12 +147,15 @@ export default function WebARTabletopEngineViewport({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: !softwareGl,
+        alpha: true,
         powerPreference: 'high-performance',
       });
     } catch {
       setWebglUnavailable(true);
       return;
     }
+    rendererRef.current = renderer;
+    renderer.setClearColor(hasCam ? 0x000000 : 0x080b12, hasCam ? 0 : 1);
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softwareGl ? 1 : 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -80,6 +164,7 @@ export default function WebARTabletopEngineViewport({
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    renderer.domElement.style.background = 'transparent';
     container.appendChild(renderer.domElement);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -108,7 +193,9 @@ export default function WebARTabletopEngineViewport({
 
     // Tabletop AR Reference Grid & Pedestal Calibration Ring
     const grid = new THREE.GridHelper(12, 24, '#63d7e8', '#1e293b');
+    grid.visible = !hasCam;
     scene.add(grid);
+    gridRef.current = grid;
 
     const ringGeo = new THREE.RingGeometry(2.55, 2.68, 64);
     ringGeo.rotateX(-Math.PI / 2);
@@ -223,6 +310,9 @@ export default function WebARTabletopEngineViewport({
       controls.removeEventListener('end', onControlEnd);
       unbindContext();
       modelLoader.dispose();
+      sceneRef.current = null;
+      rendererRef.current = null;
+      gridRef.current = null;
       modelGroupRef.current = null;
       pedestalRingRef.current = null;
       disposeThreeScene({
@@ -249,11 +339,53 @@ export default function WebARTabletopEngineViewport({
   }, [scalePreset]);
 
   return (
-    <div className="relative w-full h-full">
-      <div ref={containerRef} className="w-full h-full" />
-      <div className="hidden md:block absolute top-16 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-lg bg-black/65 backdrop-blur-md border border-white/15 text-[11px] font-mono text-cyan-200 pointer-events-none whitespace-nowrap">
-        Tabletop AR Pedestal · {scalePreset} Calibration{usdzUrl ? ' · USDZ Ready' : ''}
+    <div className="relative w-full h-full bg-[#080b12] overflow-hidden">
+      {cameraStream && (
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className={`absolute inset-0 w-full h-full object-cover z-0 ${cameraFacing === 'user' ? 'scale-x-[-1]' : ''}`}
+        />
+      )}
+      <div ref={containerRef} className="relative z-10 w-full h-full" />
+
+      <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 px-2">
+        <div className="hidden md:block px-3 py-1.5 rounded-lg bg-black/65 backdrop-blur-md border border-white/15 text-[11px] font-mono text-cyan-200 pointer-events-none whitespace-nowrap">
+          Tabletop AR {cameraStream ? 'Live Camera' : 'Pedestal'} · {scalePreset}
+          {usdzUrl ? ' · USDZ Ready' : ''}
+        </div>
+        <button
+          type="button"
+          onClick={handleToggleCamera}
+          disabled={cameraLoading}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+            cameraStream
+              ? 'bg-rose-500 hover:bg-rose-400 text-white'
+              : 'bg-[#dbfcff] hover:bg-white text-[#131314]'
+          }`}
+        >
+          {cameraStream ? <CameraOff className="w-3.5 h-3.5" /> : <Camera className="w-3.5 h-3.5" />}
+          <span>{cameraLoading ? 'Opening Camera…' : cameraStream ? 'Stop Camera AR' : 'Live Camera AR'}</span>
+        </button>
+        {cameraStream && (
+          <button
+            type="button"
+            onClick={handleFlipCamera}
+            title="Switch front/rear camera"
+            className="p-1.5 rounded-lg bg-black/70 border border-white/20 text-[#dbfcff] hover:bg-black/90 cursor-pointer"
+          >
+            <SwitchCamera className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
+
+      {cameraError && (
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 max-w-md px-3.5 py-2 rounded-lg bg-rose-950/90 border border-rose-500/40 text-[11px] font-mono text-rose-200 text-center">
+          {cameraError}
+        </div>
+      )}
       {contextLost && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#080b12]/90 text-xs font-mono text-amber-300">
           WebGL context interrupted — awaiting GPU restoration...

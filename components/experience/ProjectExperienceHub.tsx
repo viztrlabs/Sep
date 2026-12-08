@@ -218,7 +218,16 @@ export default function ProjectExperienceHub({
             target === 'ar'
               ? await requestARSession(hudRef.current)
               : await requestVRSession();
-          startXR(activeMode, session);
+          if (session) {
+            startXR(activeMode, session);
+            return;
+          }
+          const fallbackMsg =
+            target === 'ar'
+              ? 'Immersive WebXR AR session was unavailable on this browser. Try opening Tabletop WebAR live camera or scan the QR code.'
+              : 'Immersive WebXR VR session could not be started on this device.';
+          setLaunchError(fallbackMsg);
+          setXRError(fallbackMsg);
           return;
         } catch (e: any) {
           const m = e?.message || `Failed to start ${activeMode}.`;

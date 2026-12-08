@@ -10,6 +10,7 @@ import { PortfolioProject } from '@/data/portfolio';
 import { useAppStore } from '@/lib/store';
 import SpatialMediaCard from '@/components/ui/SpatialMediaCard';
 import ContactForm from '@/components/forms/ContactForm';
+import AdaptiveCinemaPlayer, { type CinemaTrack } from '@/components/media/AdaptiveCinemaPlayer';
 
 export interface DisciplineTabOption {
   id: string;
@@ -43,6 +44,10 @@ export interface ServiceDetailTemplateProps {
   relatedProjects: PortfolioProject[];
   primaryAction?: ServiceHeroAction;
   secondaryAction?: ServiceHeroAction;
+  cinemaShowcaseTracks?: CinemaTrack[];
+  cinemaSectionKicker?: string;
+  cinemaSectionTitle?: string;
+  cinemaSectionSubtitle?: string;
 }
 
 export default function ServiceDetailTemplate({
@@ -54,6 +59,10 @@ export default function ServiceDetailTemplate({
   relatedProjects,
   primaryAction,
   secondaryAction,
+  cinemaShowcaseTracks,
+  cinemaSectionKicker,
+  cinemaSectionTitle,
+  cinemaSectionSubtitle,
 }: ServiceDetailTemplateProps) {
   const { openLightbox } = useAppStore();
   const [activeDiscipline, setActiveDiscipline] = useState<string>('all');
@@ -97,7 +106,7 @@ export default function ServiceDetailTemplate({
   return (
     <main className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]">
       {/* FULL-BLEED ARCHITECTURAL HERO */}
-      <section className="relative w-full min-h-[76vh] flex items-end overflow-hidden bg-[#0A0D10] text-[#F3F0E9] pt-28 pb-16 sm:pb-20">
+      <section className="relative w-full min-h-[100dvh] flex items-end overflow-hidden bg-[#0A0D10] text-[#F3F0E9] pt-28 pb-16 sm:pb-20">
         <div className="absolute inset-0 z-0">
           <Image
             src={service.image}
@@ -303,89 +312,116 @@ export default function ServiceDetailTemplate({
         </div>
       </section>
 
-      {/* FULL-BLEED ANIMATED GALLERY CARDS WITH DISCIPLINE SWITCHER */}
+      {/* SECTION 4: ADAPTIVE CINEMA PLAYER OR VISUAL STUDY GALLERY */}
       <section className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto border-t border-[var(--vz-border)]">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
-          <div className="space-y-1.5 max-w-2xl">
-            <p className="text-xs font-mono text-[var(--vz-accent)] font-semibold">
-              Visual Study Gallery
-            </p>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--vz-text-primary)]">
-              Inspect lighting, materiality, and composition
-            </h2>
-            {activeTabMeta?.summary ? (
-              <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed pt-1">
-                {activeTabMeta.summary}
+        {cinemaShowcaseTracks && cinemaShowcaseTracks.length > 0 ? (
+          <div className="space-y-8">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-mono text-[var(--vz-accent)] font-semibold">
+                {cinemaSectionKicker || 'Architectural Cinema Showcase'}
               </p>
-            ) : (
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--vz-text-primary)]">
+                {cinemaSectionTitle || 'Walkthrough Films & Motion Sequences'}
+              </h2>
               <p className="text-sm text-[var(--vz-text-secondary)]">
-                Select any frame to open the high-resolution lightbox viewer.
+                {cinemaSectionSubtitle ||
+                  'Use Play, Pause, Previous, Next, Volume, or Mute controls below to preview our motion chapters.'}
               </p>
-            )}
-          </div>
+            </div>
 
-          {disciplineTabs && disciplineTabs.length > 0 && (
-            <div
-              role="tablist"
-              aria-label={`Filter ${service.title} gallery`}
-              className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] self-start lg:self-auto"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeDiscipline === 'all'}
-                onClick={() => setActiveDiscipline('all')}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  activeDiscipline === 'all'
-                    ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)]'
-                    : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
-                }`}
-              >
-                All {service.shortTitle}
-              </button>
-              {disciplineTabs.map((tab) => {
-                const active = activeDiscipline === tab.id;
-                return (
+            <AdaptiveCinemaPlayer
+              variant="cinema"
+              tracks={cinemaShowcaseTracks}
+              autoPlay
+              initialMuted
+              ariaLabel={`${service.title} cinema reel`}
+            />
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
+              <div className="space-y-1.5 max-w-2xl">
+                <p className="text-xs font-mono text-[var(--vz-accent)] font-semibold">
+                  Visual Study Gallery
+                </p>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--vz-text-primary)]">
+                  Inspect lighting, materiality, and composition
+                </h2>
+                {activeTabMeta?.summary ? (
+                  <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed pt-1">
+                    {activeTabMeta.summary}
+                  </p>
+                ) : (
+                  <p className="text-sm text-[var(--vz-text-secondary)]">
+                    Select any frame to open the full-screen viewer.
+                  </p>
+                )}
+              </div>
+
+              {disciplineTabs && disciplineTabs.length > 0 && (
+                <div
+                  role="tablist"
+                  aria-label={`Filter ${service.title} gallery`}
+                  className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] self-start lg:self-auto"
+                >
                   <button
-                    key={tab.id}
                     type="button"
                     role="tab"
-                    aria-selected={active}
-                    onClick={() => setActiveDiscipline(tab.id)}
+                    aria-selected={activeDiscipline === 'all'}
+                    onClick={() => setActiveDiscipline('all')}
                     className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      active
+                      activeDiscipline === 'all'
                         ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)]'
                         : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
                     }`}
                   >
-                    {tab.label}
+                    All {service.shortTitle}
                   </button>
+                  {disciplineTabs.map((tab) => {
+                    const active = activeDiscipline === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setActiveDiscipline(tab.id)}
+                        className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)]'
+                            : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {visibleGallery.map((item, idx) => {
+                const disciplineLabel =
+                  disciplineTabs?.find((t) => t.id === item.discipline)?.label ?? service.shortTitle;
+                return (
+                  <SpatialMediaCard
+                    key={`${item.title}-${idx}`}
+                    index={idx}
+                    image={item.image}
+                    title={item.title}
+                    subtitle={item.caption}
+                    kicker={disciplineLabel}
+                    meta={[`Frame 0${idx + 1}`]}
+                    actionLabel="Inspect Fullscreen"
+                    aspectClass="aspect-[4/3]"
+                    onActionClick={() => openGalleryAt(idx)}
+                  />
                 );
               })}
             </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {visibleGallery.map((item, idx) => {
-            const disciplineLabel =
-              disciplineTabs?.find((t) => t.id === item.discipline)?.label ?? service.shortTitle;
-            return (
-              <SpatialMediaCard
-                key={`${item.title}-${idx}`}
-                index={idx}
-                image={item.image}
-                title={item.title}
-                subtitle={item.caption}
-                kicker={disciplineLabel}
-                meta={[`Frame 0${idx + 1}`]}
-                actionLabel="Inspect Fullscreen"
-                aspectClass="aspect-[4/3]"
-                onActionClick={() => openGalleryAt(idx)}
-              />
-            );
-          })}
-        </div>
+          </>
+        )}
       </section>
 
       {/* DELIVERABLES & BUDGET GUIDELINES */}

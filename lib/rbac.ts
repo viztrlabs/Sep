@@ -160,8 +160,7 @@ export function canPerformProjectAction(
 
 export function getDefaultDashboard(role?: string | null): string {
   const r = normalizeUserRole(role);
-  if (r === 'super_admin') return '/app/super-admin';
-  if (r === 'admin') return '/app/admin';
+  if (r === 'super_admin' || r === 'admin') return '/admin/dashboard';
   if (r === 'editor' || r === 'team') return '/app/user';
   if (r === 'client' || r === 'viewer') return '/app/client';
   return '/login';
@@ -242,10 +241,10 @@ export function getNavigationForRole(role?: string | null): RoleNavItem[] {
 
   if (r === 'super_admin') {
     return [
-      { name: 'Super Admin Core', href: '/app/super-admin', icon: 'Shield', group: 'Governance' },
+      { name: 'Super Admin Command Center', href: '/admin/dashboard', icon: 'Shield', group: 'Governance' },
+      { name: 'Google Workspace Hub', href: '/app/admin/workspace', icon: 'Globe', group: 'Governance' },
       { name: 'Website & CMS', href: '/app/admin/cms', icon: 'Globe', group: 'Governance' },
       { name: 'Platform Analytics', href: '/app/super-admin/analytics', icon: 'BarChart3', group: 'Governance' },
-      { name: 'Admin Overview', href: '/app/admin', icon: 'LayoutDashboard', group: 'Operations' },
       { name: 'Projects', href: '/app/admin/projects', icon: 'FolderOpen', group: 'Operations' },
       { name: 'Leads & Enquiries', href: '/app/admin/leads', icon: 'Target', group: 'Operations' },
       { name: 'Clients', href: '/app/admin/clients', icon: 'Building2', group: 'Operations' },
@@ -260,7 +259,8 @@ export function getNavigationForRole(role?: string | null): RoleNavItem[] {
 
   if (r === 'admin') {
     return [
-      { name: 'Overview', href: '/app/admin', icon: 'LayoutDashboard', group: 'Workspace' },
+      { name: 'Command Center', href: '/admin/dashboard', icon: 'LayoutDashboard', group: 'Workspace' },
+      { name: 'Google Workspace Hub', href: '/app/admin/workspace', icon: 'Globe', group: 'Workspace' },
       { name: 'Website & CMS', href: '/app/admin/cms', icon: 'Globe', group: 'Workspace' },
       { name: 'Projects', href: '/app/admin/projects', icon: 'FolderOpen', group: 'Workspace' },
       { name: 'Leads', href: '/app/admin/leads', icon: 'Target', group: 'Pipeline' },

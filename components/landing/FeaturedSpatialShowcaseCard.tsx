@@ -3,40 +3,37 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import dynamic from 'next/dynamic';
 import { ArrowUpRight, Box, QrCode, Image as ImageIcon } from 'lucide-react';
 import type { PortfolioProject } from '@/data/portfolio';
 import type { SpatialQRTarget } from '@/components/landing/SpatialQRPopover';
-
-const ArchitecturalSpatialCanvas = dynamic(
-  () => import('@/components/landing/ArchitecturalSpatialCanvas'),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="w-full h-full bg-[#0E1318] flex flex-col items-center justify-center gap-2 text-xs font-mono text-[#929BA4]">
-        <Box className="w-5 h-5 text-[#63D7E8]" />
-        <span>Loading lightweight 3D orbit viewer…</span>
-      </div>
-    ),
-  }
-);
+import ArchitecturalSpatialCanvas from '@/components/landing/LazyArchitecturalSpatialCanvas';
 
 interface FeaturedSpatialShowcaseCardProps {
   project: PortfolioProject;
   experiencePath: string;
   onOpenQR: (target: SpatialQRTarget) => void;
+  onLaunchOrbitPopup?: (project: PortfolioProject) => void;
 }
 
 export default function FeaturedSpatialShowcaseCard({
   project,
   experiencePath,
   onOpenQR,
+  onLaunchOrbitPopup,
 }: FeaturedSpatialShowcaseCardProps) {
   const [live3DActive, setLive3DActive] = useState(false);
 
+  const handleTriggerOrbit = () => {
+    if (onLaunchOrbitPopup) {
+      onLaunchOrbitPopup(project);
+    } else {
+      setLive3DActive((v) => !v);
+    }
+  };
+
   return (
     <article className="md:col-span-2 rounded-2xl border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-      {/* Interactive Visual / Embedded 3D Canvas */}
+      {/* Clean Visual Frame (No bottom media overlay buttons) */}
       <div className="lg:col-span-7 relative aspect-[16/10] lg:aspect-auto lg:min-h-[380px] bg-[#101316] overflow-hidden">
         {live3DActive ? (
           <ArchitecturalSpatialCanvas
@@ -56,34 +53,18 @@ export default function FeaturedSpatialShowcaseCard({
               className="object-cover object-center"
             />
             <div
-              className="absolute inset-0 bg-gradient-to-t from-[#101316]/90 via-[#101316]/25 to-transparent"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#101316]/55 via-transparent to-transparent"
               aria-hidden="true"
             />
-
-            {/* Primary Trigger to Spawn Lightweight 3D Orbit Directly Inside Card */}
-            <div className="absolute bottom-4 left-4 right-4 z-10 flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setLive3DActive(true)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#101316] font-display font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Box className="w-4 h-4" />
-                <span>Launch Live 3D Orbit</span>
-              </button>
-
-              <span className="px-2.5 py-1.5 rounded-md bg-[#101316]/85 border border-white/15 text-[11px] font-mono text-[#D6DADF]">
-                Interactive 3D · Click to Inspect
-              </span>
-            </div>
           </>
         )}
       </div>
 
-      {/* Editorial Details + Desktop-to-Mobile QR Hook */}
+      {/* Editorial Details + Interactive Pop-up Dashboard Trigger & QR Hook */}
       <div className="lg:col-span-5 p-6 sm:p-7 flex flex-col justify-between gap-6">
         <div className="space-y-3.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-[var(--vz-text-secondary)]">
-            <span className="text-[var(--vz-accent)] font-semibold">Featured Interactive Showcase</span>
+            <span className="text-[var(--vz-accent)] font-semibold">Featured Work</span>
             <span aria-hidden="true">·</span>
             <span>{project.location}</span>
             <span aria-hidden="true">·</span>
@@ -94,15 +75,17 @@ export default function FeaturedSpatialShowcaseCard({
             {project.title}
           </h3>
 
-          <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">{project.shortDescription}</p>
+          <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">
+            {project.shortDescription}
+          </p>
 
           <div className="pt-3 border-t border-[var(--vz-border)] grid grid-cols-2 gap-3 text-xs">
             <div>
-              <div className="text-[var(--vz-text-tertiary)]">Measured Outcome</div>
+              <div className="text-[var(--vz-text-tertiary)]">Result</div>
               <div className="font-semibold text-[var(--vz-text-primary)] mt-0.5">{project.impactMetric}</div>
             </div>
             <div>
-              <div className="text-[var(--vz-text-tertiary)]">Scale &amp; Division</div>
+              <div className="text-[var(--vz-text-tertiary)]">Scope</div>
               <div className="font-mono text-[var(--vz-text-primary)] mt-0.5 tabular-nums">
                 {project.area} · {project.categoryLabel}
               </div>
@@ -114,15 +97,11 @@ export default function FeaturedSpatialShowcaseCard({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setLive3DActive((v) => !v)}
-              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                live3DActive
-                  ? 'border border-[var(--vz-accent)] bg-[var(--vz-accent-subtle)] text-[var(--vz-accent)]'
-                  : 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] hover:opacity-90'
-              }`}
+              onClick={handleTriggerOrbit}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] hover:opacity-90 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               {live3DActive ? <ImageIcon className="w-3.5 h-3.5" /> : <Box className="w-3.5 h-3.5" />}
-              <span>{live3DActive ? 'Show 8K Still' : 'Orbit 3D In-Card'}</span>
+              <span>Launch Live 3D Orbit</span>
             </button>
 
             <button
@@ -130,9 +109,9 @@ export default function FeaturedSpatialShowcaseCard({
               onClick={() =>
                 onOpenQR({
                   title: `${project.title} — Mobile AR / XR`,
-                  subtitle: 'Scan on your phone to test the live WebAR & WebXR spatial build with zero app downloads.',
+                  subtitle: 'Scan on your phone to preview this project in AR or interactive 3D without installing an app.',
                   experiencePath,
-                  formatLabel: 'WebAR / WebXR',
+                  formatLabel: 'Mobile AR / 3D',
                 })
               }
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-xs font-semibold text-[var(--vz-text-primary)] transition-colors cursor-pointer whitespace-nowrap"
@@ -156,7 +135,7 @@ export default function FeaturedSpatialShowcaseCard({
               prefetch={false}
               className="font-mono text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
             >
-              Full-Screen XR →
+              Full-Screen View →
             </Link>
           </div>
         </div>

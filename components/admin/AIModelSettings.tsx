@@ -20,7 +20,7 @@ const PROVIDERS: { id: ProviderId; label: string; envVar: string }[] = [
 ];
 
 const DEFAULT_MODELS: Record<ProviderId, string[]> = {
-  gemini: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+  gemini: ['gemini-4-hydrogen', 'gemini-4-neon'],
   openrouter: ['google/gemini-2.5-flash', 'anthropic/claude-3.5-haiku'],
   openai: ['gpt-4o-mini', 'gpt-4o'],
 };

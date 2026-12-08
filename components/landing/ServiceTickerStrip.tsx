@@ -29,7 +29,7 @@ export interface TickerServiceItem {
 
 export const TICKER_SERVICES: TickerServiceItem[] = [
   { id: 'still-renders', label: 'Still Renders', division: 'Studio', icon: Camera },
-  { id: 'walkthrough-animation', label: 'Walkthrough Film', division: 'Studio', icon: Film },
+  { id: 'walkthrough-animation', label: 'Architectural Walkthroughs', division: 'Studio', icon: Film },
   { id: 'webxr', label: 'WebXR', division: 'XR World', icon: Box },
   { id: 'webar', label: 'Tabletop AR', division: 'XR World', icon: Smartphone },
   { id: 'virtual-reality', label: 'Virtual Reality', division: 'XR World', icon: Glasses },

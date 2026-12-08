@@ -11,6 +11,7 @@ export interface CMSSEOConfig {
   keywords: string[];
   canonicalUrl?: string;
   noIndex?: boolean;
+  ogImage?: string;
 }
 
 export interface CMSPageItem {
@@ -155,6 +156,7 @@ export interface CMSSocialLink {
 export type HomepageSectionKey =
   | 'hero'
   | 'proof-strip'
+  | 'service-showcase'
   | 'studio'
   | 'xr-world'
   | 'portfolio'
@@ -274,6 +276,7 @@ const DEFAULT_PAGES: CMSPageItem[] = [
       keywords: ['architectural rendering', 'still renders', 'walkthrough animation', 'webxr', 'webar', 'vizsplat'],
       canonicalUrl: 'https://viztr.studio/',
       noIndex: false,
+      ogImage: '/images/viztr/hero-pavilion.jpg',
     },
     contentSummary: 'Flagship architectural showcase uniting VizTR Studio (2 services) and XR World (5 services).',
     sectionsCount: 10,
@@ -294,6 +297,7 @@ const DEFAULT_PAGES: CMSPageItem[] = [
       keywords: ['still renders', 'interior rendering', 'exterior rendering', 'architectural animation'],
       canonicalUrl: 'https://viztr.studio/studio',
       noIndex: false,
+      ogImage: '/images/viztr/studio-exterior.jpg',
     },
     contentSummary: 'Consolidated Studio division overview for Still Renders and Walkthrough & Animation.',
     sectionsCount: 5,
@@ -314,6 +318,7 @@ const DEFAULT_PAGES: CMSPageItem[] = [
       keywords: ['webxr', 'webar', 'virtual reality', 'virtual tour', 'vizsplat', 'gaussian splatting'],
       canonicalUrl: 'https://viztr.studio/xr-world',
       noIndex: false,
+      ogImage: '/images/viztr/xr-webxr.jpg',
     },
     contentSummary: 'Interactive hub for all 5 browser-native XR World spatial delivery formats.',
     sectionsCount: 6,
@@ -334,6 +339,7 @@ const DEFAULT_PAGES: CMSPageItem[] = [
       keywords: ['architectural portfolio', 'cgi case studies', 'real estate visualization'],
       canonicalUrl: 'https://viztr.studio/portfolio',
       noIndex: false,
+      ogImage: '/images/viztr/studio-interior.jpg',
     },
     contentSummary: 'Filterable commission gallery with interactive Lightbox, 360 panorama, and 3D orbit previews.',
     sectionsCount: 4,
@@ -354,6 +360,7 @@ const DEFAULT_PAGES: CMSPageItem[] = [
       keywords: ['project tracking', 'client portal', 'architectural milestones'],
       canonicalUrl: 'https://viztr.studio/track-project',
       noIndex: false,
+      ogImage: '/images/viztr/xr-virtual-tour.jpg',
     },
     contentSummary: 'Frontend client milestone lookup and deliverable tracking portal.',
     sectionsCount: 3,
@@ -374,6 +381,7 @@ const DEFAULT_PAGES: CMSPageItem[] = [
       keywords: ['architectural quote', 'contact rendering studio', 'cgi proposal'],
       canonicalUrl: 'https://viztr.studio/contact',
       noIndex: false,
+      ogImage: '/images/viztr/studio-animation.jpg',
     },
     contentSummary: 'Direct inquiry intake, service selector, NDA assurances, and studio locations.',
     sectionsCount: 4,
@@ -760,7 +768,18 @@ const DEFAULT_NAV_MENU: CMSNavItem[] = [
   { id: 'nav-packages', label: 'Packages', url: '/packages', isExternal: false, isVisible: true, order: 3 },
   { id: 'nav-portfolio', label: 'Portfolio', url: '/portfolio', isExternal: false, isVisible: true, order: 4 },
   { id: 'nav-about', label: 'About', url: '/about', isExternal: false, isVisible: true, order: 5 },
-  { id: 'nav-contact', label: 'Contact', url: '/contact', isExternal: false, isVisible: true, order: 6 },
+  {
+    id: 'nav-contact',
+    label: 'Contact',
+    url: '/contact',
+    isExternal: false,
+    isVisible: true,
+    order: 6,
+    children: [
+      { id: 'nav-contact-consult', label: 'Book Consultation', url: '/book-consultation' },
+      { id: 'nav-contact-page', label: 'Contact', url: '/contact' },
+    ],
+  },
 ];
 
 const DEFAULT_SOCIAL_LINKS: CMSSocialLink[] = [
@@ -786,6 +805,7 @@ const DEFAULT_THEME: CMSThemeCustomization = {
   sectionOrder: [
     { id: 'hero', name: 'Hero Banner', description: 'Full-bleed architectural hero and primary CTAs', isVisible: true },
     { id: 'proof-strip', name: 'Capability Metrics Strip', description: '4-column studio & XR capability summary', isVisible: true },
+    { id: 'service-showcase', name: 'Synchronized Service Showcase', description: 'Interactive Studio and XR World sliding service cards', isVisible: true },
     { id: 'portfolio', name: 'Selected Portfolio Archive', description: 'Filterable commission cards with Lightbox, 360° & 3D', isVisible: true },
     { id: 'industry-solutions', name: 'Industry Solutions Matrix', description: 'Sector-specific visualization workflows for architects, developers & studios', isVisible: true },
     { id: 'testimonials', name: 'Client Testimonials', description: 'Attributable quotes from architects and real estate developers', isVisible: true },
@@ -810,7 +830,7 @@ const DEFAULT_BUILDER_ELEMENTS: CMSBuilderElement[] = [
     pageId: 'home',
     kind: 'heading',
     label: 'Editorial Studio Callout',
-    content: 'Bespoke Architectural Campaigns Built for Global Launch Velocity',
+    content: 'Architectural Campaigns Built for Fast Global Launches',
     fontFamily: 'Manrope',
     fontSizePx: 30,
     color: '#F3F0E9',
@@ -827,10 +847,10 @@ const DEFAULT_BUILDER_ELEMENTS: CMSBuilderElement[] = [
     kind: 'text',
     label: 'Studio Narrative Copy',
     content:
-      'Every VizTR deliverable—from 8K competition stills to QR-launched WebAR models—is managed under one schedule, one color pipeline, and one transparent client portal.',
+      'Every still image, walkthrough film, and mobile AR preview is delivered on one shared timeline with clear milestone approvals in your client portal.',
     fontFamily: 'Plus Jakarta Sans',
     fontSizePx: 16,
-    color: '#B8C2CC',
+    color: '#D6DADF',
     bold: false,
     italic: false,
     underline: false,
@@ -845,7 +865,7 @@ const DEFAULT_BUILDER_ELEMENTS: CMSBuilderElement[] = [
     pageId: 'home',
     kind: 'button',
     label: 'Primary Custom CTA',
-    content: 'Book a 20-Min Director Consultation',
+    content: 'Book Consultation',
     fontFamily: 'Manrope',
     fontSizePx: 14,
     color: '#101316',
@@ -907,6 +927,7 @@ export interface CMSStoreState {
 
   addPage: (item: CMSPageItem) => void;
   updatePage: (id: string, patch: Partial<CMSPageItem>) => void;
+  bulkUpdatePagesStatus: (ids: string[], status: 'published' | 'draft') => void;
   deletePage: (id: string) => void;
   loadPageTemplate: (templateId: string) => CMSPageItem | null;
   toggleSectionVisibility: (sectionId: string) => void;
@@ -996,12 +1017,32 @@ export const useCMSStore = create<CMSStoreState>()(
             },
           ],
         })),
-      updatePage: (id, patch) =>
+      updatePage: (id, patch) => {
         set((s) => ({
           pages: s.pages.map((p) =>
             p.id === id ? { ...p, ...patch, updatedAt: new Date().toISOString() } : p
           ),
-        })),
+        }));
+        broadcastCMSLiveUpdate({ pages: get().pages });
+      },
+      bulkUpdatePagesStatus: (ids, status) => {
+        if (!ids.length) return;
+        const targetSet = new Set(ids);
+        const now = new Date().toISOString();
+        set((s) => ({
+          pages: s.pages.map((p) =>
+            targetSet.has(p.id)
+              ? {
+                  ...p,
+                  status,
+                  updatedAt: now,
+                  publishedAt: status === 'published' ? p.publishedAt || now : p.publishedAt,
+                }
+              : p
+          ),
+        }));
+        broadcastCMSLiveUpdate({ pages: get().pages });
+      },
       deletePage: (id) => set((s) => ({ pages: s.pages.filter((p) => p.id !== id) })),
       loadPageTemplate: (templateId) => {
         const source = get().pages.find((p) => p.id === templateId) || get().pages[0] || null;
@@ -1340,7 +1381,9 @@ export const useCMSStore = create<CMSStoreState>()(
         return {
           ...currentState,
           ...persisted,
-          pages: persisted.pages?.length ? persisted.pages : currentState.pages,
+          pages: persisted.pages?.length
+            ? ensurePagesOgDefaults(persisted.pages)
+            : currentState.pages,
           blogPosts: persisted.blogPosts?.length ? persisted.blogPosts : currentState.blogPosts,
           services: persisted.services?.length ? persisted.services : currentState.services,
           packages: persisted.packages?.length ? persisted.packages : currentState.packages,
@@ -1377,11 +1420,42 @@ export const useCMSStore = create<CMSStoreState>()(
   )
 );
 
+function ensurePagesOgDefaults(items: CMSPageItem[]): CMSPageItem[] {
+  const defaultById = new Map(DEFAULT_PAGES.map((p) => [p.id, p]));
+  return items.map((item) => {
+    const def = defaultById.get(item.id);
+    const ogImage = item.seo?.ogImage || def?.seo?.ogImage || '/images/viztr/hero-pavilion.jpg';
+    return {
+      ...item,
+      seo: {
+        metaTitle: item.seo?.metaTitle ?? def?.seo?.metaTitle ?? item.title,
+        metaDescription: item.seo?.metaDescription ?? def?.seo?.metaDescription ?? item.contentSummary,
+        keywords: Array.isArray(item.seo?.keywords) ? item.seo.keywords : def?.seo?.keywords || [],
+        canonicalUrl: item.seo?.canonicalUrl ?? def?.seo?.canonicalUrl,
+        noIndex: item.seo?.noIndex ?? def?.seo?.noIndex ?? false,
+        ogImage,
+      },
+    };
+  });
+}
+
 function ensureCoreHomepageSections(items: CMSSectionOrderItem[]): CMSSectionOrderItem[] {
   const existingIds = new Set(items.map((item) => item.id));
   const missing = DEFAULT_THEME.sectionOrder.filter((def) => !existingIds.has(def.id));
   if (missing.length === 0) return items;
-  return [...items, ...missing];
+
+  const result = [...items];
+  for (const def of missing) {
+    if (def.id === 'service-showcase') {
+      const portfolioIdx = result.findIndex((item) => item.id === 'portfolio');
+      if (portfolioIdx >= 0) {
+        result.splice(portfolioIdx, 0, def);
+        continue;
+      }
+    }
+    result.push(def);
+  }
+  return result;
 }
 
 export const CMS_LIVE_SYNC_CHANNEL = 'viztr-cms-live-sync';

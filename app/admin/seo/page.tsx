@@ -99,6 +99,12 @@ export default function AdminSEOMatrixPage() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
+              href="/admin/pages-seo"
+              className="px-3.5 py-2 rounded-xl border border-white/10 bg-[#090d16] text-xs font-medium text-[#D5DDE3] hover:border-cyan-400/40 hover:text-cyan-300 transition-colors"
+            >
+              Pages Metadata &amp; Bulk Status
+            </Link>
+            <Link
               href="/admin/leads"
               className="px-3.5 py-2 rounded-xl border border-white/10 bg-[#090d16] text-xs font-medium text-[#D5DDE3] hover:border-cyan-400/40 hover:text-cyan-300 transition-colors"
             >

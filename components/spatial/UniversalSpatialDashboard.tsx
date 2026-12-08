@@ -157,6 +157,7 @@ export default function UniversalSpatialDashboard({
   const [measureTapeActive, setMeasureTapeActive] = useState(false);
   const [tourClearMeasureNonce, setTourClearMeasureNonce] = useState(0);
   const [tourTargetStation, setTourTargetStation] = useState<string | null>(null);
+  const [tourTargetStationNonce, setTourTargetStationNonce] = useState(0);
   const [tourTelemetry, setTourTelemetry] = useState<SpatialTourTelemetry | null>(null);
 
   const [splatLodScale, setSplatLodScale] = useState(1.0);
@@ -371,14 +372,17 @@ export default function UniversalSpatialDashboard({
 
   const handleCopyEmbed = useCallback(
     (customRoute?: string) => {
+      const canonicalByService: Record<string, string> = {
+        'virtual-tour': `/virtual-tour/${encodeURIComponent(activeProjectSlug)}`,
+        'virtual-reality': `/xr-world/virtual-reality/${encodeURIComponent(activeProjectSlug)}`,
+        webxr: `/xr-world/webxr/${encodeURIComponent(activeProjectSlug)}`,
+        vizsplat: `/xr-world/vizsplat/${encodeURIComponent(activeProjectSlug)}`,
+        webar: `/xr-world/webar/${encodeURIComponent(activeProjectSlug)}`,
+      };
       const src = buildPublicHttpsUrl(
-        customRoute ||
-          `/xr-world/dashboard?project=${encodeURIComponent(
-            activeProjectSlug
-          )}&service=${activeService}#${SERVICE_TO_HASH[activeService]}`
+        customRoute || canonicalByService[activeService] || `/virtual-tour/${encodeURIComponent(activeProjectSlug)}`
       );
-      const snippet = `<iframe src="${src}" width="100%" height="680" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
-      navigator.clipboard.writeText(snippet);
+      navigator.clipboard.writeText(src);
       setCopiedEmbed(true);
       setTimeout(() => setCopiedEmbed(false), 2000);
     },
@@ -519,6 +523,7 @@ export default function UniversalSpatialDashboard({
             measureTape={measureTapeActive}
             clearMeasureNonce={tourClearMeasureNonce}
             requestedStationId={tourTargetStation}
+            requestedStationNonce={tourTargetStationNonce}
             onTelemetryChange={setTourTelemetry}
             onPerfSample={handlePerfSample}
           />
@@ -592,7 +597,10 @@ export default function UniversalSpatialDashboard({
         onToggleMeasureTape={() => setMeasureTapeActive((v) => !v)}
         onClearMeasureTape={() => setTourClearMeasureNonce((n) => n + 1)}
         tourTelemetry={tourTelemetry}
-        onSelectTourStation={(stationId) => setTourTargetStation(stationId)}
+        onSelectTourStation={(stationId) => {
+          setTourTargetStation(stationId);
+          setTourTargetStationNonce((n) => n + 1);
+        }}
         splatLodScale={splatLodScale}
         onChangeSplatLodScale={setSplatLodScale}
         onTriggerSplatFlyIn={() => setSplatFlyInNonce((n) => n + 1)}

@@ -190,16 +190,17 @@ export default function ProjectManagementSystem({
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || projects[0];
 
   // Filtering
-  const filteredProjects = projects.filter((p) => {
+  const filteredProjects = (projects || []).filter((p) => {
+    const q = String(searchQuery ?? '').trim().toLowerCase();
     const matchesSearch =
-      !searchQuery ||
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.clientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.clientCompany.toLowerCase().includes(searchQuery.toLowerCase());
+      !q ||
+      String(p?.name ?? '').toLowerCase().includes(q) ||
+      String(p?.id ?? '').toLowerCase().includes(q) ||
+      String(p?.clientName ?? '').toLowerCase().includes(q) ||
+      String(p?.clientCompany ?? '').toLowerCase().includes(q);
 
-    const matchesStatus = statusFilter === 'all' || p.status === statusFilter;
-    const matchesType = typeFilter === 'all' || p.projectType === typeFilter;
+    const matchesStatus = statusFilter === 'all' || p?.status === statusFilter;
+    const matchesType = typeFilter === 'all' || p?.projectType === typeFilter;
 
     return matchesSearch && matchesStatus && matchesType;
   });

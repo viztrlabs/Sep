@@ -93,6 +93,7 @@ interface MatterportTourEngineViewportProps {
   measureTape: boolean;
   clearMeasureNonce?: number;
   requestedStationId?: string | null;
+  requestedStationNonce?: number;
   onTelemetryChange?: (telemetry: SpatialTourTelemetry) => void;
   onPerfSample?: (snapshot: WebGLPerfSnapshot) => void;
 }
@@ -107,6 +108,7 @@ export default function MatterportTourEngineViewport({
   measureTape,
   clearMeasureNonce = 0,
   requestedStationId,
+  requestedStationNonce = 0,
   onTelemetryChange,
   onPerfSample,
 }: MatterportTourEngineViewportProps) {
@@ -375,7 +377,7 @@ export default function MatterportTourEngineViewport({
     if (!requestedStationId || requestedStationId === activeStationId) return;
     dollyToStation(requestedStationId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedStationId]);
+  }, [requestedStationId, requestedStationNonce]);
 
   // Clear laser measurement line when measureTape turned off or cleared from dock
   useEffect(() => {

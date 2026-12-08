@@ -5,6 +5,7 @@ import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admi
 import { getServerSession } from '@/lib/auth';
 import { applyRateLimit } from '@/lib/rate-limit';
 import { getViztrAgentReply } from '@/lib/messaging/viztr-agent';
+import { normalizeGeminiError } from '@/lib/gemini';
 import {
   isValidSessionId,
   ensureConversation,
@@ -74,7 +75,47 @@ export async function POST(req: NextRequest) {
   const provider = validateEnum(body.provider, ['web', 'telegram', 'whatsapp']) || 'web';
 
   if (!isSupabaseAdminConfigured()) {
-    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
+    try {
+      const reply = await getViztrAgentReply(text, {
+        userId: isValidSessionId(body.sessionId) ? body.sessionId : undefined,
+        provider,
+      });
+      const convId = isValidSessionId(body.sessionId) ? (body.sessionId as string) : `web-${Date.now()}`;
+      const now = new Date().toISOString();
+      const userMsg = {
+        id: `msg-user-${Date.now()}`,
+        conversationId: convId,
+        sender,
+        text,
+        status: 'delivered',
+        createdAt: now,
+        metadata: { provider },
+      };
+      const botMsg = {
+        id: `msg-bot-${Date.now() + 1}`,
+        conversationId: convId,
+        sender: 'bot',
+        text: reply.text,
+        status: 'delivered',
+        createdAt: new Date(Date.now() + 1).toISOString(),
+        metadata: { model: reply.model, simulated: reply.simulated },
+      };
+      return NextResponse.json({
+        success: true,
+        conversationId: convId,
+        sessionId: isValidSessionId(body.sessionId) ? body.sessionId : undefined,
+        mode: 'ai',
+        message: userMsg,
+        messages: [userMsg, botMsg],
+        handoff: { requested: false },
+      });
+    } catch (err) {
+      const normalized = normalizeGeminiError(err);
+      return NextResponse.json(
+        { success: false, error: normalized.message },
+        { status: normalized.status }
+      );
+    }
   }
   const supabaseAdmin = getSupabaseAdmin();
   if (!supabaseAdmin) {

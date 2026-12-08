@@ -104,16 +104,16 @@ export default function CollapsibleLeftFilterPanel({
   );
 
   // Filtered projects
-  const filteredList = projects.filter((p) => {
+  const filteredList = (projects || []).filter((p) => {
     // Search query matches project name, client name, id, or lead architect
-    if (filters.searchQuery) {
-      const q = filters.searchQuery.toLowerCase();
+    const q = String(filters?.searchQuery ?? '').trim().toLowerCase();
+    if (q) {
       const match =
-        (p.name || '').toLowerCase().includes(q) ||
-        (p.clientName || '').toLowerCase().includes(q) ||
-        (p.clientCompany || '').toLowerCase().includes(q) ||
-        (p.id || '').toLowerCase().includes(q) ||
-        (p.leadArchitect || '').toLowerCase().includes(q);
+        String(p?.name ?? '').toLowerCase().includes(q) ||
+        String(p?.clientName ?? '').toLowerCase().includes(q) ||
+        String(p?.clientCompany ?? '').toLowerCase().includes(q) ||
+        String(p?.id ?? '').toLowerCase().includes(q) ||
+        String(p?.leadArchitect ?? '').toLowerCase().includes(q);
       if (!match) return false;
     }
 

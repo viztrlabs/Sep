@@ -1,7 +1,6 @@
-'use client';
-
-import AdminDashboardLayout from './layout';
+import React from 'react';
+import AdminDashboardClient from '@/components/admin/AdminDashboardClient';
 
 export default function AdminDashboardPage() {
-  return <AdminDashboardLayout />;
+  return <AdminDashboardClient />;
 }

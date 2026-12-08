@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { use, useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
@@ -44,6 +44,7 @@ interface ExperienceDetailPageProps {
 }
 
 export default function ExperienceDetailPage({ params }: ExperienceDetailPageProps) {
+  const { experienceId } = use(params);
   const router = useRouter();
   const { isAuthenticated } = useClientSession();
   const { showToast } = useAppStore();
@@ -54,16 +55,7 @@ export default function ExperienceDetailPage({ params }: ExperienceDetailPagePro
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!isAuthenticated) {
-      router.push('/client-access');
-      return;
-    }
-    fetchExperience();
-  }, [params, isAuthenticated, router]);
-
-  const fetchExperience = async () => {
-    const { experienceId } = await params;
+  const fetchExperience = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -80,14 +72,24 @@ export default function ExperienceDetailPage({ params }: ExperienceDetailPagePro
       } else {
         setError('Failed to load experience');
       }
-    } catch (err) {
+    } catch {
       setError('Network error loading experience');
     } finally {
       setLoading(false);
     }
-  };
+  }, [experienceId, projectId]);
 
-  useExperienceRealtime(projectId || '', () => fetchExperience());
+  useEffect(() => {
+    if (!isAuthenticated) {
+      router.push('/client-access');
+      return;
+    }
+    void fetchExperience();
+  }, [isAuthenticated, router, fetchExperience]);
+
+  useExperienceRealtime(projectId || '', () => {
+    void fetchExperience();
+  });
 
   if (loading) {
     return (

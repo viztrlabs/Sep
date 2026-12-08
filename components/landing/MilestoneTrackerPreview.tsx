@@ -17,35 +17,35 @@ interface DemoMilestone {
 const DEMO_TIMELINE: DemoMilestone[] = [
   {
     step: '01',
-    title: 'CAD Onboarding & Massing Lock',
+    title: 'Plans & 3D Model Setup',
     status: 'completed',
     timestamp: 'Completed · Day 2',
-    deliverable: 'Azure_Horizon_Revit_LOD400.ifc',
-    note: 'Architectural shell, glazing mullions, and site topography verified with lead architect.',
+    deliverable: 'Azure_Horizon_Architectural_Model.ifc',
+    note: 'Building structure, window frames, and surrounding site layout verified with the project architect.',
   },
   {
     step: '02',
-    title: '3D Clay & Camera Sign-Off',
+    title: 'Camera Angles & Layout Check',
     status: 'completed',
     timestamp: 'Completed · Day 6',
-    deliverable: '8 × 4K Whitecard Clay Plates',
-    note: 'All 8 hero exterior and penthouse camera angles approved with zero geometry revisions.',
+    deliverable: '8 White-Model Preview Frames',
+    note: 'All 8 exterior and penthouse viewpoints approved cleanly with zero geometry changes needed.',
   },
   {
     step: '03',
-    title: 'Lighting Pass & Material Calibration',
+    title: 'Lighting & Finish Preview',
     status: 'active',
-    timestamp: 'Milestone 3/4 · Lighting Pass Complete',
-    deliverable: 'Twilight + Golden Hour 8K Proof Set',
-    note: 'Spectral Corona twilight pass and fluted travertine shaders ready for client sign-off.',
+    timestamp: 'Milestone 3/4 · Ready for Review',
+    deliverable: 'Twilight + Golden Hour Proof Set',
+    note: 'Warm evening lighting and fluted travertine stone finishes are ready for your sign-off.',
   },
   {
     step: '04',
-    title: 'Final 8K Mastering & WebXR Publish',
+    title: 'Final Images & Shareable 3D Link',
     status: 'upcoming',
     timestamp: 'Scheduled · Day 14',
-    deliverable: '8K Archive + /experience/monolith-facade-webar',
-    note: 'Final uncompressed stills, 4K walkthrough encode, and zero-install QR WebAR launch.',
+    deliverable: 'Print Archive + Mobile AR QR Link',
+    note: 'High-resolution stills, 4K walkthrough film, and instant browser QR preview packaged for launch.',
   },
 ];
 
@@ -103,14 +103,13 @@ export default function MilestoneTrackerPreview() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6 space-y-2.5">
             <div className="text-xs font-mono text-[var(--vz-accent)] font-semibold">
-              Live Commission Tracking · Zero Friction Review
+              Live Project Tracking
             </div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-[var(--vz-text-primary)]">
-              Track Your Active Visualization Milestones
+              Follow Your Project Step by Step
             </h2>
             <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">
-              Enter your VizTR Project ID to inspect stage progress, clay previews, revision sign-offs, and final 8K or
-              WebXR deliverables—or preview a live timeline in one click.
+              Enter your VizTR Project ID to check milestone progress, approve draft previews, and download finished visuals—or test a live timeline in one click.
             </p>
           </div>
 

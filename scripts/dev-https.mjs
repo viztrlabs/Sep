@@ -1,154 +1,174 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
-import tls from 'node:tls';
 
-const PUBLIC_PORT = Number(process.env.PORT || 3000);
-const UPSTREAM_HTTPS_PORT = Number(process.env.NEXT_INTERNAL_HTTPS_PORT || PUBLIC_PORT + 1);
+const isReverseProxied =
+  fs.existsSync('/etc/nginx/nginx.conf') &&
+  Boolean(process.env.APPLET_ID || process.env.CONTROL_PLANE_PORT || process.env.NGINX_PORT);
+
+const rawPort = Number(process.env.PORT || 3000);
+const nginxPort = Number(process.env.NGINX_PORT || 8080);
+const controlPlanePort = Number(process.env.CONTROL_PLANE_PORT || 8000);
+const PUBLIC_PORT =
+  isReverseProxied && (rawPort === nginxPort || rawPort === controlPlanePort)
+    ? Number(process.env.DEFAULT_APP_PORT || 3000)
+    : rawPort;
 const CERT_DIR = path.resolve(process.cwd(), 'certificates');
 const KEY_PATH = path.join(CERT_DIR, 'localhost-key.pem');
 const CERT_PATH = path.join(CERT_DIR, 'localhost.pem');
 
-const isReverseProxied =
-  Boolean(process.env.APPLET_ID) && fs.existsSync('/etc/nginx/nginx.conf');
-
 const extraArgs = process.argv.slice(2);
-const nextBin = path.resolve(process.cwd(), 'node_modules', '.bin', 'next');
+const nextEntryCandidates = [
+  path.resolve(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next'),
+  path.resolve(process.cwd(), 'node_modules', '.bin', 'next'),
+];
 
-function buildNextArgs(port, host) {
-  const args = ['dev', '--turbopack', '--experimental-https', '-p', String(port), '-H', host];
+function waitForNextEntry(timeoutMs = 20000) {
+  const startedAt = Date.now();
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      for (const candidate of nextEntryCandidates) {
+        if (fs.existsSync(candidate)) {
+          resolve(candidate);
+          return;
+        }
+      }
+      if (Date.now() - startedAt > timeoutMs) {
+        reject(new Error('Next.js binary not found in node_modules. Run npm install first.'));
+        return;
+      }
+      setTimeout(check, 250);
+    };
+    check();
+  });
+}
+
+function findMkcertBinary() {
+  const candidates = [
+    process.env.MKCERT_BIN,
+    '/root/.cache/mkcert/mkcert-v1.4.4-linux-amd64',
+    '/usr/local/bin/mkcert',
+    '/usr/bin/mkcert',
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function ensureLocalCertificates() {
   if (fs.existsSync(KEY_PATH) && fs.existsSync(CERT_PATH)) {
-    args.push('--experimental-https-key', KEY_PATH, '--experimental-https-cert', CERT_PATH);
+    return;
+  }
+
+  fs.mkdirSync(CERT_DIR, { recursive: true });
+  const mkcertBin = findMkcertBinary();
+
+  if (mkcertBin) {
+    try {
+      execFileSync(
+        mkcertBin,
+        ['-key-file', KEY_PATH, '-cert-file', CERT_PATH, 'localhost', '127.0.0.1', '::1'],
+        { stdio: 'pipe', timeout: 15000 }
+      );
+      if (fs.existsSync(KEY_PATH) && fs.existsSync(CERT_PATH)) {
+        return;
+      }
+    } catch {
+      // Fall back to OpenSSL self-signed certificate if mkcert is unavailable
+    }
+  }
+
+  try {
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-sha256',
+        '-days',
+        '365',
+        '-keyout',
+        KEY_PATH,
+        '-out',
+        CERT_PATH,
+        '-subj',
+        '/CN=localhost',
+        '-addext',
+        'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1',
+      ],
+      { stdio: 'pipe', timeout: 15000 }
+    );
+  } catch {
+    // Let Next.js handle fallback certificate generation if openssl is unavailable
+  }
+}
+
+function buildNextArgs(port, host, useHttps) {
+  const args = ['dev', '-p', String(port), '-H', host];
+  if (useHttps) {
+    args.push('--experimental-https');
+    if (fs.existsSync(KEY_PATH) && fs.existsSync(CERT_PATH)) {
+      args.push('--experimental-https-key', KEY_PATH, '--experimental-https-cert', CERT_PATH);
+    }
   }
   return [...args, ...extraArgs];
 }
 
-function waitForPort(port, host, timeoutMs = 30000) {
-  const startedAt = Date.now();
-  return new Promise((resolve, reject) => {
-    const attempt = () => {
-      const sock = net.connect({ port, host });
-      sock.once('connect', () => {
-        sock.destroy();
-        resolve();
-      });
-      sock.once('error', () => {
-        sock.destroy();
-        if (Date.now() - startedAt > timeoutMs) {
-          reject(new Error(`Timed out waiting for Next.js HTTPS server on ${host}:${port}`));
-          return;
-        }
-        setTimeout(attempt, 150);
-      });
-    };
-    attempt();
-  });
+const useHttps = !isReverseProxied;
+if (useHttps) {
+  ensureLocalCertificates();
 }
 
-function pipeBiDirectional(a, b) {
-  a.setNoDelay(true);
-  b.setNoDelay(true);
-  a.on('error', () => b.destroy());
-  b.on('error', () => a.destroy());
-  a.on('close', () => b.destroy());
-  b.on('close', () => a.destroy());
-  a.pipe(b);
-  b.pipe(a);
-}
+const existingNodeOptions = (process.env.NODE_OPTIONS || '')
+  .replace(/--max-old-space-size=\d+/g, '')
+  .trim();
+const heapLimitMb = isReverseProxied ? 1280 : 2048;
+const boundedNodeOptions = `${existingNodeOptions} --max-old-space-size=${heapLimitMb}`.trim();
+const defaultThreads = isReverseProxied ? '2' : '4';
 
 const env = {
   ...process.env,
-  NEXT_HTTPS_LOCAL: 'true',
+  PORT: String(PUBLIC_PORT),
+  NEXT_HTTPS_LOCAL: useHttps ? 'true' : 'false',
+  NEXT_TELEMETRY_DISABLED: '1',
+  NODE_OPTIONS: boundedNodeOptions,
+  RAYON_NUM_THREADS: process.env.RAYON_NUM_THREADS || defaultThreads,
+  TOKIO_WORKER_THREADS: process.env.TOKIO_WORKER_THREADS || defaultThreads,
+  UV_THREADPOOL_SIZE: process.env.UV_THREADPOOL_SIZE || defaultThreads,
 };
 
-if (!isReverseProxied) {
-  const child = spawn(nextBin, buildNextArgs(PUBLIC_PORT, '0.0.0.0'), {
-    stdio: 'inherit',
-    env,
-  });
+waitForNextEntry()
+  .then((nextEntry) => {
+    const useNodeExec = nextEntry.endsWith(path.join('dist', 'bin', 'next'));
+    const cmd = useNodeExec ? process.execPath : nextEntry;
+    const args = useNodeExec
+      ? [nextEntry, ...buildNextArgs(PUBLIC_PORT, '0.0.0.0', useHttps)]
+      : buildNextArgs(PUBLIC_PORT, '0.0.0.0', useHttps);
 
-  const shutdown = (signal) => {
-    if (!child.killed) child.kill(signal);
-  };
-  process.on('SIGINT', () => shutdown('SIGINT'));
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  child.on('exit', (code) => process.exit(code ?? 0));
-} else {
-  const child = spawn(nextBin, buildNextArgs(UPSTREAM_HTTPS_PORT, '127.0.0.1'), {
-    stdio: 'inherit',
-    env,
-  });
-
-  const activeSockets = new Set();
-  const muxServer = net.createServer({ pauseOnConnect: true }, (clientSocket) => {
-    activeSockets.add(clientSocket);
-    clientSocket.once('close', () => activeSockets.delete(clientSocket));
-    clientSocket.on('error', () => {});
-
-    clientSocket.once('data', (firstChunk) => {
-      clientSocket.pause();
-      const isTlsHandshake = firstChunk.length > 0 && firstChunk[0] === 0x16;
-
-      const upstream = isTlsHandshake
-        ? net.connect({ host: '127.0.0.1', port: UPSTREAM_HTTPS_PORT })
-        : tls.connect({
-            host: '127.0.0.1',
-            port: UPSTREAM_HTTPS_PORT,
-            rejectUnauthorized: false,
-            ALPNProtocols: ['http/1.1'],
-          });
-
-      activeSockets.add(upstream);
-      upstream.once('close', () => activeSockets.delete(upstream));
-      upstream.on('error', () => clientSocket.destroy());
-
-      const startEvent = isTlsHandshake ? 'connect' : 'secureConnect';
-      upstream.once(startEvent, () => {
-        upstream.write(firstChunk);
-        pipeBiDirectional(clientSocket, upstream);
-        clientSocket.resume();
-      });
+    const child = spawn(cmd, args, {
+      stdio: 'inherit',
+      env,
     });
 
-    clientSocket.resume();
-  });
-
-  muxServer.on('error', (err) => {
-    console.error('[dev-https] Proxy listener error:', err);
-    if (!child.killed) child.kill('SIGTERM');
-    process.exit(1);
-  });
-
-  const shutdown = (signal) => {
-    for (const sock of activeSockets) {
-      sock.destroy();
-    }
-    muxServer.close();
-    if (!child.killed) child.kill(signal);
-  };
-
-  process.on('SIGINT', () => shutdown('SIGINT'));
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-
-  child.on('exit', (code) => {
-    for (const sock of activeSockets) {
-      sock.destroy();
-    }
-    muxServer.close(() => process.exit(code ?? 0));
-  });
-
-  waitForPort(UPSTREAM_HTTPS_PORT, '127.0.0.1')
-    .then(() => {
-      muxServer.listen(PUBLIC_PORT, '0.0.0.0', () => {
-        console.log(
-          `[dev-https] Listening on https://localhost:${PUBLIC_PORT} (and reverse-proxy HTTP bridge -> https://127.0.0.1:${UPSTREAM_HTTPS_PORT})`
-        );
-      });
-    })
-    .catch((err) => {
-      console.error('[dev-https]', err.message);
-      if (!child.killed) child.kill('SIGTERM');
+    const shutdown = (signal) => {
+      if (!child.killed) child.kill(signal);
+    };
+    process.on('SIGINT', () => shutdown('SIGINT'));
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    child.on('error', (err) => {
+      console.error('[dev-https] Failed to start Next.js:', err.message);
       process.exit(1);
     });
-}
+    child.on('exit', (code) => process.exit(code ?? 0));
+  })
+  .catch((err) => {
+    console.error('[dev-https]', err.message);
+    process.exit(1);
+  });

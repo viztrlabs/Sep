@@ -98,9 +98,9 @@ export const STUDIO_SERVICES: CatalogService[] = [
     division: 'studio',
     divisionLabel: 'VizTR Studio',
     number: '02',
-    title: 'Architectural Cinema & Walkthroughs',
-    shortTitle: 'Walkthrough Film',
-    subtitle: 'Choreographed human-scale spatial films and cinematic motion sequences designed for pre-sale galas and investor presentations.',
+    title: 'Architectural Walkthroughs',
+    shortTitle: 'Architectural Walkthroughs',
+    subtitle: 'Guided human-scale walkthrough films and cinematic motion sequences created for property launches and buyer presentations.',
     description:
       'Unite eye-level architectural circulation with director-led cinematic storytelling. We storyboard, choreograph steadicam room-to-room walkthroughs, light time-of-day transitions, and color-grade 4K 60fps films with spatial sound design for flagship launches and investor briefings.',
     href: '/studio/walkthrough-animation',
@@ -323,35 +323,35 @@ export const ALL_SERVICES: CatalogService[] = [...STUDIO_SERVICES, ...XR_WORLD_S
 export const PROCESS_STAGES = [
   {
     step: '01',
-    title: 'Brief, CAD Intake & Scope Alignment',
+    title: 'Project Brief & Design Intake',
     duration: 'Day 1–2',
     summary:
-      'Share architectural drawings, Revit/BIM models, Rhino/SketchUp geometry, or site references. We lock deliverables, camera angles, lighting moods, and target XR formats.',
-    outputs: ['Itemized proposal & schedule', 'Dedicated project workspace', 'Assigned visual & XR leads'],
+      'Share your architectural drawings, 3D models, or site references. We confirm every camera angle, lighting mood, and interactive format up front.',
+    outputs: ['Clear quote & timeline', 'Dedicated project workspace', 'Assigned production leads'],
   },
   {
     step: '02',
-    title: 'White-Model Framing & Spatial Architecture',
+    title: 'Composition & Layout Preview',
     duration: 'Day 3–5',
     summary:
-      'Before final shading begins, we validate architectural proportions, camera lenses, circulation paths, and interactive navigation bounds through clay previews.',
-    outputs: ['Clay camera & framing deck', 'Scene node & hotspot plan', 'Portal review checkpoint'],
+      'Before final finishes begin, you inspect clean white-model previews to approve proportions, camera views, and walking routes.',
+    outputs: ['White-model framing deck', 'Room & hotspot map', 'Client portal check-in'],
   },
   {
     step: '03',
-    title: 'Materials, Lighting & Interactive Engineering',
+    title: 'Lighting, Finishes & 3D Polish',
     duration: 'Day 6–12',
     summary:
-      'Studio artists calibrate physical materials and cinematic light while spatial engineers optimize geometry, baked lighting, panoramic nodes, and radiance captures for instant browser playback.',
-    outputs: ['Draft color & lighting stills', 'Authenticated private XR preview link', 'Inline visual revision cycle'],
+      'Our artists craft realistic stone, wood, glass, and daylight moods while interactive scenes are tuned for smooth browser viewing on any device.',
+    outputs: ['Color & lighting drafts', 'Private interactive preview link', 'Direct revision notes'],
   },
   {
     step: '04',
-    title: 'Final Mastering, Publishing & QR Delivery',
+    title: 'Final Delivery & Instant Sharing',
     duration: 'Final Handover',
     summary:
-      'Once approved in your Client Workspace, high-resolution Studio deliverables are packaged and XR World experiences publish to your branded URL with print-ready QR codes.',
-    outputs: ['8K Stills & 4K Master Films', 'Live /experience/[slug] Hub + QR', 'Ongoing analytics & version updates'],
+      'Once approved, download print-ready images and 4K films or publish your interactive 3D project to a custom web link and QR code.',
+    outputs: ['Print stills & 4K films', 'Shareable web link + QR', 'Easy future updates'],
   },
 ];
 

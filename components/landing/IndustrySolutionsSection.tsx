@@ -23,6 +23,8 @@ interface IndustrySpec {
   challenge: string;
   solution: string;
   commercialImpact: string;
+  solutionLabel: string;
+  solutionHref: string;
   ctaLabel: string;
   ctaHref: string;
   xrWorldAnchor: string;
@@ -30,13 +32,15 @@ interface IndustrySpec {
 
 const INDUSTRIES: IndustrySpec[] = [
   {
-    id: 'real-estate',
+    id: 'developers',
     label: 'REAL ESTATE DEVELOPERS',
     icon: Building2,
     title: 'Real Estate Developers',
     challenge: 'Struggling to sell off-plan luxury residences before physical construction begins.',
     solution: 'Hyper-realistic interactive walkthroughs and 360° virtual tours for sales centers.',
     commercialImpact: 'Accelerate pre-sales cycles and secure early high-yield deposits.',
+    solutionLabel: 'Explore Developer Solutions',
+    solutionHref: '/solutions/developers',
     ctaLabel: 'Launch 360° Virtual Tour Showcase',
     ctaHref: '/virtual-tour/obsidian-pavilion-tour',
     xrWorldAnchor: '/xr-world#tour',
@@ -49,42 +53,50 @@ const INDUSTRIES: IndustrySpec[] = [
     challenge: 'Miscommunicating complex spatial designs and lighting intent through static 2D drawings.',
     solution: 'Physically accurate 8K spectral lighting passes, clay models, and interactive WebXR spatial review.',
     commercialImpact: 'Shorten design revision rounds by up to 60% and secure immediate client consensus.',
+    solutionLabel: 'Explore Architect Solutions',
+    solutionHref: '/solutions/architects',
     ctaLabel: 'Launch Interactive WebXR 3D Orbit',
     ctaHref: '/xr-world/webxr',
     xrWorldAnchor: '/xr-world#webxr',
   },
   {
-    id: 'interior',
+    id: 'interior-designers',
     label: 'INTERIOR DESIGNERS',
     icon: Home,
     title: 'Interior Designers',
     challenge: 'Difficulties conveying custom millwork details, material palettes, and twilight illumination.',
     solution: 'Staged cinematic walkthroughs paired with interactive material and finishes switchers.',
     commercialImpact: 'Increase FF&E package approvals and eliminate client procurement doubts.',
+    solutionLabel: 'Explore Interior Designer Solutions',
+    solutionHref: '/solutions/interior-designers',
     ctaLabel: 'Explore 4K Cinema & Stills',
     ctaHref: '/studio',
     xrWorldAnchor: '/xr-world#tour',
   },
   {
-    id: 'marketers',
+    id: 'real-estate',
     label: 'PROPERTY MARKETERS',
     icon: Megaphone,
-    title: 'Property Marketers & Brokers',
+    title: 'Property Marketers & Real Estate',
     challenge: 'Low conversion rates and buyer engagement on static listings and generic PDF brochures.',
     solution: 'Branded experience URLs with zero-install WebAR tabletop models and interactive 360° tours.',
     commercialImpact: 'Generate up to 4x longer session engagement and 42% higher qualified reservations.',
+    solutionLabel: 'Explore Real Estate Solutions',
+    solutionHref: '/solutions/real-estate',
     ctaLabel: 'Test Tabletop WebAR Simulator',
     ctaHref: '/xr-world/webar',
     xrWorldAnchor: '/xr-world#webar',
   },
   {
-    id: 'hospitality',
-    label: 'ENTERPRISE & HOSPITALITY',
+    id: 'agencies',
+    label: 'CREATIVE AGENCIES',
     icon: Hotel,
-    title: 'Enterprise & Hospitality Brands',
-    challenge: 'Securing multi-million dollar capital investment and corporate brand licensing off blueprints.',
-    solution: 'Human-scale 1:1 VR headset simulations and photorealistic Gaussian Splat captures.',
-    commercialImpact: 'De-risk massive capital expenditures and expedite sovereign wealth board approvals.',
+    title: 'Creative Agencies',
+    challenge: 'Delivering enterprise-grade interactive spatial campaigns and 3D twins on tight pitch timelines.',
+    solution: 'White-label 1:1 VR simulations, browser-native WebXR hubs, and photorealistic Gaussian Splat captures.',
+    commercialImpact: 'Win flagship architectural pitches with turnkey spatial deliverables and zero pipeline overhead.',
+    solutionLabel: 'Explore Agency Solutions',
+    solutionHref: '/solutions/agencies',
     ctaLabel: 'Launch SparkJS 2.0 VizSplat Twin',
     ctaHref: '/xr-world/vizsplat/obsidian-pavilion',
     xrWorldAnchor: '/xr-world#splat',
@@ -110,12 +122,24 @@ export default function IndustrySolutionsSection() {
               <span>VERTICAL SPECIALIZATION</span>
             </div>
             <h2 className="text-3xl md:text-5xl font-light text-white tracking-tight">
-              Built For Your Industry
+              <Link href="/solutions" prefetch={false} className="hover:text-cyan-300 transition-colors">
+                Built For Your Industry
+              </Link>
             </h2>
           </div>
-          <p className="text-neutral-400 text-sm md:text-base max-w-md font-light leading-relaxed">
-            Solving key commercialization and presentation hurdles across the built environment spectrum.
-          </p>
+          <div className="space-y-3 max-w-md">
+            <p className="text-neutral-400 text-sm md:text-base font-light leading-relaxed">
+              Solving key commercialization and presentation hurdles across the built environment spectrum.
+            </p>
+            <Link
+              href="/solutions"
+              prefetch={false}
+              className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-cyan-400 hover:text-cyan-300 transition-colors"
+            >
+              <span>View All Industry Solutions</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
 
         {/* Tab Switcher Pills */}
@@ -143,18 +167,28 @@ export default function IndustrySolutionsSection() {
 
         {/* Detailed Industry Specification Card */}
         <div className="rounded-2xl border border-white/10 bg-neutral-900/40 backdrop-blur-xl p-8 md:p-12 space-y-8">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-400/30 flex items-center justify-center text-cyan-300">
-              <IconComponent className="w-6 h-6" />
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-400/30 flex items-center justify-center text-cyan-300">
+                <IconComponent className="w-6 h-6" />
+              </div>
+              <div>
+                <span className="text-[11px] font-mono text-cyan-400 tracking-wider uppercase block">
+                  INDUSTRY SPECIFICATION
+                </span>
+                <h3 className="text-xl md:text-2xl font-normal text-white">
+                  {current.title}
+                </h3>
+              </div>
             </div>
-            <div>
-              <span className="text-[11px] font-mono text-cyan-400 tracking-wider uppercase block">
-                INDUSTRY SPECIFICATION
-              </span>
-              <h3 className="text-xl md:text-2xl font-normal text-white">
-                {current.title}
-              </h3>
-            </div>
+            <Link
+              href={current.solutionHref}
+              prefetch={false}
+              className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-cyan-300 hover:text-cyan-200 transition-colors"
+            >
+              <span>{current.solutionLabel}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
 
           {/* Three-Column Breakdown Grid */}
@@ -193,23 +227,61 @@ export default function IndustrySolutionsSection() {
             </div>
           </div>
 
-          {/* Direct Showcase & XR World Dashboard CTAs */}
+          {/* Direct Solution Page & Live Showcase CTAs */}
           <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
-            <Link
-              href={current.ctaHref}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-neutral-950 font-mono text-xs font-bold uppercase tracking-wider transition-colors"
-            >
-              <span>{current.ctaLabel}</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href={current.solutionHref}
+                prefetch={false}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-neutral-950 font-mono text-xs font-bold uppercase tracking-wider transition-colors"
+              >
+                <span>{current.solutionLabel}</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href={current.ctaHref}
+                prefetch={false}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 hover:text-white font-mono text-xs uppercase tracking-wider transition-colors"
+              >
+                <span>{current.ctaLabel}</span>
+                <ArrowRight className="w-3.5 h-3.5 text-cyan-400" />
+              </Link>
+            </div>
             <Link
               href={current.xrWorldAnchor}
+              prefetch={false}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 hover:text-white font-mono text-xs uppercase tracking-wider transition-colors"
             >
               <Layers className="w-3.5 h-3.5 text-cyan-400" />
               <span>Preview in XR World Dashboard</span>
             </Link>
           </div>
+        </div>
+
+        {/* Direct Sector Directory Links (All 5 Industry Solution Pages) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {INDUSTRIES.map((ind) => {
+            const CardIcon = ind.icon;
+            const isSelected = ind.id === activeTab;
+            return (
+              <Link
+                key={ind.solutionHref}
+                href={ind.solutionHref}
+                prefetch={false}
+                className={`group flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl border transition-colors ${
+                  isSelected
+                    ? 'border-cyan-400/50 bg-cyan-500/10 text-white'
+                    : 'border-white/10 bg-neutral-900/50 text-neutral-300 hover:border-cyan-400/40 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <CardIcon className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <span className="text-xs font-medium truncate">{ind.title}</span>
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-neutral-500 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </Link>
+            );
+          })}
         </div>
       </div>
     </section>

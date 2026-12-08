@@ -171,7 +171,9 @@ export default function GaussianSplatViewer({
 
   const loadScene = async (viewer: any, scene: SplatSceneDef, index: number) => {
     setProgress(0);
-    await viewer.ensureInitialized();
+    if (typeof viewer.ensureInitialized === 'function') {
+      await viewer.ensureInitialized();
+    }
     await viewer.loadSplatUrl(scene.url, scene.name);
     setProgress(100);
     setVisibleScenes((v) => ({ ...v, [index]: true }));

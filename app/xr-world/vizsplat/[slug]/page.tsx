@@ -33,9 +33,38 @@ export default function VizSplatPublicSlugPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/splats/${encodeURIComponent(slug)}`, { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((json) => {
+    (async () => {
+      try {
+        // Priority 1: Check unified multi-service spatial release registry
+        const unifiedRes = await fetch(
+          `/api/spatial/resolve/vizsplat/${encodeURIComponent(slug)}`,
+          { cache: 'no-store' }
+        );
+        if (unifiedRes.ok) {
+          const unifiedJson = await unifiedRes.json();
+          if (!cancelled && unifiedJson?.success && unifiedJson?.data?.entryUrl) {
+            setRecord({
+              slug,
+              title: unifiedJson.data.projectTitle || slug,
+              splatUrl: unifiedJson.data.entryUrl,
+              scale: 1,
+              presenter: {
+                name: unifiedJson.data.clientCompany || 'VizTR Studio',
+                title: `VizSplat v${unifiedJson.data.version}`,
+              },
+              featureEnabled: true,
+            });
+            setLoading(false);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to legacy splats API
+      }
+
+      try {
+        const res = await fetch(`/api/splats/${encodeURIComponent(slug)}`, { cache: 'no-store' });
+        const json = await res.json();
         if (cancelled) return;
         if (json?.success && json?.data) {
           setRecord(json.data);
@@ -52,8 +81,7 @@ export default function VizSplatPublicSlugPage() {
             featureEnabled: true,
           });
         }
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) {
           setRecord({
             slug,
@@ -64,10 +92,10 @@ export default function VizSplatPublicSlugPage() {
             featureEnabled: true,
           });
         }
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoading(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };

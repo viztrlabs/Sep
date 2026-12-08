@@ -58,8 +58,9 @@ export const HermesButton: React.FC<HermesButtonProps> = ({ user }) => {
         }),
       });
 
-      if (response.ok) {
-        const data = await response.json();
+      const data = await response.json().catch(() => null);
+      if (response.ok && data?.content) {
+        setIsApiAvailable(true);
         const assistantMsg: HermesChatMessage = {
           id: (Date.now() + 1).toString(),
           role: 'assistant',
@@ -71,17 +72,17 @@ export const HermesButton: React.FC<HermesButtonProps> = ({ user }) => {
         const assistantMsg: HermesChatMessage = {
           id: (Date.now() + 1).toString(),
           role: 'assistant',
-          content: 'Sorry, I am having trouble connecting. Please try again.',
+          content: data?.error || 'Sorry, I am having trouble connecting. Please try again.',
           timestamp: new Date(),
         };
         setMessages((prev) => [...prev, assistantMsg]);
       }
-    } catch (error) {
+    } catch {
       setIsApiAvailable(false);
       const assistantMsg: HermesChatMessage = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: 'Connection error. I am running in simulation mode - your messages are being echoed back.',
+        content: 'Unable to reach the assistant right now. Please try again shortly.',
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, assistantMsg]);

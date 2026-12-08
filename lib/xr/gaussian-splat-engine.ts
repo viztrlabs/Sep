@@ -85,6 +85,66 @@ export function syncDecoupledRaycastCamera(
   target.updateProjectionMatrix();
 }
 
+const KNOWN_SPLAT_EXTENSIONS = new Set([
+  'spz',
+  'ply',
+  'splat',
+  'ksplat',
+  'sog',
+  'rad',
+  'pcsogs',
+  'pcsogszip',
+]);
+
+function extractExtensionFromNameOrUrl(input?: string): string | null {
+  if (!input) return null;
+  const cleaned = input.trim().split(/[?#]/, 1)[0];
+  if (!cleaned || /^blob:/i.test(cleaned)) return null;
+  const lastSlash = Math.max(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\'));
+  const filePart = cleaned.slice(lastSlash + 1);
+  const lastDot = filePart.lastIndexOf('.');
+  if (lastDot <= 0 || lastDot === filePart.length - 1) return null;
+  const ext = filePart.slice(lastDot + 1).toLowerCase();
+  return KNOWN_SPLAT_EXTENSIONS.has(ext) ? ext : null;
+}
+
+function detectSplatFileTypeFromBytes(bytes: Uint8Array, spark: any): string | undefined {
+  if (bytes.byteLength < 4) return undefined;
+  try {
+    if (typeof spark?.getSplatFileType === 'function') {
+      const detected = spark.getSplatFileType(bytes);
+      if (detected) return detected;
+    }
+  } catch {
+    // Ignore header inspection error
+  }
+  const b0 = bytes[0];
+  const b1 = bytes[1];
+  const b2 = bytes[2];
+  const b3 = bytes[3];
+  if (b0 === 0x70 && b1 === 0x6c && b2 === 0x79) return spark?.SplatFileType?.PLY ?? 'ply';
+  if (b0 === 0x1f && b1 === 0x8b && b2 === 0x08) return spark?.SplatFileType?.SPZ ?? 'spz';
+  if (b0 === 0x4e && b1 === 0x47 && b2 === 0x53 && b3 === 0x50) return spark?.SplatFileType?.SPZ ?? 'spz';
+  if (b0 === 0x52 && b1 === 0x41 && b2 === 0x44 && b3 === 0x30) return spark?.SplatFileType?.RAD ?? 'rad';
+  if (b0 === 0x50 && b1 === 0x4b && b2 === 0x03 && b3 === 0x04) return spark?.SplatFileType?.PCSOGSZIP ?? 'pcsogszip';
+  return undefined;
+}
+
+function mapExtensionToSparkFileType(ext: string | null, spark: any): string | undefined {
+  if (!ext) return undefined;
+  const map: Record<string, string> = {
+    ply: spark?.SplatFileType?.PLY ?? 'ply',
+    spz: spark?.SplatFileType?.SPZ ?? 'spz',
+    splat: spark?.SplatFileType?.SPLAT ?? 'splat',
+    ksplat: spark?.SplatFileType?.KSPLAT ?? 'ksplat',
+    sog: spark?.SplatFileType?.PCSOGSZIP ?? 'pcsogszip',
+    pcsogs: spark?.SplatFileType?.PCSOGS ?? 'pcsogs',
+    pcsogszip: spark?.SplatFileType?.PCSOGSZIP ?? 'pcsogszip',
+    rad: spark?.SplatFileType?.RAD ?? 'rad',
+  };
+  return map[ext];
+}
+
 export class VizSplatEngine {
   public readonly rootGroup: THREE.Group;
   public splatCount = 0;
@@ -222,13 +282,16 @@ export class VizSplatEngine {
 
   public async loadSplatUrl(
     url: string,
-    _label?: string
+    label?: string
   ): Promise<{ ok: boolean; splatCount: number; format: string; cacheHit?: boolean; error?: string }> {
     this.currentUrl = url;
     this.opts.onProgress?.(10);
 
-    const ext = url.split('?')[0].split('.').pop()?.toLowerCase() || 'spz';
-    this.currentFormat = ext;
+    const resolvedExt =
+      extractExtensionFromNameOrUrl(label) ||
+      extractExtensionFromNameOrUrl(url) ||
+      'spz';
+    this.currentFormat = resolvedExt;
 
     try {
       const cached = await getSplatAssetBuffer(url);
@@ -237,34 +300,77 @@ export class VizSplatEngine {
 
       if (this.activeSplatObject) {
         this.rootGroup.remove(this.activeSplatObject);
+        if (typeof (this.activeSplatObject as any).dispose === 'function') {
+          try {
+            (this.activeSplatObject as any).dispose();
+          } catch {
+            // ignore dispose errors
+          }
+        }
         this.activeSplatObject = null;
       }
 
-      if (!this.isSoftwareGl && typeof window !== 'undefined' && cached?.buffer) {
+      if (!this.isSoftwareGl && typeof window !== 'undefined' && cached?.buffer && cached.buffer.byteLength > 0) {
+        let candidateMesh: any = null;
         try {
           const spark: any = await import('@sparkjsdev/spark');
           if (spark?.SplatMesh) {
-            const splatMesh = new spark.SplatMesh({
-              url,
-              fileBytes: new Uint8Array(cached.buffer),
-            });
-            this.activeSplatObject = splatMesh;
-            this.rootGroup.add(splatMesh);
-            this.splatCount = splatMesh.numSplats || 120_000;
-            this.lodTier = this.tuning.lodTier || 'high';
-            this.lodRenderScale = 1;
-            this.opts.onProgress?.(100);
-            this.opts.onLodTierChange?.(this.getLodTelemetry());
-            this.opts.onDirty?.();
-            return {
-              ok: true,
-              splatCount: this.splatCount,
-              format: ext,
-              cacheHit: this.lastCacheHit,
-            };
+            const fileBytes = new Uint8Array(cached.buffer);
+            const detectedFromBytes = detectSplatFileTypeFromBytes(fileBytes, spark);
+            const explicitExt =
+              extractExtensionFromNameOrUrl(label) ||
+              extractExtensionFromNameOrUrl(url);
+            const resolvedFileType =
+              detectedFromBytes ||
+              mapExtensionToSparkFileType(explicitExt, spark);
+
+            if (resolvedFileType) {
+              const fileNameHint =
+                label && /\.[a-z0-9]+$/i.test(label.trim())
+                  ? label.trim()
+                  : `scene.${explicitExt || resolvedExt}`;
+
+              candidateMesh = new spark.SplatMesh({
+                fileBytes,
+                fileType: resolvedFileType,
+                fileName: fileNameHint,
+              });
+
+              if (candidateMesh?.initialized) {
+                await candidateMesh.initialized;
+              }
+
+              this.activeSplatObject = candidateMesh;
+              this.rootGroup.add(candidateMesh);
+              this.splatCount =
+                candidateMesh.numSplats ||
+                candidateMesh.packedSplats?.numSplats ||
+                120_000;
+              this.lodTier = this.tuning.lodTier || 'high';
+              this.lodRenderScale = 1;
+              this.opts.onProgress?.(100);
+              this.opts.onLodTierChange?.(this.getLodTelemetry());
+              this.opts.onDirty?.();
+              return {
+                ok: true,
+                splatCount: this.splatCount,
+                format: resolvedExt,
+                cacheHit: this.lastCacheHit,
+              };
+            }
           }
         } catch {
-          // Fall back to lightweight procedural point cloud preview below
+          if (candidateMesh) {
+            this.rootGroup.remove(candidateMesh);
+            if (typeof candidateMesh.dispose === 'function') {
+              try {
+                candidateMesh.dispose();
+              } catch {
+                // ignore
+              }
+            }
+          }
+          // Fall back cleanly to lightweight procedural point cloud preview below
         }
       }
 
@@ -277,7 +383,7 @@ export class VizSplatEngine {
       return {
         ok: true,
         splatCount: this.splatCount,
-        format: ext,
+        format: resolvedExt,
         cacheHit: this.lastCacheHit,
       };
     } catch (err) {
@@ -285,7 +391,7 @@ export class VizSplatEngine {
       return {
         ok: false,
         splatCount: this.splatCount,
-        format: ext,
+        format: resolvedExt,
         error: err instanceof Error ? err.message : 'Failed to load Gaussian splat',
       };
     }

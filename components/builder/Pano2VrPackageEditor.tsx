@@ -2,38 +2,28 @@
 
 import React, { useCallback, useRef, useState } from 'react';
 import Link from 'next/link';
+import JSZip from 'jszip';
 import {
   AlertCircle,
+  ArrowUpRight,
   CheckCircle2,
-  ExternalLink,
+  FileArchive,
+  FolderUp,
   Loader2,
   Package,
-  UploadCloud,
 } from 'lucide-react';
-import { useFrontendData } from '@/components/providers/FrontendDataProvider';
-import { Button, Surface } from '@/components/ui';
+import { validateServiceBundle, type BundleValidationResult } from '@/lib/spatial/pano-xml';
+import type { SpatialStorageProviderId } from '@/lib/storage/dual-storage';
 
-/**
- * Pano2VR Tour Package Inspector & Registration Component
- *
- * Preserves full client-side Pano2VR Web Output folder inspection, entry
- * auto-detection (`index.html`, `pano.html`, `tour.html`), and deterministic
- * SHA-256 package fingerprinting, routed cleanly through FrontendDataProvider.
- */
-
-interface ExtractedPackageFile {
-  relativePath: string;
-  size: number;
-}
-
-interface PackageState {
-  phase: 'idle' | 'reading' | 'registering' | 'done' | 'error';
-  message?: string;
-  totalFiles: number;
+interface UploadedReleaseSummary {
+  version: number;
+  publicEntryUrl: string;
+  canonicalUrl: string;
+  storageProvider: string;
+  fileCount: number;
   totalBytes: number;
-  entryFile?: string;
-  checksum?: string;
-  viewerUrl?: string;
+  checksum: string;
+  nodeCount?: number;
 }
 
 function formatBytes(bytes: number): string {
@@ -44,195 +34,330 @@ function formatBytes(bytes: number): string {
 
 export default function Pano2VrPackageEditor({
   experienceId,
-  projectId = 'proj-solarium-tower',
+  projectId = 'sp-azure-sky-villa',
 }: {
   experienceId: string;
   projectId?: string;
 }) {
-  const { registerTourPackage } = useFrontendData();
-  const [state, setState] = useState<PackageState>({
-    phase: 'idle',
-    totalFiles: 0,
-    totalBytes: 0,
-  });
+  const [phase, setPhase] = useState<'idle' | 'inspecting' | 'uploading' | 'done' | 'error'>('idle');
+  const [message, setMessage] = useState<string>('');
+  const [storageProvider, setStorageProvider] = useState<SpatialStorageProviderId>('dual');
+  const [releaseNotes, setReleaseNotes] = useState('');
+  const [autoPromote, setAutoPromote] = useState(true);
+  const [preview, setPreview] = useState<BundleValidationResult | null>(null);
+  const [stagedZip, setStagedZip] = useState<File | null>(null);
+  const [stagedFiles, setStagedFiles] = useState<Array<{ file: File; relativePath: string }>>([]);
+  const [result, setResult] = useState<UploadedReleaseSummary | null>(null);
+
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const zipInputRef = useRef<HTMLInputElement>(null);
 
-  const collectFolder = async (files: FileList): Promise<ExtractedPackageFile[]> => {
-    const out: ExtractedPackageFile[] = [];
-    for (const f of Array.from(files)) {
-      const rel = ((f as unknown as { webkitRelativePath?: string }).webkitRelativePath) || f.name;
-      const parts = rel.split('/');
-      if (parts.length > 1) parts.shift();
-      const relativePath = parts.join('/');
-      if (!relativePath) continue;
-      out.push({ relativePath, size: f.size });
+  const inspectZip = useCallback(async (file: File) => {
+    setPhase('inspecting');
+    setMessage(`Inspecting ${file.name} and parsing pano.xml…`);
+    setResult(null);
+    try {
+      const zip = await JSZip.loadAsync(file);
+      const rawEntries: Array<{ relativePath: string; sizeBytes: number }> = [];
+      let panoXml: string | null = null;
+
+      for (const entry of Object.values(zip.files)) {
+        if (entry.dir) continue;
+        const uncompressed =
+          (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0;
+        rawEntries.push({ relativePath: entry.name, sizeBytes: uncompressed });
+        const lower = entry.name.replace(/\\/g, '/').toLowerCase();
+        if (lower === 'pano.xml' || lower.endsWith('/pano.xml')) {
+          panoXml = await entry.async('text');
+        }
+      }
+
+      const validation = validateServiceBundle('virtual_tour', rawEntries, panoXml);
+      setPreview(validation);
+      setStagedZip(file);
+      setStagedFiles([]);
+
+      if (!validation.valid) {
+        setPhase('error');
+        setMessage(validation.errors[0] || 'Invalid Pano2VR archive.');
+      } else {
+        setPhase('idle');
+        setMessage(`Ready to upload ${validation.entries.length} files (${validation.entryFile}).`);
+      }
+    } catch (err) {
+      setPhase('error');
+      setMessage(err instanceof Error ? err.message : 'Unable to read .zip archive.');
     }
-    return out;
-  };
+  }, []);
 
-  const autoDetectEntry = (files: ExtractedPackageFile[]): string | null => {
-    const candidates = ['index.html', 'pano.html', 'tour.html'];
-    for (const c of candidates) {
-      if (files.some((f) => f.relativePath === c)) return c;
-    }
-    const html = files.find((f) => f.relativePath.toLowerCase().endsWith('.html'));
-    return html ? html.relativePath : null;
-  };
-
-  const sha256Hex = async (files: ExtractedPackageFile[]): Promise<string> => {
-    const enc = new TextEncoder();
-    const summary = files
-      .map((f) => `${f.relativePath}:${f.size}`)
-      .sort()
-      .join('|');
-    const digest = await crypto.subtle.digest('SHA-256', enc.encode(summary));
-    return Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-  };
-
-  const onFilesPicked = useCallback(
-    async (fileList: FileList | null) => {
-      if (!fileList || fileList.length === 0) return;
-      setState({
-        phase: 'reading',
-        message: 'Inspecting Pano2VR package structure…',
-        totalFiles: 0,
-        totalBytes: 0,
+  const inspectFolder = useCallback(async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setPhase('inspecting');
+    setMessage('Inspecting Pano2VR Web Output folder and parsing pano.xml…');
+    setResult(null);
+    try {
+      const files = Array.from(fileList);
+      const mapped = files.map((file) => {
+        const rel =
+          ((file as unknown as { webkitRelativePath?: string }).webkitRelativePath) || file.name;
+        return { file, relativePath: rel };
       });
 
-      try {
-        const files = await collectFolder(fileList);
-        const entry = autoDetectEntry(files);
-        if (!entry) {
-          throw new Error(
-            'No entry .html found in the package (expected index.html from Pano2VR Web Output).'
-          );
-        }
+      const xmlFile = mapped.find((m) => {
+        const lower = m.relativePath.replace(/\\/g, '/').toLowerCase();
+        return lower === 'pano.xml' || lower.endsWith('/pano.xml');
+      });
+      const panoXml = xmlFile ? await xmlFile.file.text() : null;
 
-        const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
-        setState({
-          phase: 'registering',
-          message: `Verified ${files.length} files (${entry}). Registering package manifest…`,
-          totalFiles: files.length,
-          totalBytes,
-          entryFile: entry,
-        });
+      const validation = validateServiceBundle(
+        'virtual_tour',
+        mapped.map((m) => ({ relativePath: m.relativePath, sizeBytes: m.file.size })),
+        panoXml
+      );
 
-        const checksum = await sha256Hex(files);
-        const registered = registerTourPackage({
-          projectId,
-          title: `Pano2VR Tour Package (${experienceId})`,
-          entryFile: entry,
-          fileCount: files.length,
-          totalBytes,
-        });
+      setPreview(validation);
+      setStagedZip(null);
+      setStagedFiles(mapped);
 
-        setState({
-          phase: 'done',
-          message: `Registered ${files.length} files (${formatBytes(totalBytes)}) with entry ${entry}.`,
-          totalFiles: files.length,
-          totalBytes,
-          entryFile: entry,
-          checksum: checksum.slice(0, 12),
-          viewerUrl: registered.viewerUrl,
-        });
-      } catch (err) {
-        setState({
-          phase: 'error',
-          message: err instanceof Error ? err.message : 'Unable to process Pano2VR package.',
-          totalFiles: 0,
-          totalBytes: 0,
-        });
+      if (!validation.valid) {
+        setPhase('error');
+        setMessage(validation.errors[0] || 'Invalid Pano2VR folder.');
+      } else {
+        setPhase('idle');
+        setMessage(`Ready to upload ${validation.entries.length} files (${validation.entryFile}).`);
       }
-    },
-    [experienceId, projectId, registerTourPackage]
-  );
+    } catch (err) {
+      setPhase('error');
+      setMessage(err instanceof Error ? err.message : 'Unable to read folder.');
+    }
+  }, []);
 
-  const busy = state.phase === 'reading' || state.phase === 'registering';
+  const handleUpload = async () => {
+    if (!preview?.valid) return;
+    setPhase('uploading');
+    setMessage('Uploading Pano2VR bundle to versioned storage…');
+
+    try {
+      const formData = new FormData();
+      formData.set('serviceType', 'virtual_tour');
+      formData.set('storageProvider', storageProvider);
+      formData.set('releaseNotes', releaseNotes || `Pano2VR upload (${experienceId})`);
+      formData.set('autoPromote', String(autoPromote));
+      if (preview.entryFile) {
+        formData.set('entryFile', preview.entryFile);
+      }
+
+      if (stagedZip) {
+        formData.set('zipFile', stagedZip);
+      } else {
+        for (const item of stagedFiles) {
+          formData.append('files', item.file);
+          formData.append('relativePaths', item.relativePath);
+        }
+      }
+
+      const res = await fetch(`/api/spatial/projects/${encodeURIComponent(projectId)}/releases`, {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Upload failed.');
+      }
+
+      const rel = data.release;
+      const slug = data.project?.tracks?.virtual_tour?.canonicalSlug || data.project?.slug || projectId;
+      setResult({
+        version: rel.version,
+        publicEntryUrl: rel.publicEntryUrl,
+        canonicalUrl: `/virtual-tour/${encodeURIComponent(slug)}`,
+        storageProvider: rel.storageProvider,
+        fileCount: rel.fileCount,
+        totalBytes: rel.totalBytes,
+        checksum: String(rel.checksumSha256 || '').slice(0, 12),
+        nodeCount: rel.parsedMetadata?.pano2vr?.nodeCount,
+      });
+      setPhase('done');
+      setMessage(`Published v${rel.version} (${rel.fileCount} files · ${formatBytes(rel.totalBytes)}).`);
+    } catch (err) {
+      setPhase('error');
+      setMessage(err instanceof Error ? err.message : 'Unable to upload Pano2VR release.');
+    }
+  };
+
+  const busy = phase === 'inspecting' || phase === 'uploading';
 
   return (
-    <Surface padding="md" className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Package className="w-4 h-4 text-[var(--vz-accent)]" />
-          <h3 className="text-sm font-display font-semibold text-[var(--vz-text-primary)]">
-            Pano2VR Tour Package Importer
+    <div className="rounded-xl border border-[#353436] bg-[#201f20] p-6 space-y-5 text-[#e5e2e3]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <Package className="w-4 h-4 text-[#dbfcff]" />
+          <h3 className="text-base font-display font-bold text-white">
+            Pano2VR Direct-Route Package Importer
           </h3>
         </div>
-        <span className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
-          Folder Manifest · Auto-Entry
+        <span className="text-[11px] font-mono text-[#A1A1AA]">
+          .zip + Folder · pano.xml Parser · Zero Iframe
         </span>
       </div>
 
-      <p className="text-xs text-[var(--vz-text-secondary)] leading-relaxed">
-        Select an extracted Pano2VR Web Output folder containing{' '}
-        <code className="font-mono text-[var(--vz-text-primary)]">index.html</code>,{' '}
-        <code className="font-mono text-[var(--vz-text-primary)]">pano2vr_player.js</code>, and{' '}
-        <code className="font-mono text-[var(--vz-text-primary)]">tiles/</code> to validate and
-        register the package manifest.
+      <p className="text-xs text-[#A1A1AA] leading-relaxed">
+        Upload either a compressed <code className="font-mono text-[#e5e2e3]">.zip</code> Pano2VR Web Output archive or an extracted export folder containing{' '}
+        <code className="font-mono text-[#e5e2e3]">index.html</code>,{' '}
+        <code className="font-mono text-[#e5e2e3]">pano.xml</code>, and{' '}
+        <code className="font-mono text-[#e5e2e3]">tiles/</code>. Live versions redirect visitors straight to the hosted product page.
       </p>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          size="sm"
-          loading={busy}
-          disabled={!experienceId}
-          onClick={() => folderInputRef.current?.click()}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => zipInputRef.current?.click()}
+          className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-[#131314] border border-[#353436] hover:border-[#dbfcff] text-xs font-mono text-white transition-colors cursor-pointer disabled:opacity-50"
         >
-          {!busy && <UploadCloud className="w-4 h-4" />}
-          Select Output Folder
-        </Button>
+          <FileArchive className="w-4 h-4 text-[#dbfcff]" />
+          Select Pano2VR .zip Archive
+        </button>
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => folderInputRef.current?.click()}
+          className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-[#131314] border border-[#353436] hover:border-[#dbfcff] text-xs font-mono text-white transition-colors cursor-pointer disabled:opacity-50"
+        >
+          <FolderUp className="w-4 h-4 text-[#dbfcff]" />
+          Select Web Output Folder
+        </button>
       </div>
 
+      <input
+        ref={zipInputRef}
+        type="file"
+        accept=".zip,application/zip"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) inspectZip(f);
+          e.target.value = '';
+        }}
+      />
       <input
         ref={folderInputRef}
         type="file"
         multiple
         {...({ webkitdirectory: 'true', directory: 'true' } as Record<string, string>)}
         className="hidden"
-        onChange={(e) => onFilesPicked(e.target.files)}
+        onChange={(e) => {
+          inspectFolder(e.target.files);
+          e.target.value = '';
+        }}
       />
 
-      {state.phase !== 'idle' && (
-        <div className="p-3.5 rounded-[var(--vz-radius-md)] border border-[var(--vz-border)] bg-[var(--vz-bg-elevated)] space-y-2">
-          <div className="flex items-center gap-2 text-xs">
-            {busy && <Loader2 className="w-4 h-4 animate-spin text-[var(--vz-accent)] shrink-0" />}
-            {state.phase === 'done' && (
-              <CheckCircle2 className="w-4 h-4 text-[var(--vz-success)] shrink-0" />
-            )}
-            {state.phase === 'error' && (
-              <AlertCircle className="w-4 h-4 text-[var(--vz-danger)] shrink-0" />
-            )}
-            <span
-              className={
-                state.phase === 'error'
-                  ? 'text-[var(--vz-danger)]'
-                  : 'text-[var(--vz-text-primary)]'
-              }
-            >
-              {state.message}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+        <div className="space-y-1">
+          <label className="text-[11px] font-mono text-[#A1A1AA]">Storage Target</label>
+          <select
+            value={storageProvider}
+            onChange={(e) => setStorageProvider(e.target.value as SpatialStorageProviderId)}
+            className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs font-mono text-white focus:outline-none focus:border-[#dbfcff]"
+          >
+            <option value="dual">Dual Sync (Supabase + S3/R2)</option>
+            <option value="s3_r2">Cloudflare R2 / AWS S3 CDN</option>
+            <option value="supabase">Supabase Storage</option>
+            <option value="local">Hosting Server Direct Storage</option>
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-[11px] font-mono text-[#A1A1AA]">Release Notes</label>
+          <input
+            type="text"
+            value={releaseNotes}
+            onChange={(e) => setReleaseNotes(e.target.value)}
+            placeholder="e.g. Updated atrium skin and 16K tiles"
+            className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs font-mono text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
+          />
+        </div>
+      </div>
+
+      {preview?.valid && (
+        <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <span className="text-[#dbfcff] font-semibold">
+              Pre-Flight Validated · Entry: {preview.entryFile}
+            </span>
+            <span className="text-[#A1A1AA] tabular-nums">
+              {preview.entries.length} files · {formatBytes(preview.totalBytes)}
             </span>
           </div>
+          {preview.metadata.pano2vr && (
+            <div className="text-[11px] font-mono text-[#A1A1AA] tabular-nums">
+              pano.xml: {preview.metadata.pano2vr.xmlFound ? 'Parsed' : 'Not found'} ·{' '}
+              {preview.metadata.pano2vr.nodeCount} nodes · Start:{' '}
+              {preview.metadata.pano2vr.startNodeId || 'node1'} · Floorplan:{' '}
+              {preview.metadata.pano2vr.hasFloorplan ? 'Yes' : 'No'} · WebXR:{' '}
+              {preview.metadata.pano2vr.hasWebXr ? 'Enabled' : 'Standard'}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs font-mono text-[#A1A1AA] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoPromote}
+                onChange={(e) => setAutoPromote(e.target.checked)}
+                className="accent-[#dbfcff]"
+              />
+              Promote directly to live after upload
+            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleUpload}
+              className="px-4 py-2 rounded-lg bg-[#dbfcff] text-[#131314] text-xs font-mono font-bold hover:opacity-90 cursor-pointer disabled:opacity-50"
+            >
+              {busy ? 'Uploading…' : 'Upload & Version Release'}
+            </button>
+          </div>
+        </div>
+      )}
 
-          {state.phase === 'done' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono text-[var(--vz-text-tertiary)]">
-              <span>
-                Fingerprint: {state.checksum} · {state.totalFiles} files
+      {message && (
+        <div className="p-3.5 rounded-lg border border-[#353436] bg-[#131314] space-y-2">
+          <div className="flex items-center gap-2 text-xs">
+            {busy && <Loader2 className="w-4 h-4 animate-spin text-[#dbfcff] shrink-0" />}
+            {phase === 'done' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
+            {phase === 'error' && <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />}
+            <span className={phase === 'error' ? 'text-rose-300' : 'text-[#e5e2e3]'}>{message}</span>
+          </div>
+
+          {result && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono text-[#A1A1AA]">
+              <span className="tabular-nums">
+                v{result.version} · {result.storageProvider} · SHA {result.checksum}
+                {result.nodeCount ? ` · ${result.nodeCount} nodes` : ''}
               </span>
-              {state.viewerUrl && (
-                <Link
-                  href={state.viewerUrl}
-                  className="inline-flex items-center gap-1 text-[var(--vz-accent)] hover:underline"
+              <div className="flex items-center gap-3">
+                <a
+                  href={result.publicEntryUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[#A1A1AA] hover:text-white"
                 >
-                  Open in Virtual Tour Viewer
-                  <ExternalLink className="w-3 h-3" />
+                  Direct Hosted HTML
+                  <ArrowUpRight className="w-3 h-3" />
+                </a>
+                <Link
+                  href={result.canonicalUrl}
+                  className="inline-flex items-center gap-1 text-[#dbfcff] hover:underline"
+                >
+                  Launch Canonical Tour
+                  <ArrowUpRight className="w-3 h-3" />
                 </Link>
-              )}
+              </div>
             </div>
           )}
         </div>
       )}
-    </Surface>
+    </div>
   );
 }

@@ -76,8 +76,12 @@ export async function detectCapabilities(): Promise<DeviceCapabilities> {
   };
 }
 
-export function canRequestXR(caps: DeviceCapabilities | null | undefined): boolean {
-  return Boolean(caps && (caps.immersiveVR || caps.immersiveAR));
+export function canRequestXR(caps?: DeviceCapabilities | null): boolean {
+  if (caps) {
+    return Boolean(caps.immersiveVR || caps.immersiveAR);
+  }
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  return Boolean(window.isSecureContext && 'xr' in navigator && (navigator as any).xr?.requestSession);
 }
 
 export function arFallbackMode(
@@ -103,15 +107,33 @@ export function launchQuickLook(usdzUrl: string): boolean {
   return true;
 }
 
-export async function requestARSession(): Promise<any | null> {
+/**
+ * Request a WebXR immersive-ar session while preserving the user gesture.
+ * Only includes 'dom-overlay' when a valid overlayRoot element is supplied so
+ * Chrome/Android never rejects with "dom-overlay requested without domOverlay.root".
+ */
+export async function requestARSession(overlayRoot?: HTMLElement | null): Promise<any | null> {
   const xr = typeof navigator !== 'undefined' ? (navigator as any).xr : null;
   if (!xr?.requestSession) return null;
+
+  const optionalFeatures = ['hit-test', 'local-floor', 'local'];
+  const sessionInit: Record<string, any> = { optionalFeatures };
+  if (overlayRoot) {
+    optionalFeatures.push('dom-overlay');
+    sessionInit.domOverlay = { root: overlayRoot };
+  }
+
   try {
-    return await xr.requestSession('immersive-ar', {
-      optionalFeatures: ['hit-test', 'dom-overlay', 'local-floor'],
-    });
+    return await xr.requestSession('immersive-ar', sessionInit);
   } catch {
-    return null;
+    // Fallback without dom-overlay/hit-test for devices with limited WebXR AR features
+    try {
+      return await xr.requestSession('immersive-ar', {
+        optionalFeatures: ['local-floor', 'local'],
+      });
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -124,5 +146,102 @@ export async function requestVRSession(): Promise<any | null> {
     });
   } catch {
     return null;
+  }
+}
+
+export interface CameraPassthroughResult {
+  stream: MediaStream | null;
+  error: string | null;
+}
+
+/**
+ * Opens a live device camera stream for Tabletop WebAR camera passthrough.
+ * Prefers the rear ('environment') camera on mobile and gracefully falls back
+ * to any available camera (e.g., laptop webcam) if environment constraints fail.
+ */
+export async function startCameraPassthroughStream(
+  facingMode: 'environment' | 'user' = 'environment'
+): Promise<CameraPassthroughResult> {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return { stream: null, error: 'Camera is only available in the browser.' };
+  }
+  if (!window.isSecureContext) {
+    return {
+      stream: null,
+      error: 'Live camera AR requires HTTPS or localhost. Open this page over HTTPS to enable the camera.',
+    };
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return {
+      stream: null,
+      error: 'This browser does not expose camera access (getUserMedia). Try Chrome, Safari, or Edge.',
+    };
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: facingMode },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      },
+      audio: false,
+    });
+    return { stream, error: null };
+  } catch (firstErr: any) {
+    const name = firstErr?.name || '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return {
+        stream: null,
+        error: 'Camera permission was denied. Allow camera access in your browser settings and try again.',
+      };
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError') {
+      return {
+        stream: null,
+        error: 'Camera is currently in use by another app or tab. Close the other camera app and retry.',
+      };
+    }
+    // Retry with minimal constraint for laptops/desktops without facingMode support
+    try {
+      const fallbackStream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: false,
+      });
+      return { stream: fallbackStream, error: null };
+    } catch (fallbackErr: any) {
+      const fName = fallbackErr?.name || '';
+      if (fName === 'NotFoundError' || fName === 'DevicesNotFoundError') {
+        return {
+          stream: null,
+          error: 'No camera was detected on this device. Scan the QR code to launch Tabletop AR on your phone.',
+        };
+      }
+      if (fName === 'NotAllowedError' || fName === 'PermissionDeniedError') {
+        return {
+          stream: null,
+          error: 'Camera permission was denied. Allow camera access for this site and try again.',
+        };
+      }
+      return {
+        stream: null,
+        error: fallbackErr?.message || 'Unable to start the live camera feed.',
+      };
+    }
+  }
+}
+
+export function stopMediaStream(stream: MediaStream | null | undefined): void {
+  if (!stream) return;
+  try {
+    stream.getTracks().forEach((track) => {
+      try {
+        track.stop();
+      } catch {
+        /* ignore */
+      }
+    });
+  } catch {
+    /* ignore */
   }
 }

@@ -71,14 +71,14 @@ export default function SuperAdminProjectManager({
     notes: '',
   });
 
-  const filteredProjects = projects.filter((p) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
+  const filteredProjects = (projects || []).filter((p) => {
+    const q = String(searchQuery ?? '').trim().toLowerCase();
+    if (!q) return true;
     return (
-      p.name.toLowerCase().includes(q) ||
-      p.clientName.toLowerCase().includes(q) ||
-      p.clientCompany.toLowerCase().includes(q) ||
-      p.id.toLowerCase().includes(q)
+      String(p?.name ?? '').toLowerCase().includes(q) ||
+      String(p?.clientName ?? '').toLowerCase().includes(q) ||
+      String(p?.clientCompany ?? '').toLowerCase().includes(q) ||
+      String(p?.id ?? '').toLowerCase().includes(q)
     );
   });
 

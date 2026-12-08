@@ -1,4 +1,4 @@
-// Real Google Workspace API helpers for Gmail, Google Tasks, and Google Picker
+// Real Google Workspace API helpers for Gmail, Google Tasks, Google Picker, Google Docs, Google Sheets, and Google Forms
 
 export interface GmailMessageSummary {
   id: string;
@@ -369,4 +369,483 @@ export async function openGoogleDrivePicker(
     .build();
 
   picker.setVisible(true);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                       Shared Drive Listing Utility                         */
+/* -------------------------------------------------------------------------- */
+
+export interface WorkspaceDriveItemSummary {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+  webViewLink?: string;
+}
+
+async function listDriveFilesByMimeType(
+  accessToken: string,
+  mimeType: string,
+  searchQuery?: string
+): Promise<WorkspaceDriveItemSummary[]> {
+  let q = `mimeType='${mimeType}' and trashed=false`;
+  if (searchQuery?.trim()) {
+    const escaped = searchQuery.trim().replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    q += ` and name contains '${escaped}'`;
+  }
+  const params = new URLSearchParams({
+    q,
+    fields: 'files(id,name,modifiedTime,webViewLink)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '25',
+  });
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Drive query error (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as { files?: WorkspaceDriveItemSummary[] };
+  return data.files || [];
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              Google Docs API                               */
+/* -------------------------------------------------------------------------- */
+
+export interface GoogleDocDetail {
+  documentId: string;
+  title: string;
+  bodyText: string;
+}
+
+export async function listGoogleDocs(
+  accessToken: string,
+  searchQuery?: string
+): Promise<WorkspaceDriveItemSummary[]> {
+  return listDriveFilesByMimeType(accessToken, 'application/vnd.google-apps.document', searchQuery);
+}
+
+export async function getGoogleDoc(
+  accessToken: string,
+  documentId: string
+): Promise<GoogleDocDetail> {
+  const safeId = encodeURIComponent(documentId.trim());
+  const res = await fetch(`https://docs.googleapis.com/v1/documents/${safeId}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Docs fetch error (${res.status}): ${text}`);
+  }
+  const doc = (await res.json()) as {
+    documentId: string;
+    title?: string;
+    body?: {
+      content?: Array<{
+        paragraph?: {
+          elements?: Array<{ textRun?: { content?: string } }>;
+        };
+      }>;
+    };
+  };
+
+  const parts: string[] = [];
+  for (const structural of doc.body?.content || []) {
+    if (structural.paragraph?.elements) {
+      for (const el of structural.paragraph.elements) {
+        if (el.textRun?.content) {
+          parts.push(el.textRun.content);
+        }
+      }
+    }
+  }
+
+  return {
+    documentId: doc.documentId,
+    title: doc.title || 'Untitled Document',
+    bodyText: parts.join(''),
+  };
+}
+
+export async function createGoogleDoc(
+  accessToken: string,
+  title: string
+): Promise<{ documentId: string; title: string }> {
+  const res = await fetch('https://docs.googleapis.com/v1/documents', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ title: title.trim() }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Docs create error (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as { documentId: string; title?: string };
+  return { documentId: data.documentId, title: data.title || title.trim() };
+}
+
+export async function appendGoogleDocText(
+  accessToken: string,
+  documentId: string,
+  text: string
+): Promise<void> {
+  const safeId = encodeURIComponent(documentId.trim());
+  const payloadText = text.endsWith('\n') ? text : `${text}\n`;
+  const res = await fetch(`https://docs.googleapis.com/v1/documents/${safeId}:batchUpdate`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      requests: [
+        {
+          insertText: {
+            endOfSegmentLocation: {},
+            text: payloadText,
+          },
+        },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Docs update error (${res.status}): ${errText}`);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*                             Google Sheets API                              */
+/* -------------------------------------------------------------------------- */
+
+export interface GoogleSheetTab {
+  sheetId: number;
+  title: string;
+}
+
+export interface GoogleSpreadsheetMetadata {
+  spreadsheetId: string;
+  title: string;
+  spreadsheetUrl?: string;
+  sheets: GoogleSheetTab[];
+}
+
+function formatSheetRange(sheetTitle: string, cellRange: string): string {
+  const escapedTitle = sheetTitle.replace(/'/g, "''");
+  return `'${escapedTitle}'!${cellRange}`;
+}
+
+export async function listGoogleSpreadsheets(
+  accessToken: string,
+  searchQuery?: string
+): Promise<WorkspaceDriveItemSummary[]> {
+  return listDriveFilesByMimeType(
+    accessToken,
+    'application/vnd.google-apps.spreadsheet',
+    searchQuery
+  );
+}
+
+export async function getSpreadsheetMetadata(
+  accessToken: string,
+  spreadsheetId: string
+): Promise<GoogleSpreadsheetMetadata> {
+  const safeId = encodeURIComponent(spreadsheetId.trim());
+  const fields = encodeURIComponent(
+    'spreadsheetId,spreadsheetUrl,properties.title,sheets.properties(sheetId,title)'
+  );
+  const res = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${safeId}?fields=${fields}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Sheets metadata error (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as {
+    spreadsheetId: string;
+    spreadsheetUrl?: string;
+    properties?: { title?: string };
+    sheets?: Array<{ properties?: { sheetId?: number; title?: string } }>;
+  };
+
+  return {
+    spreadsheetId: data.spreadsheetId,
+    title: data.properties?.title || 'Untitled Spreadsheet',
+    spreadsheetUrl: data.spreadsheetUrl,
+    sheets: (data.sheets || [])
+      .filter((s) => typeof s.properties?.title === 'string')
+      .map((s) => ({
+        sheetId: s.properties?.sheetId ?? 0,
+        title: s.properties?.title || 'Sheet',
+      })),
+  };
+}
+
+export async function readSpreadsheetValues(
+  accessToken: string,
+  spreadsheetId: string,
+  sheetTitle: string,
+  cellRange = 'A1:J50'
+): Promise<string[][]> {
+  const safeId = encodeURIComponent(spreadsheetId.trim());
+  const encodedRange = encodeURIComponent(formatSheetRange(sheetTitle, cellRange));
+  const res = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${safeId}/values/${encodedRange}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Sheets read error (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as { values?: string[][] };
+  return data.values || [];
+}
+
+export async function createGoogleSpreadsheet(
+  accessToken: string,
+  title: string
+): Promise<{ spreadsheetId: string; title: string; spreadsheetUrl?: string }> {
+  const res = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      properties: { title: title.trim() },
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Sheets create error (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as {
+    spreadsheetId: string;
+    spreadsheetUrl?: string;
+    properties?: { title?: string };
+  };
+  return {
+    spreadsheetId: data.spreadsheetId,
+    title: data.properties?.title || title.trim(),
+    spreadsheetUrl: data.spreadsheetUrl,
+  };
+}
+
+export async function appendSpreadsheetRow(
+  accessToken: string,
+  spreadsheetId: string,
+  sheetTitle: string,
+  rowValues: string[]
+): Promise<void> {
+  const safeId = encodeURIComponent(spreadsheetId.trim());
+  const encodedRange = encodeURIComponent(formatSheetRange(sheetTitle, 'A:Z'));
+  const res = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${safeId}/values/${encodedRange}:append?valueInputOption=USER_ENTERED`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        values: [rowValues],
+      }),
+    }
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Sheets append error (${res.status}): ${text}`);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              Google Forms API                              */
+/* -------------------------------------------------------------------------- */
+
+export interface GoogleFormQuestionSummary {
+  itemId: string;
+  questionId?: string;
+  title: string;
+  required: boolean;
+}
+
+export interface GoogleFormDetail {
+  formId: string;
+  title: string;
+  description?: string;
+  responderUri?: string;
+  questions: GoogleFormQuestionSummary[];
+}
+
+export interface GoogleFormResponseSummary {
+  responseId: string;
+  lastSubmittedTime?: string;
+  respondentEmail?: string;
+  answers: Array<{ questionId: string; values: string[] }>;
+}
+
+export async function listGoogleForms(
+  accessToken: string,
+  searchQuery?: string
+): Promise<WorkspaceDriveItemSummary[]> {
+  return listDriveFilesByMimeType(accessToken, 'application/vnd.google-apps.form', searchQuery);
+}
+
+export async function getGoogleForm(
+  accessToken: string,
+  formId: string
+): Promise<GoogleFormDetail> {
+  const safeFormId = encodeURIComponent(formId.trim());
+  const res = await fetch(`https://forms.googleapis.com/v1/forms/${safeFormId}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Forms fetch error (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as {
+    formId: string;
+    responderUri?: string;
+    info?: { title?: string; description?: string };
+    items?: Array<{
+      itemId?: string;
+      title?: string;
+      questionItem?: {
+        question?: { questionId?: string; required?: boolean };
+      };
+    }>;
+  };
+
+  return {
+    formId: data.formId,
+    title: data.info?.title || 'Untitled Form',
+    description: data.info?.description,
+    responderUri: data.responderUri,
+    questions: (data.items || []).map((item, idx) => ({
+      itemId: item.itemId || `item-${idx}`,
+      questionId: item.questionItem?.question?.questionId,
+      title: item.title || 'Untitled Question',
+      required: Boolean(item.questionItem?.question?.required),
+    })),
+  };
+}
+
+export async function listGoogleFormResponses(
+  accessToken: string,
+  formId: string
+): Promise<GoogleFormResponseSummary[]> {
+  const safeFormId = encodeURIComponent(formId.trim());
+  const res = await fetch(`https://forms.googleapis.com/v1/forms/${safeFormId}/responses`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Forms responses error (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as {
+    responses?: Array<{
+      responseId: string;
+      lastSubmittedTime?: string;
+      respondentEmail?: string;
+      answers?: Record<
+        string,
+        {
+          questionId?: string;
+          textAnswers?: { answers?: Array<{ value?: string }> };
+        }
+      >;
+    }>;
+  };
+
+  return (data.responses || []).map((resp) => ({
+    responseId: resp.responseId,
+    lastSubmittedTime: resp.lastSubmittedTime,
+    respondentEmail: resp.respondentEmail,
+    answers: Object.entries(resp.answers || {}).map(([qId, ans]) => ({
+      questionId: ans.questionId || qId,
+      values: (ans.textAnswers?.answers || [])
+        .map((a) => a.value || '')
+        .filter((v) => v.length > 0),
+    })),
+  }));
+}
+
+export async function createGoogleForm(
+  accessToken: string,
+  title: string
+): Promise<{ formId: string; title: string; responderUri?: string }> {
+  const res = await fetch('https://forms.googleapis.com/v1/forms', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      info: {
+        title: title.trim(),
+        documentTitle: title.trim(),
+      },
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Forms create error (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as {
+    formId: string;
+    responderUri?: string;
+    info?: { title?: string };
+  };
+  return {
+    formId: data.formId,
+    title: data.info?.title || title.trim(),
+    responderUri: data.responderUri,
+  };
+}
+
+export async function addGoogleFormQuestion(
+  accessToken: string,
+  formId: string,
+  questionTitle: string,
+  required = false
+): Promise<void> {
+  const safeFormId = encodeURIComponent(formId.trim());
+  const res = await fetch(`https://forms.googleapis.com/v1/forms/${safeFormId}:batchUpdate`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      requests: [
+        {
+          createItem: {
+            item: {
+              title: questionTitle.trim(),
+              questionItem: {
+                question: {
+                  required,
+                  textQuestion: { paragraph: false },
+                },
+              },
+            },
+            location: { index: 0 },
+          },
+        },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`Google Forms update error (${res.status}): ${text}`);
+  }
 }

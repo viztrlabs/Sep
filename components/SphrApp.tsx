@@ -248,21 +248,55 @@ export default function SphrApp({
   onSelectTag,
   onDeleteTag,
 }: SphrAppProps) {
-  // Normalize input into a valid SphrSpaceConfig
+  // Normalize input into a valid SphrSpaceConfig with full space_data defaults
   const sphrConfig: SphrSpaceConfig = useMemo(() => {
-    if (rawConfig && 'space' in rawConfig && (rawConfig as any).space?.id) {
-      return rawConfig as SphrSpaceConfig;
-    }
     const parsed = parseSphrBootstrapJson(rawConfig as any);
     if (parsed.valid && parsed.config) {
-      return parsed.config;
+      const cfg = parsed.config;
+      const base = CANONICAL_SPHR_SPACES['nordic-pavilion'];
+      const hasAnyLayer =
+        Boolean(cfg.space.mesh) ||
+        (cfg.space.space_data?.splats?.length ?? 0) > 0 ||
+        (cfg.space.space_data?.nodes?.length ?? 0) > 0 ||
+        (cfg.space.space_data?.tags?.length ?? 0) > 0;
+      return {
+        ...cfg,
+        space: {
+          ...cfg.space,
+          id: cfg.space.id && cfg.space.id !== 'custom-space' ? cfg.space.id : experience?.slug || base.space.id,
+          title:
+            cfg.space.title && cfg.space.title !== 'VizTR Spatial Scene'
+              ? cfg.space.title
+              : experience?.title || base.space.title,
+          type:
+            cfg.space.type ||
+            experience?.service_slug ||
+            base.space.type,
+          mesh: cfg.space.mesh || (!hasAnyLayer ? base.space.mesh : undefined),
+          space_data: hasAnyLayer
+            ? {
+                ...base.space.space_data,
+                ...cfg.space.space_data,
+                nodes:
+                  (cfg.space.space_data?.nodes?.length ?? 0) > 0
+                    ? cfg.space.space_data.nodes
+                    : base.space.space_data.nodes,
+                tags:
+                  (cfg.space.space_data?.tags?.length ?? 0) > 0
+                    ? cfg.space.space_data.tags
+                    : base.space.space_data.tags,
+              }
+            : base.space.space_data,
+        },
+      };
     }
     return CANONICAL_SPHR_SPACES['nordic-pavilion'];
-  }, [rawConfig]);
+  }, [rawConfig, experience?.slug, experience?.title, experience?.service_slug]);
 
   const layers = useMemo(() => extractSphrDisciplineLayers(sphrConfig), [sphrConfig]);
-  const tagsList = useMemo(() => sphrConfig.space.space_data.tags || [], [sphrConfig]);
-  const nodesList = useMemo(() => sphrConfig.space.space_data.nodes || [], [sphrConfig]);
+  const spaceData = sphrConfig.space?.space_data || {};
+  const tagsList = useMemo(() => spaceData.tags || [], [spaceData]);
+  const nodesList = useMemo(() => spaceData.nodes || [], [spaceData]);
 
   // Detect ?embed=true client-side as well as via SSR prop
   const [clientEmbedMode, setClientEmbedMode] = useState(embedMode);
@@ -366,7 +400,7 @@ export default function SphrApp({
   });
 
   const [activeNodeUuid, setActiveNodeUuid] = useState<string | null>(
-    sphrConfig.space.space_data.nodes?.[0]?.uuid || null
+    sphrConfig.space?.space_data?.nodes?.[0]?.uuid || null
   );
   const [isTransitioningNode, setIsTransitioningNode] = useState(false);
   const [showMinimap, setShowMinimap] = useState(true);
@@ -407,18 +441,22 @@ export default function SphrApp({
   const minimapBounds = useMemo(() => {
     const xs: number[] = [];
     const zs: number[] = [];
-    const init = sphrConfig.space.space_data.initialPosition;
-    if (init) {
+    const init = spaceData.initialPosition;
+    if (init && typeof init.x === 'number' && typeof init.z === 'number') {
       xs.push(init.x);
       zs.push(init.z);
     }
     nodesList.forEach((n) => {
-      xs.push(n.position.x);
-      zs.push(n.position.z);
+      if (typeof n.position?.x === 'number' && typeof n.position?.z === 'number') {
+        xs.push(n.position.x);
+        zs.push(n.position.z);
+      }
     });
     tagsList.forEach((t) => {
-      xs.push(t.position[0]);
-      zs.push(t.position[2]);
+      if (Array.isArray(t.position) && typeof t.position[0] === 'number' && typeof t.position[2] === 'number') {
+        xs.push(t.position[0]);
+        zs.push(t.position[2]);
+      }
     });
     if (xs.length === 0) {
       xs.push(-6, 6);
@@ -444,7 +482,7 @@ export default function SphrApp({
       y: THREE.MathUtils.clamp(pad + ((wz - minZ) / (maxZ - minZ || 1)) * usable, 12, size - 12),
     });
     return { size, minX, maxX, minZ, maxZ, toSvg };
-  }, [sphrConfig.space.space_data.initialPosition, nodesList, tagsList]);
+  }, [spaceData.initialPosition, nodesList, tagsList]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -474,7 +512,7 @@ export default function SphrApp({
   const onPlaceTagRef = useRef(onPlaceTag);
   const onSelectTagRef = useRef(onSelectTag);
   const onNavigateNodeRef = useRef<((node: SphrNodeItem) => void) | null>(null);
-  const initialPosRef = useRef(sphrConfig.space.space_data.initialPosition || { x: 0, y: 1.6, z: 6.5 });
+  const initialPosRef = useRef(spaceData.initialPosition || { x: 0, y: 1.6, z: 6.5 });
 
   useEffect(() => {
     minimapBoundsRef.current = minimapBounds;
@@ -1325,7 +1363,7 @@ export default function SphrApp({
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-xs font-mono text-[#63D7E8] truncate">
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span>SPHR World · {sphrConfig.space.type.toUpperCase()}</span>
+                  <span>SPHR World · {(sphrConfig.space?.type || 'webxr').toUpperCase()}</span>
                 </div>
                 <h1 className="text-sm sm:text-base font-display font-semibold text-white truncate">
                   {sphrConfig.space.title}
@@ -1777,22 +1815,22 @@ export default function SphrApp({
               </div>
               <div className="flex justify-between gap-3">
                 <span className="text-neutral-400">Discipline Type</span>
-                <span className="text-[#63D7E8] uppercase">{sphrConfig.space.type}</span>
+                <span className="text-[#63D7E8] uppercase">{sphrConfig.space?.type || 'webxr'}</span>
               </div>
               <div className="flex justify-between gap-3">
                 <span className="text-neutral-400">Mesh Asset</span>
-                <span className="text-white truncate">{sphrConfig.space.mesh || 'None'}</span>
+                <span className="text-white truncate">{sphrConfig.space?.mesh || 'None'}</span>
               </div>
               <div className="flex justify-between gap-3">
                 <span className="text-neutral-400">Splats Registered</span>
                 <span className="text-white">
-                  {sphrConfig.space.space_data.splats?.length || 0}
+                  {spaceData.splats?.length || 0}
                   {activeSplatCount > 0 ? ` (${activeSplatCount.toLocaleString()} pts)` : ''}
                 </span>
               </div>
               <div className="flex justify-between gap-3">
                 <span className="text-neutral-400">Node Viewpoints</span>
-                <span className="text-white">{sphrConfig.space.space_data.nodes?.length || 0}</span>
+                <span className="text-white">{spaceData.nodes?.length || 0}</span>
               </div>
               <div className="flex justify-between gap-3">
                 <span className="text-neutral-400">Spatial Tags</span>

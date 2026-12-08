@@ -66,13 +66,12 @@ export default function UnifiedSpatialDashboard() {
     }
   };
 
-  const buildEmbedCode = (service: SpatialServiceItem) => {
-    const embedUrl = buildPublicHttpsUrl(service.demoRoute);
-    return `<iframe src="${embedUrl}" width="100%" height="640" frameborder="0" allowfullscreen allow="xr-spatial-tracking; gyroscope; accelerometer"></iframe>`;
+  const buildDirectUrl = (service: SpatialServiceItem) => {
+    return buildPublicHttpsUrl(service.demoRoute);
   };
 
-  const handleCopyEmbed = (service: SpatialServiceItem) => {
-    navigator.clipboard.writeText(buildEmbedCode(service));
+  const handleCopyDirectUrl = (service: SpatialServiceItem) => {
+    navigator.clipboard.writeText(buildDirectUrl(service));
     setCopiedId(service.id);
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -168,7 +167,7 @@ export default function UnifiedSpatialDashboard() {
               </button>
               <button
                 type="button"
-                onClick={() => handleCopyEmbed(activeService)}
+                onClick={() => handleCopyDirectUrl(activeService)}
                 className="px-3 py-1.5 rounded-lg text-xs font-mono bg-white/5 hover:bg-white/10 border border-white/10 text-white flex items-center gap-1.5 cursor-pointer"
               >
                 {copiedId === activeService.id ? (
@@ -176,7 +175,7 @@ export default function UnifiedSpatialDashboard() {
                 ) : (
                   <Code2 className="w-3.5 h-3.5 text-cyan-300" />
                 )}
-                <span>{copiedId === activeService.id ? 'Copied!' : 'Copy Iframe Embed'}</span>
+                <span>{copiedId === activeService.id ? 'Copied!' : 'Copy Direct URL'}</span>
               </button>
               <button
                 type="button"
@@ -199,14 +198,43 @@ export default function UnifiedSpatialDashboard() {
           </div>
 
           {sandboxMode === 'preview' ? (
-            <div className="relative w-full h-[460px] sm:h-[540px] bg-black">
-              <iframe
-                key={activeService.id}
-                src={activeService.demoRoute}
-                title={activeService.name}
-                className="w-full h-full border-0"
-                allow="xr-spatial-tracking; gyroscope; accelerometer; fullscreen"
+            <div className="relative w-full h-[460px] sm:h-[540px] bg-black overflow-hidden">
+              <Image
+                src={activeService.thumbnailUrl}
+                alt={activeService.name}
+                fill
+                sizes="100vw"
+                className="object-cover opacity-65"
+                referrerPolicy="no-referrer"
               />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/60 to-transparent flex flex-col items-center justify-center p-6 text-center space-y-4">
+                <div className="text-[11px] font-mono uppercase tracking-widest text-cyan-300">
+                  Direct Full-Screen Delivery · Zero Iframe Overhead
+                </div>
+                <h3 className="text-2xl sm:text-3xl font-semibold text-white max-w-xl">
+                  {activeService.name}
+                </h3>
+                <p className="text-xs sm:text-sm text-neutral-300 max-w-lg leading-relaxed">
+                  Launches natively in a dedicated full-viewport window for full WebGL memory priority, mobile pinch-zoom, gyroscope orientation, and WebXR headset entry.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <Link
+                    href={activeService.demoRoute}
+                    className="px-5 py-2.5 rounded-lg text-xs font-mono font-bold bg-[#63D7E8] hover:bg-cyan-300 text-[#090d16] inline-flex items-center gap-2"
+                  >
+                    <Maximize2 className="w-4 h-4" />
+                    <span>Launch Direct Experience</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenQr(activeService)}
+                    className="px-4 py-2.5 rounded-lg text-xs font-mono bg-black/70 hover:bg-black border border-white/15 text-white inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <QrCode className="w-4 h-4 text-cyan-300" />
+                    <span>Mobile / Headset QR</span>
+                  </button>
+                </div>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-6 sm:p-8">
@@ -325,16 +353,16 @@ export default function UnifiedSpatialDashboard() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleCopyEmbed(service)}
+                      onClick={() => handleCopyDirectUrl(service)}
                       className="px-2.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-mono text-neutral-200 hover:text-white flex items-center gap-1 cursor-pointer"
-                      title="Copy Client Embed Code"
+                      title="Copy Direct Canonical URL"
                     >
                       {copiedId === service.id ? (
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
                       ) : (
                         <Code2 className="w-3.5 h-3.5" />
                       )}
-                      <span>{copiedId === service.id ? 'Copied!' : 'Embed Code'}</span>
+                      <span>{copiedId === service.id ? 'Copied!' : 'Direct Link'}</span>
                     </button>
                   </div>
                 </div>

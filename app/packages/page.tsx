@@ -10,7 +10,7 @@ import { OfferCatalogJsonLd } from '@/components/seo';
 export default function PackagesPage() {
   const cmsPackages = useCMSStore((s) => s.packages);
   const visiblePackages = useMemo(
-    () => cmsPackages.filter((pkg) => pkg.status === 'published'),
+    () => (Array.isArray(cmsPackages) ? cmsPackages : []).filter((pkg) => pkg?.status === 'published'),
     [cmsPackages]
   );
 

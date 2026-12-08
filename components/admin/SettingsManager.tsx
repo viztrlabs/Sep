@@ -52,13 +52,6 @@ const PRESET_KEYS: Array<{ key: string; label: string; description: string; icon
     icon: Lock,
     placeholder: 'openssl rand -hex 32',
   },
-  {
-    key: 'GEMINI_API_KEY',
-    label: 'Google Gemini API Key',
-    description: 'Powers the Hermes AI assistant (live LLM chat).',
-    icon: Bot,
-    placeholder: 'AIza... or AQ....',
-  },
 ];
 
 export default function SettingsManager({ onSaved }: SettingsManagerProps) {

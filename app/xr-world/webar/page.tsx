@@ -17,7 +17,7 @@ export default function WebARServicePage() {
     <ServiceDetailTemplate
       service={service}
       primaryAction={{
-        label: 'Simulate WebAR Tabletop',
+        label: 'Launch Live WebAR Tabletop Camera',
         onClick: () => openModelViewer('', 'Architectural Pavilion — WebAR Tabletop Scale'),
       }}
       secondaryAction={{

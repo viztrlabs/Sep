@@ -29,7 +29,12 @@ export default function PlayCanvasXRViewer() {
   });
 
   const { getCredential } = useCredentialsStore();
-  const streamControllerUrl = getCredential('STREAM_CONTROLLER_URL') || 'http://localhost:3001';
+  const rawStreamControllerUrl = getCredential('STREAM_CONTROLLER_URL') || '';
+  const streamControllerUrl =
+    rawStreamControllerUrl &&
+    (rawStreamControllerUrl.startsWith('/') || rawStreamControllerUrl.startsWith('https://'))
+      ? rawStreamControllerUrl.replace(/\/$/, '')
+      : '';
   const playcanvasProjectId = getCredential('PLAYCANVAS_PROJECT_ID') || process.env.NEXT_PUBLIC_PLAYCANVAS_PROJECT_ID || '';
   const [pcProject, setPcProject] = useState<{ name?: string; version?: string } | null>(null);
 
@@ -52,33 +57,48 @@ export default function PlayCanvasXRViewer() {
     return () => { cancelled = true; };
   }, [playcanvasProjectId]);
 
-  // Fetch status from stream controller
-  const fetchStatus = async () => {
-    try {
-      const response = await fetch(`${streamControllerUrl}/status`);
-      if (!response.ok) throw new Error('Failed to fetch status');
-      const data = await response.json();
-      setStatus({
-        isInitialized: data.initialized || false,
-        isVRSupported: data.isVRSupported || false,
-        isARSupported: data.isARSupported || false,
-        activeMode: data.activeMode || 'none',
-        fps: data.fps || 0,
-        drawCalls: data.drawCalls || 0,
-        triangles: data.triangles || 0,
-      });
-    } catch (error) {
-      setStatus(prev => ({
-        ...prev,
-        error: error instanceof Error ? error.message : 'Failed to connect',
-      }));
-    }
-  };
-
   useEffect(() => {
+    if (!streamControllerUrl) {
+      setStatus((prev) => ({
+        ...prev,
+        isInitialized: true,
+        activeMode: prev.activeMode === 'none' ? 'desktop' : prev.activeMode,
+        error: undefined,
+      }));
+      return;
+    }
+
+    let cancelled = false;
+    const fetchStatus = async () => {
+      try {
+        const response = await fetch(`${streamControllerUrl}/status`);
+        if (!response.ok) throw new Error('Failed to fetch status');
+        const data = await response.json();
+        if (cancelled) return;
+        setStatus({
+          isInitialized: data.initialized || false,
+          isVRSupported: data.isVRSupported || false,
+          isARSupported: data.isARSupported || false,
+          activeMode: data.activeMode || 'none',
+          fps: data.fps || 0,
+          drawCalls: data.drawCalls || 0,
+          triangles: data.triangles || 0,
+        });
+      } catch (error) {
+        if (cancelled) return;
+        setStatus((prev) => ({
+          ...prev,
+          error: error instanceof Error ? error.message : 'Failed to connect',
+        }));
+      }
+    };
+
     fetchStatus();
     const interval = setInterval(fetchStatus, 3000);
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [streamControllerUrl]);
 
   // Initialize PlayCanvas

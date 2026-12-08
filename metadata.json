@@ -1,4 +1,10 @@
 {
   "name": "VizTR",
-  "description": "Architectural visualization studio and spatial XR platform delivering Still Renders, Architectural Walkthrough & Animation, WebXR, WebAR, Virtual Reality, Virtual Tour, and VizSplat."
+  "description": "Architectural visualization studio and spatial XR platform delivering Still Renders, Architectural Walkthrough & Animation, WebXR, WebAR, Virtual Reality, Virtual Tour, and VizSplat.",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "requestFramePermissions": [
+    "camera"
+  ]
 }

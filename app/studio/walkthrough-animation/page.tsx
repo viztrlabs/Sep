@@ -4,6 +4,42 @@ import React from 'react';
 import { STUDIO_SERVICES } from '@/data/viztr-catalog';
 import { portfolioProjects } from '@/data/portfolio';
 import ServiceDetailTemplate from '@/components/sections/ServiceDetailTemplate';
+import type { CinemaTrack } from '@/components/media/AdaptiveCinemaPlayer';
+
+const WALKTHROUGH_CINEMA_TRACKS: CinemaTrack[] = [
+  {
+    id: 'wt-01',
+    category: 'Architectural Walkthroughs',
+    title: 'Continuous Limestone Atrium Walkthrough',
+    subtitle: 'Smooth eye-level movement connecting double-height living spaces to a sunlit courtyard.',
+    durationLabel: '00:48',
+    posterImage: '/images/viztr/studio-walkthrough.jpg',
+  },
+  {
+    id: 'wt-02',
+    category: 'Cinema Film',
+    title: 'Harbor Cultural Tower 4K Launch Film',
+    subtitle: 'Sweeping waterfront twilight reveal with soft interior lantern glow and evening reflections.',
+    durationLabel: '01:22',
+    posterImage: '/images/viztr/studio-animation.jpg',
+  },
+  {
+    id: 'wt-03',
+    category: 'Architectural Walkthroughs',
+    title: 'Penthouse Salon Room-to-Room Sequence',
+    subtitle: 'Fluid interior tour showcasing natural sightlines, ceiling height, and bespoke stone finishes.',
+    durationLabel: '00:55',
+    posterImage: '/images/viztr/studio-interior.jpg',
+  },
+  {
+    id: 'wt-04',
+    category: 'Cinema Film',
+    title: 'Coastal Pavilion Day-to-Dusk Film Study',
+    subtitle: 'Smooth daylight-to-evening sky progression capturing coastal serenity and warm indoor illumination.',
+    durationLabel: '01:05',
+    posterImage: '/images/viztr/hero-pavilion.jpg',
+  },
+];
 
 export default function WalkthroughAnimationPage() {
   const service = STUDIO_SERVICES.find((s) => s.id === 'walkthrough-animation')!;
@@ -14,74 +50,27 @@ export default function WalkthroughAnimationPage() {
   return (
     <ServiceDetailTemplate
       service={service}
-      disciplineTabs={[
-        {
-          id: 'walkthrough',
-          label: 'Architectural Walkthrough',
-          summary:
-            'Continuous human eye-level camera choreography guiding buyers smoothly from foyer to terrace with calibrated exposure continuity.',
-        },
-        {
-          id: 'animation',
-          label: 'Cinema Animation',
-          summary:
-            'Storyboarded 4K 60fps architectural films with sweeping aerial reveals, time-of-day transitions, cinema grading, and custom sound design.',
-        },
-      ]}
-      gallery={[
-        {
-          image: '/images/viztr/studio-walkthrough.jpg',
-          title: 'Continuous Limestone Atrium Walkthrough',
-          caption: 'Steadicam eye-level glide connecting double-height living spaces to a sunlit maple courtyard.',
-          discipline: 'walkthrough',
-        },
-        {
-          image: '/images/viztr/studio-interior.jpg',
-          title: 'Penthouse Salon Room-to-Room Sequence',
-          caption: 'Fluid interior circulation revealing sightlines, ceiling volume, and bespoke material transitions.',
-          discipline: 'walkthrough',
-        },
-        {
-          image: '/images/viztr/studio-exterior.jpg',
-          title: 'Approach & Arrival Threshold Motion',
-          caption: 'Natural human-scale entry progression framing architectural massing and courtyard reflections.',
-          discipline: 'walkthrough',
-        },
-        {
-          image: '/images/viztr/studio-animation.jpg',
-          title: 'Harbor Cultural Tower 4K Launch Film',
-          caption: 'Sweeping aerial twilight reveal with animated harbor water physics and lantern facade illumination.',
-          discipline: 'animation',
-        },
-        {
-          image: '/images/viztr/hero-pavilion.jpg',
-          title: 'Coastal Pavilion Day-to-Dusk Film Study',
-          caption: 'Dynamic time-of-day sky progression transitioning seamlessly from crisp daylight to Nordic blue hour.',
-          discipline: 'animation',
-        },
-        {
-          image: '/images/viztr/xr-webxr.jpg',
-          title: 'Masterplan Flyover & Investor Reel',
-          caption: 'Cinematic aerial choreography with ACES color grading, motion graphics, and spatial soundscape.',
-          discipline: 'animation',
-        },
-      ]}
+      gallery={[]}
+      cinemaShowcaseTracks={WALKTHROUGH_CINEMA_TRACKS}
+      cinemaSectionKicker="Visual Study Reel"
+      cinemaSectionTitle="Explore Light, Movement & Room Flow"
+      cinemaSectionSubtitle="Switch tracks, pause on architectural moments, adjust volume, or toggle mute right inside our cinema player."
       technicalSpecs={[
         {
-          label: 'Storyboarding & Greyscale Animatics',
-          detail: 'Director-led shot list, pacing preview, and clay timing approval before final lighting and frame rendering.',
+          label: 'Storyboards & Timing Previews',
+          detail: 'Director-led shot planning and clean white-model timing checks before final lighting begins.',
         },
         {
-          label: 'Eye-Level Steadicam Choreography',
-          detail: 'True human-scale lens physics and smooth exposure transitions across adjacent interior and exterior zones.',
+          label: 'Natural Eye-Level Movement',
+          detail: 'Smooth, steady camera movement designed to mirror how someone actually walks through a space.',
         },
         {
-          label: '4K 60fps Cinema Mastering',
-          detail: 'ACES color-graded ProRes & H.265 masters plus 16:9 presentation loops and 9:16 social cutdowns.',
+          label: 'Crisp 4K Delivery Formats',
+          detail: 'High-definition cinema files alongside widescreen presentation loops and vertical social clips.',
         },
         {
-          label: 'Soundscape & Motion Titles',
-          detail: 'Bespoke acoustic ambience, subtle architectural score, and restrained editorial title overlays.',
+          label: 'Custom Ambient Sound & Titles',
+          detail: 'Tailored sound design and restrained editorial typography suited for launch events.',
         },
       ]}
       budgetGuidelines={[

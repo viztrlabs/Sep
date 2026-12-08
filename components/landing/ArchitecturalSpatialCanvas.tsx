@@ -8,7 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
 import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
 import { RotateCcw, Sun, Moon, Layers, ChevronDown, ChevronUp, Move3d } from 'lucide-react';
-import { UNIFIED_SPATIAL_NODES, type VRSceneLayerMode } from '@/lib/spatial-assets';
+import { type VRSceneLayerMode } from '@/lib/spatial-assets';
 import { type SphrSpaceConfig, extractSphrDisciplineLayers } from '@/lib/xr/bootstrap';
 import {
   VizSplatEngine,
@@ -148,6 +148,7 @@ export interface ArchitecturalSpatialCanvasProps {
   pointCloudMode?: boolean;
   splatAntialiasing?: number;
   hideInternalDock?: boolean;
+  interactive?: boolean;
   fallbackImage?: string;
   title?: string;
   onTelemetry?: (metrics: SpatialRuntimeTelemetry) => void;
@@ -394,6 +395,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       pointCloudMode = false,
       splatAntialiasing = 0.35,
       hideInternalDock = false,
+      interactive = true,
       fallbackImage = '/images/viztr/hero-pavilion.jpg',
       title = 'Nordic Cliffside Pavilion · Real-Time WebGL',
       onTelemetry,
@@ -426,6 +428,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       setVrLayerMode: (mode: VRSceneLayerMode) => void;
       setArScaleMode: (mode: ARScaleMode) => void;
       setGyroEnabled: (enabled: boolean) => void;
+      setInteractive: (enabled: boolean) => void;
       loadModelUrl: (url: string, label?: string) => Promise<{ ok: boolean; triangles: number; error?: string }>;
       resetToProceduralModel: () => void;
       loadSplatUrl: (
@@ -589,7 +592,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       renderer.domElement.style.display = 'block';
-      renderer.domElement.style.touchAction = 'none';
+      renderer.domElement.style.touchAction = interactive ? 'none' : 'pan-y';
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
 
@@ -637,7 +640,10 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       controls.target.set(...CAMERA_PRESETS.hero.target);
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.065;
-      controls.enablePan = true;
+      controls.enabled = interactive;
+      controls.enableZoom = interactive;
+      controls.enableRotate = interactive;
+      controls.enablePan = interactive;
       controls.minDistance = 5.5;
       controls.maxDistance = 30;
       controls.maxPolarAngle = Math.PI * 0.485;
@@ -1276,6 +1282,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       let currentVrEyeLevel: VREyeLevel = vrEyeLevel;
       let currentVrLayerMode: VRSceneLayerMode = vrLayerMode;
       let currentGyroEnabled = gyroEnabled;
+      let currentInteractive = interactive;
       let currentFloorY = 0.0;
       let activeSplatCount = splatBudget;
       let currentSplatScale = splatScale;
@@ -2178,7 +2185,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
         code === 'ArrowRight';
 
       const handleKeyDown = (e: KeyboardEvent) => {
-        if (currentRenderMode !== 'vr' || !isMoveKey(e.code)) return;
+        if (!currentInteractive || currentRenderMode !== 'vr' || !isMoveKey(e.code)) return;
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         e.preventDefault();
@@ -2279,6 +2286,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       };
 
       const handlePointerMove = (e: PointerEvent) => {
+        if (!currentInteractive) return;
         updatePointerRay(e);
 
         // Active desktop Grabbable drag on constrained horizontal floor slab
@@ -2361,6 +2369,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       };
 
       const handlePointerDown = (e: PointerEvent) => {
+        if (!currentInteractive) return;
         pointerDownPos = { x: e.clientX, y: e.clientY };
         if (e.button !== 0 || vrSessionActive || arSessionActive) return;
 
@@ -2386,9 +2395,10 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       };
 
       const handlePointerUp = (e: PointerEvent) => {
+        if (!currentInteractive) return;
         if (grabbableManager.isGrabbing()) {
           grabbableManager.endGrab();
-          controls.enabled = true;
+          controls.enabled = currentInteractive;
           requestRender();
           return;
         }
@@ -2785,16 +2795,25 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       ): Promise<'started' | 'unsupported' | 'error'> => {
         if (!navXr?.requestSession) return 'unsupported';
         try {
-          const supported = navXr.isSessionSupported ? await navXr.isSessionSupported('immersive-ar') : false;
-          if (!supported) return 'unsupported';
-
+          // Call requestSession immediately on click without awaiting isSessionSupported first
+          // so Chrome/Android preserves the user-gesture activation token for camera permission.
+          const optionalFeatures = ['hit-test', 'local-floor', 'local'];
           const sessionInit: WebXRSessionInitLike = {
-            requiredFeatures: ['hit-test', 'local-floor'],
-            optionalFeatures: ['dom-overlay'],
+            optionalFeatures,
             ...(overlayRoot ? { domOverlay: { root: overlayRoot } } : {}),
           };
+          if (overlayRoot) {
+            optionalFeatures.push('dom-overlay');
+          }
 
-          const session = await navXr.requestSession('immersive-ar', sessionInit);
+          let session: XRSession;
+          try {
+            session = await navXr.requestSession('immersive-ar', sessionInit);
+          } catch {
+            session = await navXr.requestSession('immersive-ar', {
+              optionalFeatures: ['local-floor', 'local'],
+            });
+          }
           activeXrSession = session;
           renderer.xr.enabled = true;
           renderer.xr.setReferenceSpaceType('local-floor');
@@ -2939,6 +2958,23 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
           gyroBaseAlpha = null;
           gyroBaseBeta = null;
         },
+        setInteractive: (enabled: boolean) => {
+          currentInteractive = enabled;
+          controls.enabled = enabled && !grabbableManager.isGrabbing();
+          controls.enableZoom = enabled;
+          controls.enableRotate = enabled;
+          controls.enablePan = enabled;
+          renderer.domElement.style.touchAction = enabled ? 'none' : 'pan-y';
+          if (!enabled) {
+            if (grabbableManager.isGrabbing()) {
+              grabbableManager.endGrab();
+            }
+            pressedKeys.clear();
+            teleportArcLine.visible = false;
+            cursorReticleGroup.visible = false;
+            requestRender();
+          }
+        },
         loadModelUrl,
         resetToProceduralModel,
         loadSplatUrl,
@@ -2970,7 +3006,7 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
             loadedLayers.push('panorama');
           }
 
-          if (sphrConfig.space.space_data.initialPosition) {
+          if (sphrConfig.space?.space_data?.initialPosition) {
             const pos = sphrConfig.space.space_data.initialPosition;
             camera.position.set(pos.x, pos.y, pos.z);
             controls.target.set(0, pos.y, 0);
@@ -3257,6 +3293,10 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
       controlsApiRef.current?.setSplatAntialiasing(splatAntialiasing);
     }, [splatAntialiasing]);
 
+    useEffect(() => {
+      controlsApiRef.current?.setInteractive(interactive);
+    }, [interactive]);
+
     const handleModeChange = (mode: SpatialLightingMode) => {
       setLightingMode(mode);
       controlsApiRef.current?.setMode(mode);
@@ -3289,7 +3329,10 @@ const ArchitecturalSpatialCanvas = forwardRef<SpatialViewportHandle, Architectur
 
     return (
       <div className={`relative w-full h-full overflow-hidden bg-[#090D16] select-none ${className}`}>
-        <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+        <div
+          ref={mountRef}
+          className={`w-full h-full ${interactive ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
+        />
 
         {!hideInternalDock && (
           <>

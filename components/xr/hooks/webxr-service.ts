@@ -229,9 +229,14 @@ export class WebXRService {
   // Terminate WebXR session
   public async endWebXRSession(): Promise<boolean> {
     if (this.xrSession) {
-      this.xrSession.end();
+      const session = this.xrSession;
       this.xrSession = null;
       this.referenceSpace = null;
+      try {
+        await session.end();
+      } catch {
+        // Ignore InvalidStateError if XRSession has already ended
+      }
       return true;
     }
     return false;

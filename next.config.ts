@@ -9,14 +9,30 @@ const nextConfig: NextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  productionBrowserSourceMaps: false,
+  onDemandEntries: {
+    maxInactiveAge: 180 * 1000,
+    pagesBufferLength: 6,
+  },
   experimental: {
+    webpackBuildWorker: false,
+    cpus: 1,
+    webpackMemoryOptimizations: true,
+    preloadEntriesOnStart: false,
     optimizePackageImports: [
-      'lucide-react',
       'motion',
       'recharts',
       'firebase',
       '@supabase/supabase-js',
+      'lucide-react',
     ],
+  },
+  webpack: (config, { dev }) => {
+    if (dev) {
+      config.devtool = false;
+      config.cache = false;
+    }
+    return config;
   },
   images: {
     unoptimized: true,
@@ -33,7 +49,6 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     const isDev = process.env.NODE_ENV !== 'production';
-    const isHttpsOrigin = !isDev || process.env.NEXT_HTTPS_LOCAL === 'true';
     const scriptSrc = isDev
       ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https: blob:;"
       : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https: blob:;";
@@ -42,7 +57,7 @@ const nextConfig: NextConfig = {
       : "connect-src 'self' https: wss: data: blob:;";
 
     const cspDirectives = [
-      ...(isHttpsOrigin ? ['upgrade-insecure-requests;'] : []),
+      ...(!isDev ? ['upgrade-insecure-requests;'] : []),
       "default-src 'self' https: data: blob:;",
       scriptSrc,
       "style-src 'self' 'unsafe-inline' https:;",
@@ -96,6 +111,35 @@ const nextConfig: NextConfig = {
       {
         source: '/assets/:path*',
         headers: spatialCdnHeaders,
+      },
+    ];
+  },
+  async redirects() {
+    return [
+      {
+        source: '/app/super-admin',
+        destination: '/admin/dashboard',
+        permanent: true,
+      },
+      {
+        source: '/app/admin',
+        destination: '/admin/dashboard',
+        permanent: true,
+      },
+      {
+        source: '/track',
+        destination: '/track-project',
+        permanent: true,
+      },
+      {
+        source: '/explore',
+        destination: '/experience',
+        permanent: true,
+      },
+      {
+        source: '/xr-world/virtual-tour/client/:path*',
+        destination: '/virtual-tour/:path*',
+        permanent: true,
       },
     ];
   },

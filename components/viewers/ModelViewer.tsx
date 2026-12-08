@@ -4,7 +4,14 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import * as THREE from 'three';
 import dynamic from 'next/dynamic';
 import { useAppStore } from '@/lib/store';
-import { requestARSession, requestVRSession, launchQuickLook, canRequestXR, isQuickLookSupported } from '@/lib/xr/capabilities';
+import {
+  requestARSession,
+  requestVRSession,
+  launchQuickLook,
+  isQuickLookSupported,
+  startCameraPassthroughStream,
+  stopMediaStream,
+} from '@/lib/xr/capabilities';
 import { DEFAULT_VIEWER_SETTINGS, type ViewerSettings } from '@/lib/xr/viewer-settings';
 import { resolveModelUrl, DEMO_MODEL_URL } from '@/lib/storage/resolve-model-url';
 import {
@@ -13,6 +20,7 @@ import {
   Compass,
   Headset,
   Camera,
+  SwitchCamera,
   Cuboid,
   Maximize2,
   Minimize2,
@@ -22,7 +30,6 @@ import {
   RotateCcw,
   ZoomIn,
   ZoomOut,
-  Share2,
 } from 'lucide-react';
 
 type RenderMode = 'pbr' | 'clay' | 'wireframe';
@@ -93,6 +100,7 @@ export function ModelCanvas({
   showGrid = true,
   xrSession = null,
   xrKind = 'ar',
+  cameraActive = false,
   apiRef,
   resetSignal = 0,
   onError,
@@ -108,6 +116,7 @@ export function ModelCanvas({
   showGrid?: boolean;
   xrSession?: any;
   xrKind?: 'ar' | 'vr';
+  cameraActive?: boolean;
   apiRef?: React.MutableRefObject<ModelCanvasApi | null>;
   resetSignal?: number;
   onError?: () => void;
@@ -185,12 +194,14 @@ export function ModelCanvas({
         const camera = new THREE.PerspectiveCamera(45, mount.clientWidth / Math.max(mount.clientHeight, 1), 0.01, 1000);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+        renderer.setClearColor(0x000000, 0);
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.0;
         renderer.xr.enabled = true;
+        renderer.domElement.style.background = 'transparent';
         mount.appendChild(renderer.domElement);
 
         // Rig holds camera + controllers so locomotion moves everything together.
@@ -546,6 +557,19 @@ export function ModelCanvas({
     if (apiRef?.current) apiRef.current.resetView();
   }, [resetSignal, apiRef]);
 
+  // Keep floor grid subtle or hidden during live camera passthrough so the real tabletop stays clear.
+  useEffect(() => {
+    if (gridRef.current) {
+      gridRef.current.visible = cameraActive ? false : showGrid;
+    }
+    if (stateRef.current.scene && stateRef.current.renderer) {
+      if (cameraActive) {
+        stateRef.current.scene.background = null;
+        stateRef.current.renderer.setClearColor(0x000000, 0);
+      }
+    }
+  }, [cameraActive, showGrid]);
+
   // Real WebXR immersive session (AR hit-test or VR controllers).
   useEffect(() => {
     if (!xrSession) return;
@@ -603,7 +627,12 @@ export function ModelCanvas({
       xrRef.current.refSpace = undefined;
       if (xrRef.current.reticle) xrRef.current.reticle.visible = false;
       try { hitTestSource?.cancel?.(); } catch { /* ignore */ }
-      try { xrSession.end?.()?.catch?.(() => {}); } catch { /* ignore */ }
+      try {
+        const endPromise = xrSession?.end?.();
+        if (endPromise && typeof endPromise.catch === 'function') {
+          endPromise.catch(() => {});
+        }
+      } catch { /* ignore */ }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [xrSession, xrKind, status]);
@@ -642,6 +671,9 @@ export function ModelViewer() {
   const [vrSupported, setVrSupported] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [xrSession, setXrSession] = useState<any>(null);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
+  const [cameraLoading, setCameraLoading] = useState(false);
   const [xrError, setXrError] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -652,8 +684,42 @@ export function ModelViewer() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const hudRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement>(null);
   const apiRef = useRef<ModelCanvasApi | null>(null);
+  const endedSessionsRef = useRef<WeakSet<object>>(new WeakSet());
+
+  // Attach live camera MediaStream to the background <video> element and clean up on unmount.
+  useEffect(() => {
+    cameraStreamRef.current = cameraStream;
+    const videoEl = videoRef.current;
+    if (videoEl) {
+      if (cameraStream) {
+        videoEl.srcObject = cameraStream;
+        videoEl.play().catch(() => {
+          // Autoplay promise can resolve after metadata on iOS Safari
+        });
+      } else {
+        videoEl.srcObject = null;
+      }
+    }
+  }, [cameraStream]);
+
+  useEffect(() => {
+    return () => {
+      stopMediaStream(cameraStreamRef.current);
+      cameraStreamRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!modelViewerOpen && cameraStreamRef.current) {
+      stopMediaStream(cameraStreamRef.current);
+      cameraStreamRef.current = null;
+      setCameraStream(null);
+    }
+  }, [modelViewerOpen]);
 
   const usdzUrl = activeModelUrl && /\.usdz(\?|$)/i.test(activeModelUrl) ? activeModelUrl : null;
   const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}/xr-world/webar` : '/xr-world/webar';
@@ -706,23 +772,87 @@ export function ModelViewer() {
 
   if (!modelViewerOpen) return null;
 
-  const endXR = () => {
-    try { xrSession?.end?.(); } catch { /* ignore */ }
-    setXrSession(null);
+  const bindAndSetXrSession = (session: any) => {
+    if (!session) return;
+    const onEnded = () => {
+      endedSessionsRef.current.add(session);
+      setXrSession((curr: any) => (curr === session ? null : curr));
+    };
+    try {
+      session.addEventListener?.('end', onEnded, { once: true });
+    } catch { /* ignore */ }
+    setXrSession(session);
   };
 
-  const handleLaunchAR = () => {
+  const stopCameraPassthrough = () => {
+    stopMediaStream(cameraStreamRef.current);
+    cameraStreamRef.current = null;
+    setCameraStream(null);
+  };
+
+  const endXR = () => {
+    stopCameraPassthrough();
+    const session = xrSession;
+    setXrSession(null);
+    if (!session || endedSessionsRef.current.has(session)) return;
+    endedSessionsRef.current.add(session);
+    try {
+      const endPromise = session.end?.();
+      if (endPromise && typeof endPromise.catch === 'function') {
+        endPromise.catch(() => {
+          // Ignore InvalidStateError if XRSession was already ended by the browser/headset
+        });
+      }
+    } catch { /* ignore */ }
+  };
+
+  const startLiveCameraAR = async (facing: 'environment' | 'user' = cameraFacing) => {
+    setCameraLoading(true);
     setXrError(null);
-    if (xrSession) { endXR(); return; }
-    if (usdzUrl && isQuickLookSupported()) { launchQuickLook(usdzUrl); return; }
-    if (typeof navigator !== 'undefined' && 'xr' in navigator && arSupported) {
-      requestARSession(hudRef.current)
-        .then((s) => { setXrSession(s); })
-        .catch((e: any) => { const m = e?.message || 'Failed to start the live AR camera.'; setXrError(m); showToast(m, 'error'); });
+    stopCameraPassthrough();
+    const result = await startCameraPassthroughStream(facing);
+    setCameraLoading(false);
+    if (result.stream) {
+      setCameraStream(result.stream);
+      showToast('Live Tabletop Camera AR active — drag to position or scale the 3D model.', 'success');
+    } else {
+      const msg = result.error || 'Unable to access the device camera.';
+      setXrError(msg);
+      showToast(msg, 'error');
+    }
+  };
+
+  const handleFlipCamera = () => {
+    const nextFacing = cameraFacing === 'environment' ? 'user' : 'environment';
+    setCameraFacing(nextFacing);
+    if (cameraStream) {
+      void startLiveCameraAR(nextFacing);
+    }
+  };
+
+  const handleLaunchAR = async () => {
+    setXrError(null);
+    if (xrSession || cameraStream) {
+      endXR();
       return;
     }
-    setXrError('Live camera AR is not supported here. Showing the 3D simulator — scan the QR to open on an AR-capable phone.');
-    setShowQr(true);
+    if (usdzUrl && isQuickLookSupported()) {
+      launchQuickLook(usdzUrl);
+      return;
+    }
+    if (typeof navigator !== 'undefined' && 'xr' in navigator && arSupported) {
+      try {
+        const s = await requestARSession(hudRef.current);
+        if (s) {
+          bindAndSetXrSession(s);
+          return;
+        }
+      } catch {
+        // Fall through to live camera passthrough
+      }
+    }
+    // Universal live camera passthrough (mobile rear camera or laptop webcam)
+    await startLiveCameraAR(cameraFacing);
   };
 
   const handleLaunchVR = () => {
@@ -730,7 +860,7 @@ export function ModelViewer() {
     if (xrSession) { endXR(); return; }
     if (typeof navigator !== 'undefined' && 'xr' in navigator && vrSupported) {
       requestVRSession()
-        .then((s) => { setXrSession(s); })
+        .then((s) => { bindAndSetXrSession(s); })
         .catch((e: any) => { const m = e?.message || 'Failed to start VR.'; setXrError(m); showToast(m, 'error'); });
       return;
     }
@@ -775,17 +905,21 @@ export function ModelViewer() {
           : activeService === 'webar'
             ? 'IWSDK • AR'
             : 'IWSDK • VR';
-  const readyDotClass = xrSession ? 'bg-emerald-400 animate-pulse' : arSupported || vrSupported ? 'bg-emerald-400' : 'bg-amber-400';
+  const isCameraARActive = Boolean(cameraStream);
+  const isAnyARActive = Boolean(xrSession || cameraStream);
+  const readyDotClass = isAnyARActive ? 'bg-emerald-400 animate-pulse' : arSupported || vrSupported ? 'bg-emerald-400' : 'bg-cyan-400';
   const statusLabel =
     activeService === 'virtual-tour'
       ? '360° tour'
       : activeService === 'gaussian-splat'
         ? 'splat'
-        : xrSession
-          ? activeService === 'webar'
-            ? 'live camera'
-            : 'headset'
-          : 'orbit preview';
+        : isCameraARActive
+          ? 'live camera AR'
+          : xrSession
+            ? activeService === 'webar'
+              ? 'webxr camera'
+              : 'headset'
+            : 'tabletop ready';
 
   return (
     <div
@@ -793,8 +927,19 @@ export function ModelViewer() {
       id="3d-webxr-model-viewer"
       className="fixed inset-0 z-[999] bg-[#131314] text-white select-none animate-in fade-in duration-200"
     >
+      {/* Live Camera AR Passthrough Layer (behind transparent Three.js WebGL canvas) */}
+      {isCameraARActive && (
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className={`absolute inset-0 w-full h-full object-cover z-0 ${cameraFacing === 'user' ? 'scale-x-[-1]' : ''}`}
+        />
+      )}
+
       {/* Full-bleed viewport — keyed by service so engines swap in place */}
-      <div key={activeService} className="absolute inset-0">
+      <div key={activeService} className="absolute inset-0 z-10">
         {activeService === 'virtual-tour' ? (
           <TourViewer scene={DEMO_TOUR_SCENE} />
         ) : activeService === 'gaussian-splat' ? (
@@ -808,6 +953,7 @@ export function ModelViewer() {
             showGrid={showGrid}
             xrSession={xrSession}
             xrKind={engineKind}
+            cameraActive={isCameraARActive}
             apiRef={apiRef}
             resetSignal={resetSignal}
             onError={() => {
@@ -829,7 +975,7 @@ export function ModelViewer() {
           <button onClick={toggleFullscreen} className="p-1.5 rounded-lg bg-black/50 border border-white/10 hover:bg-black/70" title="Fullscreen">
             {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
-          <button onClick={closeModelViewer} className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-500" title="Close">
+          <button onClick={() => { endXR(); closeModelViewer(); }} className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-500" title="Close">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -892,14 +1038,32 @@ export function ModelViewer() {
               {isIWSDK && (
                 <>
                   {activeService === 'webar' ? (
-                    <button
-                      onClick={handleLaunchAR}
-                      className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#00d4e6] text-black text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Smartphone className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">{xrSession ? 'Exit AR' : arSupported ? 'Launch Live AR' : 'Simulate AR'}</span>
-                      <span className="sm:hidden">AR</span>
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={handleLaunchAR}
+                        disabled={cameraLoading}
+                        className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                          isAnyARActive
+                            ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                            : 'bg-[#00E5FF] hover:bg-[#00d4e6] text-black'
+                        }`}
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">
+                          {cameraLoading ? 'Opening Camera…' : isAnyARActive ? 'Exit AR Camera' : 'Launch Live AR'}
+                        </span>
+                        <span className="sm:hidden">{isAnyARActive ? 'Exit AR' : 'AR Cam'}</span>
+                      </button>
+                      {isCameraARActive && (
+                        <button
+                          onClick={handleFlipCamera}
+                          title="Switch front/rear camera"
+                          className="p-2 rounded-xl border border-[#27272A] bg-white/[0.06] hover:bg-white/[0.12] text-[#00E5FF] cursor-pointer"
+                        >
+                          <SwitchCamera className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <button
                       onClick={handleLaunchVR}

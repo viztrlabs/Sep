@@ -14,11 +14,8 @@ import {
   Youtube,
   Facebook,
   Globe,
-  Sun,
-  Moon,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
-import { useTheme } from '@/lib/theme-provider';
 import { useCMSStore, sanitizeSafeUrl } from '@/lib/cms-store';
 import { STUDIO_SERVICES, XR_WORLD_SERVICES } from '@/data/viztr-catalog';
 import { ViztrLogoMark } from '@/components/ui/Logo';
@@ -38,7 +35,6 @@ function renderSocialIcon(platform: string) {
 
 export default function Footer() {
   const { showToast } = useAppStore();
-  const { resolvedTheme, setTheme } = useTheme();
   const cmsSocialLinks = useCMSStore((s) => s.socialLinks);
   const [mounted, setMounted] = useState(false);
 
@@ -148,18 +144,15 @@ export default function Footer() {
           {/* VizTR Studio (2 Services) */}
           <div className="lg:col-span-2 space-y-3">
             <h3 className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
-              VizTR Studio
+              <Link href="/studio" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
+                VizTR Studio
+              </Link>
             </h3>
             <ul className="space-y-2.5 text-sm">
-              <li>
-                <Link href="/studio" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
-                  VizTR Studio
-                </Link>
-              </li>
               {STUDIO_SERVICES.map((svc) => (
                 <li key={svc.id}>
                   <Link href={svc.href} prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
-                    {svc.title}
+                    {svc.id === 'walkthrough-animation' ? 'Architectural Walkthroughs' : svc.title}
                   </Link>
                 </li>
               ))}
@@ -169,14 +162,11 @@ export default function Footer() {
           {/* VizTR XR World (5 Services including VizSplat) */}
           <div className="lg:col-span-3 space-y-3">
             <h3 className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
-              VizTR XR World
+              <Link href="/xr-world" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
+                VizTR XR World
+              </Link>
             </h3>
             <ul className="space-y-2.5 text-sm">
-              <li>
-                <Link href="/xr-world" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
-                  VizTR XR World
-                </Link>
-              </li>
               {XR_WORLD_SERVICES.map((svc) => (
                 <li key={svc.id}>
                   <Link href={svc.href} prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
@@ -226,6 +216,16 @@ export default function Footer() {
               <li>
                 <Link href="/pricing" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
                   Pricing
+                </Link>
+              </li>
+              <li>
+                <Link href="/packages" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
+                  Packages
+                </Link>
+              </li>
+              <li>
+                <Link href="/blog" prefetch={false} className="hover:text-[var(--vz-accent)] transition-colors">
+                  Spatial Journal
                 </Link>
               </li>
               <li>
@@ -284,34 +284,35 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* Quiet Bottom Bar */}
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--vz-text-secondary)]">
-          <div className="flex flex-wrap items-center gap-4">
-            <span>© 2026 VizTR. All rights reserved.</span>
-            <button
-              type="button"
-              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)] hover:border-[var(--vz-accent)] transition-colors cursor-pointer"
-            >
-              {resolvedTheme === 'dark' ? <Sun className="w-3.5 h-3.5 text-[var(--vz-accent)]" /> : <Moon className="w-3.5 h-3.5 text-[var(--vz-accent)]" />}
-              <span>{resolvedTheme === 'dark' ? 'Obsidian Dark' : 'Warm Ivory Light'}</span>
-            </button>
+        {/* Quiet Bottom Bar & Compliance Disclosures */}
+        <div className="pt-8 space-y-4 text-xs text-[var(--vz-text-secondary)]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-4">
+              <span>© 2026 VizTR. All rights reserved.</span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-5 gap-y-2">
+              <Link href="/privacy-policy" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
+                Privacy Policy
+              </Link>
+              <Link href="/terms-conditions" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
+                Terms &amp; Conditions
+              </Link>
+              <Link href="/cookie-policy" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
+                Cookie Policy
+              </Link>
+              <Link href="/dmca-policy" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
+                DMCA Policy
+              </Link>
+              <Link href="/compliance" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
+                Compliance Disclosures
+              </Link>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5">
-            <Link href="/privacy-policy" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
-              Privacy Policy
-            </Link>
-            <Link href="/terms-conditions" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
-              Terms
-            </Link>
-            <Link href="/client-access" prefetch={false} className="text-[var(--vz-accent)] font-semibold hover:underline">
-              Client Portal
-            </Link>
-            <Link href="/login" prefetch={false} className="hover:text-[var(--vz-text-primary)] transition-colors">
-              Team Sign In
-            </Link>
-          </div>
+          <p className="text-[11px] text-[var(--vz-text-tertiary)] leading-relaxed border-t border-[var(--vz-border)]/70 pt-4">
+            Compliance Disclosure: Architectural renders, walkthrough films, and interactive spatial previews are visual representations prepared from design intent documents and may evolve during construction. All client CAD files, spatial models, and private assets are handled under mutual NDA and strict access control.
+          </p>
         </div>
       </div>
     </footer>

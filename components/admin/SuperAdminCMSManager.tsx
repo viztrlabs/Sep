@@ -63,7 +63,8 @@ import {
   Save,
   AlertCircle,
   HelpCircle,
-  FolderOpen
+  FolderOpen,
+  Table2,
 } from 'lucide-react';
 
 export type CMSTab =
@@ -282,7 +283,14 @@ export default function SuperAdminCMSManager({
               />
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end flex-wrap">
+              <Link
+                href="/admin/pages-seo"
+                className="px-3.5 py-1.5 rounded-lg bg-[#131314] hover:border-[#dbfcff]/60 border border-[#353436] text-[#dbfcff] font-semibold text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>Pages Metadata &amp; Bulk View</span>
+              </Link>
               <button
                 onClick={() => {
                   setEditingPage({
@@ -297,6 +305,7 @@ export default function SuperAdminCMSManager({
                     seo: {
                       metaTitle: '',
                       metaDescription: '',
+                      ogImage: '/images/viztr/hero-pavilion.jpg',
                       keywords: ['architecture', 'cgi', 'viztr'],
                       canonicalUrl: 'https://viztr.studio/custom-page',
                       noIndex: false,
@@ -1981,6 +1990,24 @@ export default function SuperAdminCMSManager({
                     }
                     className="w-full bg-[#201f20] border border-[#353436] rounded px-3 py-1.5 text-xs text-white"
                     placeholder="Concise overview for search engine result snippets..."
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] text-[#A1A1AA] block mb-1">
+                    OG Image URL (1200x630 social preview)
+                  </label>
+                  <input
+                    type="text"
+                    value={editingPage.seo.ogImage || ''}
+                    onChange={(e) =>
+                      setEditingPage({
+                        ...editingPage,
+                        seo: { ...editingPage.seo, ogImage: e.target.value },
+                      })
+                    }
+                    className="w-full bg-[#201f20] border border-[#353436] rounded px-3 py-1.5 text-xs text-[#dbfcff]"
+                    placeholder="/images/viztr/hero-pavilion.jpg"
                   />
                 </div>
 

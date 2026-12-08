@@ -19,6 +19,11 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
   const isTourEditor = pathname.startsWith('/xr-world/virtual-tour/editor');
   const isVirtualTour = pathname.startsWith('/virtual-tour/');
   const isUniversalHubFullscreen = pathname === '/xr-world/dashboard';
+  const isAuthShowcase =
+    pathname === '/signup' ||
+    pathname.startsWith('/signup/') ||
+    pathname === '/client-access' ||
+    pathname.startsWith('/client-access/');
   const isExperience =
     pathname === '/explore' ||
     pathname.startsWith('/explore/') ||
@@ -31,7 +36,8 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
     !isTourEditor &&
     !isExperience &&
     !isVirtualTour &&
-    !isUniversalHubFullscreen;
+    !isUniversalHubFullscreen &&
+    !isAuthShowcase;
 
   if (
     isEditor ||
@@ -40,7 +46,8 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
     isTourEditor ||
     isExperience ||
     isVirtualTour ||
-    isUniversalHubFullscreen
+    isUniversalHubFullscreen ||
+    isAuthShowcase
   ) {
     return <>{children}</>;
   }

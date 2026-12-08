@@ -201,5 +201,21 @@ export function getStorageProvider() {
       const { data } = getSupabaseAdmin().storage.from(VIZTR_PUBLIC_BUCKET).getPublicUrl(safePath);
       return data?.publicUrl || null;
     },
+    async head(path: string): Promise<{ size: number } | null> {
+      const safePath = sanitizeStoragePath(path);
+      if (!safePath || !isSupabaseAdminConfigured()) return null;
+      const parts = safePath.split('/');
+      const fileName = parts.pop();
+      const folder = parts.join('/');
+      if (!fileName) return null;
+      const { data, error } = await getSupabaseAdmin()
+        .storage.from(VIZTR_PUBLIC_BUCKET)
+        .list(folder, { search: fileName, limit: 10 });
+      if (error || !data) return null;
+      const match = data.find((item) => item.name === fileName);
+      if (!match) return null;
+      const size = Number((match.metadata as Record<string, unknown> | undefined)?.size ?? 0);
+      return { size: Number.isFinite(size) ? size : 0 };
+    },
   };
 }

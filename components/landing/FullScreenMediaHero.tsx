@@ -5,7 +5,6 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  ArrowRight,
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
@@ -15,23 +14,24 @@ import {
   Film,
   Sparkles,
 } from 'lucide-react';
+import type { UnifiedServiceMode } from '@/components/landing/ServiceTickerStrip';
 
-interface HeroSlide {
+export interface HeroSlide {
   id: string;
   eyebrow: string;
   title: string;
   projectTitle: string;
   location: string;
   image: string;
-  targetService: 'still-renders' | 'walkthrough-animation' | 'webxr' | 'webar' | 'vizsplat';
+  targetService: UnifiedServiceMode;
   isCinemaMotion?: boolean;
 }
 
-const HERO_SLIDES: HeroSlide[] = [
+export const HERO_SLIDES: HeroSlide[] = [
   {
     id: 'slide-pavilion',
-    eyebrow: 'Architecture & Spatial Studio · Cinema Sequence',
-    title: 'Architectural Visualization & Spatial Reality, Engineered for Unbuilt Spaces',
+    eyebrow: 'Architecture & Spatial Showcase',
+    title: 'See Every Space Clearly Before Ground Breaks',
     projectTitle: 'Nordic Cliffside Pavilion',
     location: 'Oslo Fjord, Norway',
     image: '/images/viztr/hero-pavilion.jpg',
@@ -39,8 +39,8 @@ const HERO_SLIDES: HeroSlide[] = [
   },
   {
     id: 'slide-harbor',
-    eyebrow: 'Architecture & Spatial Studio · Cinema Sequence',
-    title: 'Cinema-Grade Architectural Film Built to Pre-Sell Before Ground Breaks',
+    eyebrow: 'Architectural Walkthroughs & Cinema',
+    title: 'Walkthrough Films That Bring Unbuilt Developments to Life',
     projectTitle: 'Harbor Cultural Tower Film',
     location: 'Vancouver, Canada',
     image: '/images/viztr/studio-animation.jpg',
@@ -48,27 +48,45 @@ const HERO_SLIDES: HeroSlide[] = [
     isCinemaMotion: true,
   },
   {
-    id: 'slide-glass',
-    eyebrow: 'Architecture & Spatial Studio · Cinema Sequence',
-    title: 'Interactive Spatial Architecture in Any Browser or Headset',
-    projectTitle: 'Glass Pavilion Interactive 3D',
-    location: 'Tokyo, Japan',
-    image: '/images/viztr/xr-webxr.jpg',
-    targetService: 'webxr',
+    id: 'slide-webar',
+    eyebrow: 'Tabletop AR · Instant QR Launch',
+    title: 'Place Your Building on Any Table With One Quick Scan',
+    projectTitle: 'Azure Horizon Towers',
+    location: 'Dubai, UAE',
+    image: '/images/viztr/xr-webar.jpg',
+    targetService: 'webar',
+  },
+  {
+    id: 'slide-vr',
+    eyebrow: '1:1 Scale Virtual Reality',
+    title: 'Step Inside Every Room at True Human Scale',
+    projectTitle: 'Alpine Concrete Gallery',
+    location: 'Zermatt, Switzerland',
+    image: '/images/viztr/xr-vr.jpg',
+    targetService: 'virtual-reality',
+  },
+  {
+    id: 'slide-tour',
+    eyebrow: '360° Guided Virtual Tours',
+    title: 'Move Room to Room With a Live Floorplan Map',
+    projectTitle: 'Solarium Penthouse Tour',
+    location: 'Tribeca, New York',
+    image: '/images/viztr/xr-virtual-tour.jpg',
+    targetService: 'virtual-tour',
   },
   {
     id: 'slide-solarium',
-    eyebrow: 'Architecture & Spatial Studio · Cinema Sequence',
-    title: 'Physically Calibrated Interiors for Global Luxury Pre-Sale Campaigns',
-    projectTitle: 'Solarium Travertine Penthouse',
+    eyebrow: 'Exterior & Interior Still Renders',
+    title: 'Print-Ready Daylight and Twilight Architectural Photography',
+    projectTitle: 'Solarium Travertine Residence',
     location: 'Tribeca, New York',
     image: '/images/viztr/studio-interior.jpg',
     targetService: 'still-renders',
   },
   {
     id: 'slide-conservatory',
-    eyebrow: 'Architecture & Spatial Studio · Cinema Sequence',
-    title: 'Photorealistic Radiance Site Captures Streamed Instantly on Web',
+    eyebrow: 'VizSplat Site Capture',
+    title: 'Real-World Properties Captured With Natural Light and Glass',
     projectTitle: 'Heritage Conservatory Capture',
     location: 'Edinburgh, Scotland',
     image: '/images/viztr/xr-vizsplat.jpg',
@@ -77,35 +95,70 @@ const HERO_SLIDES: HeroSlide[] = [
 ];
 
 interface FullScreenMediaHeroProps {
-  onLaunchXRDashboard: (serviceId?: HeroSlide['targetService']) => void;
+  activeSlideIdx?: number;
+  onSelectSlideIdx?: (idx: number) => void;
+  paused?: boolean;
+  onTogglePause?: () => void;
+  onLaunchXRDashboard: (serviceId?: UnifiedServiceMode) => void;
 }
 
-export default function FullScreenMediaHero({ onLaunchXRDashboard }: FullScreenMediaHeroProps) {
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [paused, setPaused] = useState(false);
+export default function FullScreenMediaHero({
+  activeSlideIdx,
+  onSelectSlideIdx,
+  paused: controlledPaused,
+  onTogglePause,
+  onLaunchXRDashboard,
+}: FullScreenMediaHeroProps) {
+  const [internalIdx, setInternalIdx] = useState(0);
+  const [internalPaused, setInternalPaused] = useState(false);
 
-  const slide = HERO_SLIDES[currentIdx];
+  const isControlled = typeof activeSlideIdx === 'number' && typeof onSelectSlideIdx === 'function';
+  const currentIdx = isControlled ? activeSlideIdx : internalIdx;
+  const isPaused = typeof controlledPaused === 'boolean' ? controlledPaused : internalPaused;
+
+  const setSlide = useCallback(
+    (next: number) => {
+      const normalized = ((next % HERO_SLIDES.length) + HERO_SLIDES.length) % HERO_SLIDES.length;
+      if (isControlled && onSelectSlideIdx) {
+        onSelectSlideIdx(normalized);
+      } else {
+        setInternalIdx(normalized);
+      }
+    },
+    [isControlled, onSelectSlideIdx]
+  );
+
+  const slide = HERO_SLIDES[currentIdx] || HERO_SLIDES[0];
 
   const goNext = useCallback(() => {
-    setCurrentIdx((prev) => (prev + 1) % HERO_SLIDES.length);
-  }, []);
+    setSlide(currentIdx + 1);
+  }, [currentIdx, setSlide]);
 
   const goPrev = useCallback(() => {
-    setCurrentIdx((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
-  }, []);
+    setSlide(currentIdx - 1);
+  }, [currentIdx, setSlide]);
 
+  // Self-managed rotation only when parent does not coordinate slides
   useEffect(() => {
-    if (paused) return;
+    if (isControlled || isPaused) return;
     const timer = window.setInterval(() => {
-      setCurrentIdx((prev) => (prev + 1) % HERO_SLIDES.length);
+      setInternalIdx((prev) => (prev + 1) % HERO_SLIDES.length);
     }, 6500);
     return () => window.clearInterval(timer);
-  }, [paused]);
+  }, [isControlled, isPaused]);
+
+  const handleTogglePause = () => {
+    if (onTogglePause) {
+      onTogglePause();
+    } else {
+      setInternalPaused((p) => !p);
+    }
+  };
 
   return (
     <section
       aria-label="VizTR architectural visualization showcase hero"
-      className="relative min-h-[82dvh] sm:min-h-[100dvh] w-full flex flex-col justify-end overflow-hidden bg-[#090d16] text-[#F3F0E9]"
+      className="relative min-h-[100dvh] w-full flex flex-col justify-end overflow-hidden bg-[#090d16] text-[#F3F0E9]"
     >
       {/* Full-bleed adaptive edge-to-edge media carousel */}
       <div className="absolute inset-0 z-0">
@@ -132,17 +185,17 @@ export default function FullScreenMediaHero({ onLaunchXRDashboard }: FullScreenM
 
         {/* Measured obsidian architectural contrast scrims */}
         <div
-          className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/50 to-[#090d16]/35"
+          className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/45 to-[#090d16]/30"
           aria-hidden="true"
         />
         <div
-          className="absolute inset-0 bg-gradient-to-r from-[#090d16]/88 via-[#090d16]/35 to-transparent"
+          className="absolute inset-0 bg-gradient-to-r from-[#090d16]/85 via-[#090d16]/35 to-transparent"
           aria-hidden="true"
         />
       </div>
 
       {/* Main Hero Overlay Content */}
-      <div className="vz-container relative z-10 pt-22 pb-6 sm:pt-28 sm:pb-14 flex flex-col gap-6 sm:gap-10">
+      <div className="vz-container relative z-10 pt-24 pb-8 sm:pt-32 sm:pb-14 flex flex-col gap-6 sm:gap-10">
         <div className="max-w-3xl space-y-4 sm:space-y-5">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-mono text-[#63D7E8] font-semibold">
             <span>{slide.eyebrow}</span>
@@ -153,41 +206,28 @@ export default function FullScreenMediaHero({ onLaunchXRDashboard }: FullScreenM
           </h1>
 
           <p className="text-sm sm:text-lg text-[#D6DADF] max-w-2xl leading-relaxed">
-            High-fidelity 8K stills, 4K walkthrough cinema, and zero-install interactive spatial
-            experiences engineered to pre-sell luxury architecture before ground breaks.
+            Photoreal still renders, architectural walkthrough films, and interactive 3D spaces any buyer can explore right in their browser.
           </p>
 
-          {/* Primary & Secondary Conversion CTAs */}
-          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3.5 pt-1 sm:pt-2">
+          {/* Exactly Two Clean Conversion Actions */}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-1 sm:pt-2">
             <Link
-              href="/request-quote"
+              href="/portfolio"
               prefetch={false}
-              className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 sm:py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#090d16] font-display font-bold text-sm transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#090d16] font-display font-bold text-sm transition-colors whitespace-nowrap shrink-0"
             >
-              <span>Request Quote</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>Explore Works</span>
+              <ArrowUpRight className="w-4 h-4" />
             </Link>
 
-            {/* Inline secondary pill row on mobile to keep the 3D viewport closer to the fold */}
-            <div className="flex items-center gap-2 sm:gap-3.5 w-full sm:w-auto">
-              <Link
-                href="/portfolio"
-                prefetch={false}
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2.5 sm:py-3.5 rounded-full sm:rounded-lg border border-white/25 bg-[#090d16]/70 hover:border-[#63D7E8] text-[#F3F0E9] font-display font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0"
-              >
-                <span>Explore Works</span>
-                <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </Link>
-
-              <button
-                type="button"
-                onClick={() => onLaunchXRDashboard(slide.targetService)}
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3.5 rounded-full sm:rounded-lg border border-cyan-400/40 bg-cyan-950/40 hover:bg-cyan-950/65 text-cyan-200 font-mono text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Box className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300 shrink-0" />
-                <span>Explore Interactive 3D</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => onLaunchXRDashboard(slide.targetService)}
+              className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3.5 rounded-lg border border-white/25 bg-[#090d16]/75 hover:border-[#63D7E8] text-[#F3F0E9] font-display font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Box className="w-4 h-4 text-[#63D7E8] shrink-0" />
+              <span>Explore Interactive 3D</span>
+            </button>
           </div>
         </div>
 
@@ -214,7 +254,7 @@ export default function FullScreenMediaHero({ onLaunchXRDashboard }: FullScreenM
                   role="tab"
                   aria-selected={idx === currentIdx}
                   aria-label={item.projectTitle}
-                  onClick={() => setCurrentIdx(idx)}
+                  onClick={() => setSlide(idx)}
                   className={`h-1 rounded-full transition-all cursor-pointer ${
                     idx === currentIdx ? 'w-8 bg-[#63D7E8]' : 'w-3 bg-white/25 hover:bg-white/50'
                   }`}
@@ -222,14 +262,15 @@ export default function FullScreenMediaHero({ onLaunchXRDashboard }: FullScreenM
               ))}
             </div>
 
-            {/* Pause / Play */}
+            {/* Pause / Resume */}
             <button
               type="button"
-              onClick={() => setPaused((p) => !p)}
-              aria-label={paused ? 'Resume slide rotation' : 'Pause slide rotation'}
+              onClick={handleTogglePause}
+              aria-label={isPaused ? 'Resume slide rotation' : 'Pause slide rotation'}
+              title={isPaused ? 'Resume auto-switch' : 'Pause auto-switch'}
               className="w-9 h-9 rounded-lg border border-white/15 bg-[#090d16]/75 hover:border-[#63D7E8] text-[#D6DADF] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
             </button>
 
             {/* Previous / Next Controls */}

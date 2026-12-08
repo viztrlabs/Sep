@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import dynamic from 'next/dynamic';
 import { motion } from 'motion/react';
 import {
   Box,
@@ -44,6 +43,7 @@ import {
   Moon,
   Palette,
 } from 'lucide-react';
+import ArchitecturalSpatialCanvas from '@/components/landing/LazyArchitecturalSpatialCanvas';
 import type {
   ARScaleMode,
   ArchitecturalFinishVariant,
@@ -56,9 +56,9 @@ import type {
   VRNavMode,
   VRSceneLayerMode,
 } from '@/components/landing/ArchitecturalSpatialCanvas';
-import type {
-  LandingTourHandle,
-  LandingTourViewMetrics,
+import LandingMarzipanoViewport, {
+  type LandingTourHandle,
+  type LandingTourViewMetrics,
 } from '@/components/landing/LandingMarzipanoViewport';
 import {
   CAMERA_PRESETS,
@@ -90,32 +90,6 @@ import {
   type SphrSpaceConfig,
 } from '@/lib/xr/bootstrap';
 
-const ArchitecturalSpatialCanvas = dynamic(
-  () => import('@/components/landing/ArchitecturalSpatialCanvas'),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="w-full h-full bg-[#090d16] flex flex-col items-center justify-center gap-2 text-xs font-mono text-[#929BA4]">
-        <Box className="w-5 h-5 text-cyan-400" />
-        <span>Preparing spatial viewport…</span>
-      </div>
-    ),
-  }
-);
-
-const LandingMarzipanoViewport = dynamic(
-  () => import('@/components/landing/LandingMarzipanoViewport'),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="w-full h-full bg-[#090d16] flex flex-col items-center justify-center gap-2 text-xs font-mono text-[#929BA4]">
-        <Compass className="w-5 h-5 text-cyan-400" />
-        <span>Mounting Three.js SPHR 16K 360° engine…</span>
-      </div>
-    ),
-  }
-);
-
 interface XRServiceTabConfig {
   id: 'webxr' | 'webar' | 'virtual-reality' | 'virtual-tour' | 'vizsplat';
   label: string;
@@ -132,7 +106,7 @@ const STUDIO_TABS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'still-renders', label: 'Still Renders', icon: Camera },
-  { id: 'walkthrough-animation', label: 'Walkthrough Film', icon: Film },
+  { id: 'walkthrough-animation', label: 'Architectural Walkthroughs', icon: Film },
 ];
 
 const XR_TABS: XRServiceTabConfig[] = [
@@ -196,47 +170,18 @@ const STUDIO_STILL_PLATES = [
   },
 ];
 
-const REEL_CHAPTERS = [
-  {
-    id: 'ch-01',
-    code: '00:00',
-    title: 'Twilight Coastal Arrival',
-    camera: 'Aerial Crane · 24mm Anamorphic',
-    image: '/images/viztr/studio-animation.jpg',
-  },
-  {
-    id: 'ch-02',
-    code: '00:18',
-    title: 'Limestone Atrium Steadicam',
-    camera: 'Eye-Level Glide · 35mm Prime',
-    image: '/images/viztr/studio-walkthrough.jpg',
-  },
-  {
-    id: 'ch-03',
-    code: '00:36',
-    title: 'Cantilevered Pavilion Sweep',
-    camera: 'Low-Angle Dolly · 60fps',
-    image: '/images/viztr/hero-pavilion.jpg',
-  },
-  {
-    id: 'ch-04',
-    code: '00:52',
-    title: 'Double-Height Salon Dusk',
-    camera: 'Interior Pan · Spectral Grade',
-    image: '/images/viztr/studio-interior.jpg',
-  },
-];
-
 interface LiveXRWorldDashboardProps {
   activeService: UnifiedServiceMode;
   onSelectService: (service: UnifiedServiceMode) => void;
   onOpenQR: (target: SpatialQRTarget) => void;
+  onUserInteract?: () => void;
 }
 
 export default function LiveXRWorldDashboard({
   activeService,
   onSelectService,
   onOpenQR,
+  onUserInteract,
 }: LiveXRWorldDashboardProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
   const viewportShellRef = useRef<HTMLDivElement | null>(null);
@@ -248,8 +193,10 @@ export default function LiveXRWorldDashboard({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const createdObjectUrlsRef = useRef<string[]>([]);
   const pendingModelLoadRef = useRef<{ url: string; label: string; kind: 'model' | 'splat' } | null>(null);
+  const activatedScrollYRef = useRef<number>(0);
 
   const [inViewport, setInViewport] = useState(false);
+  const [isCanvasActive, setIsCanvasActive] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importProgress, setImportProgress] = useState(100);
@@ -272,7 +219,7 @@ export default function LiveXRWorldDashboard({
   const [activeDockControl, setActiveDockControl] = useState<
     'camera' | 'lighting' | 'finish' | 'reset' | 'fullscreen' | null
   >(null);
-  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [bottomServiceMenuOpen, setBottomServiceMenuOpen] = useState(false);
   const [activeTourRoomId, setActiveTourRoomId] = useState<string>('salon');
   const [tourMetrics, setTourMetrics] = useState<LandingTourViewMetrics>({
     yawRad: 0,
@@ -283,7 +230,12 @@ export default function LiveXRWorldDashboard({
   const [activeVrWaypoint, setActiveVrWaypoint] = useState<string>('salon');
   const [vrNavMode, setVrNavMode] = useState<VRNavMode>('teleport');
   const [vrEyeLevel, setVrEyeLevel] = useState<VREyeLevel>('standing');
+  const [isClientReady, setIsClientReady] = useState(false);
   const [vrLayerMode, setVrLayerMode] = useState<VRSceneLayerMode>('geometry-3d');
+
+  useEffect(() => {
+    setIsClientReady(true);
+  }, []);
   const [gyroEnabled, setGyroEnabled] = useState(false);
   const [customPanoramaUrl, setCustomPanoramaUrl] = useState<string | null>(null);
   const [customUsdzUrl, setCustomUsdzUrl] = useState<string | null>(null);
@@ -324,11 +276,6 @@ export default function LiveXRWorldDashboard({
   // Studio -> Still interactive Clay vs 8K lighting slider state
   const [stillPlateIdx, setStillPlateIdx] = useState(0);
   const [stillSplit, setStillSplit] = useState(46);
-
-  // Studio -> Animation interactive 4K reel player state
-  const [reelChapterIdx, setReelChapterIdx] = useState(0);
-  const [reelPlaying, setReelPlaying] = useState(true);
-  const [reelProgress, setReelProgress] = useState(0);
 
   // IntersectionObserver lazy hydration for sub-2s First Contentful Paint
   useEffect(() => {
@@ -386,7 +333,59 @@ export default function LiveXRWorldDashboard({
     setVrStatus(null);
     setVrGuideModalOpen(false);
     setArStatusNotice(null);
+    setBottomServiceMenuOpen(false);
   }, [activeService]);
+
+  // Deactivate 3D controls back to natural page scroll on outside click, Escape, or scrolling away
+  useEffect(() => {
+    if (!isCanvasActive) return;
+    activatedScrollYRef.current = window.scrollY;
+
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      if (viewportShellRef.current && !viewportShellRef.current.contains(e.target as Node)) {
+        setIsCanvasActive(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsCanvasActive(false);
+      }
+    };
+
+    const handleWindowScroll = () => {
+      const el = viewportShellRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const scrolledDelta = Math.abs(window.scrollY - activatedScrollYRef.current);
+      if (scrolledDelta > 120 || rect.bottom < 120 || rect.top > window.innerHeight - 120) {
+        setIsCanvasActive(false);
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry && entry.intersectionRatio < 0.35) {
+          setIsCanvasActive(false);
+        }
+      },
+      { threshold: [0, 0.35, 0.6] }
+    );
+    if (viewportShellRef.current) {
+      observer.observe(viewportShellRef.current);
+    }
+
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleWindowScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('pointerdown', handleOutsidePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleWindowScroll);
+    };
+  }, [isCanvasActive]);
 
   // Flush any queued 3D model or Gaussian Splat import once the spatial canvas mounts
   useEffect(() => {
@@ -435,21 +434,6 @@ export default function LiveXRWorldDashboard({
     }, 180);
     return () => window.clearTimeout(timer);
   }, [activeService, inViewport]);
-
-  // Advance 4K cinema reel timeline smoothly when Studio -> Animation is active
-  useEffect(() => {
-    if (activeService !== 'walkthrough-animation' || !reelPlaying) return;
-    const timer = window.setInterval(() => {
-      setReelProgress((prev) => {
-        if (prev >= 100) {
-          setReelChapterIdx((idx) => (idx + 1) % REEL_CHAPTERS.length);
-          return 0;
-        }
-        return prev + 2.5;
-      });
-    }, 150);
-    return () => window.clearInterval(timer);
-  }, [activeService, reelPlaying]);
 
   const isStudioStill = activeService === 'still-renders';
   const isStudioAnimation = activeService === 'walkthrough-animation';
@@ -935,14 +919,43 @@ export default function LiveXRWorldDashboard({
   const activeStillPlate = customStillPlate
     ? { id: 'custom-still', label: customStillPlate.label, image: customStillPlate.image }
     : STUDIO_STILL_PLATES[stillPlateIdx];
-  const activeReelChapter = REEL_CHAPTERS[reelChapterIdx];
+
+  const activeServiceMeta = useMemo(() => {
+    const foundStudio = STUDIO_TABS.find((t) => t.id === activeService);
+    if (foundStudio) {
+      return { id: foundStudio.id, label: foundStudio.label, icon: foundStudio.icon };
+    }
+    const foundXr = XR_TABS.find((t) => t.id === activeService) || XR_TABS[0];
+    return { id: foundXr.id, label: foundXr.label, icon: foundXr.icon };
+  }, [activeService]);
+
+  const ActiveServiceIcon = activeServiceMeta.icon;
+
+  const handleSelectDropdownService = (serviceId: UnifiedServiceMode) => {
+    onUserInteract?.();
+    setInViewport(true);
+    onSelectService(serviceId);
+    setBottomServiceMenuOpen(false);
+  };
+
+  const glassDockBtnClass = (active = false, accentAmber = false) =>
+    `group inline-flex items-center justify-center h-10 px-3 hover:px-3.5 focus-visible:px-3.5 rounded-full border backdrop-blur-xl shadow-lg shadow-black/45 transition-all duration-300 ease-out cursor-pointer whitespace-nowrap shrink-0 ${
+      active
+        ? accentAmber
+          ? 'border-amber-400/80 bg-amber-400/20 text-amber-200 shadow-[0_0_20px_-4px_rgba(251,191,36,0.45)]'
+          : 'border-cyan-400/75 bg-cyan-950/65 text-cyan-200 shadow-[0_0_20px_-4px_rgba(99,215,232,0.45)]'
+        : 'border-white/15 bg-black/60 hover:bg-black/80 hover:border-cyan-400/60 text-[#D6DADF] hover:text-white'
+    }`;
+
+  const glassDockLabelClass =
+    'max-w-0 opacity-0 overflow-hidden group-hover:max-w-[180px] group-hover:opacity-100 group-hover:ml-2 group-focus-visible:max-w-[180px] group-focus-visible:opacity-100 group-focus-visible:ml-2 transition-all duration-300 ease-out text-xs font-medium';
 
   return (
     <section
       id="xr-world-dashboard"
       ref={sectionRef}
-      aria-label="Integrated Live XR World Dashboard"
-      className="relative pt-6 pb-12 sm:pt-8 sm:pb-16 bg-[var(--vz-bg-canvas)] border-b border-[var(--vz-border)] scroll-mt-32 sm:scroll-mt-36"
+      aria-label="Interactive VizTR Experience Dashboard"
+      className="relative w-full bg-[#090d16] border-b border-[var(--vz-border)] scroll-mt-24"
     >
       {/* Hidden Multi-Format Spatial Asset Ingestion Input */}
       <input
@@ -953,100 +966,20 @@ export default function LiveXRWorldDashboard({
         className="hidden"
         aria-label="Import 3D asset, Gaussian splat, panorama, still render, or video"
       />
-      <div className="vz-container space-y-5">
-        {/* Centered Dynamic Division Switcher ([Studio] <-> [XR World]) */}
-        <div className="flex justify-center">
-          <div
-            role="tablist"
-            aria-label="Switch primary division"
-            className="inline-flex items-center p-1 rounded-full bg-[#090d16]/80 border border-white/10 backdrop-blur-md shadow-xl"
-          >
-            {(
-              [
-                { id: 'studio', label: 'Studio', defaultService: 'still-renders' as UnifiedServiceMode },
-                { id: 'xr-world', label: 'XR World', defaultService: 'webxr' as UnifiedServiceMode },
-              ] as const
-            ).map((div) => {
-              const currentDivision = isStudioPreview ? 'studio' : 'xr-world';
-              const isSelected = currentDivision === div.id;
-              return (
-                <button
-                  key={div.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => {
-                    setInViewport(true);
-                    if (!isSelected) {
-                      onSelectService(div.defaultService);
-                    }
-                  }}
-                  className={`relative px-5 py-2 rounded-full text-xs font-display font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    isSelected ? 'text-[#090d16]' : 'text-[#D6DADF] hover:text-white'
-                  }`}
-                >
-                  {isSelected && (
-                    <motion.span
-                      layoutId="hero-division-pill"
-                      transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                      className="absolute inset-0 rounded-full bg-[#63D7E8] shadow-[0_0_20px_-4px_rgba(99,215,232,0.75)]"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="relative z-10">{div.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Obsidian Glassmorphic Full-Width Dashboard Viewport Container */}
+      <div className="w-full">
+        {/* Edge-to-Edge Obsidian Spatial Dashboard Viewport */}
         <motion.div
           ref={viewportShellRef}
           layout
           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          className={`bg-[#090d16] border border-white/10 shadow-2xl overflow-hidden flex flex-col text-[#F3F0E9] ${
-            isFullscreen ? 'rounded-none h-screen w-screen' : 'rounded-2xl'
+          className={`bg-[#090d16] overflow-hidden flex flex-col text-[#F3F0E9] ${
+            isFullscreen ? 'h-screen w-screen' : 'w-full'
           }`}
         >
-          {/* Discipline Selector Bar */}
-          <div className="px-3 sm:px-4 py-3 border-b border-white/10 bg-[#0c1220] flex items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Switch live spatial discipline"
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5 xl:pb-0"
-            >
-              {(isStudioPreview ? STUDIO_TABS : XR_TABS).map((tab) => {
-                const Icon = tab.icon;
-                const active = activeService === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setInViewport(true);
-                      onSelectService(tab.id);
-                    }}
-                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'border-cyan-400 bg-cyan-950/45 text-cyan-300'
-                        : 'border-white/10 bg-[#101829]/70 text-[#D6DADF] hover:border-white/25 hover:text-white'
-                    }`}
-                  >
-                    <Icon className={`w-3.5 h-3.5 ${active ? 'text-cyan-300' : 'text-[#63D7E8]/70'}`} />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Main Interactive Viewport Area */}
+          {/* Main Interactive Viewport Area (Edge-to-Edge, No Top Header Bar) */}
           <div
             className={`relative w-full bg-[#090d16] overflow-hidden ${
-              isFullscreen ? 'flex-1' : 'aspect-[16/10] sm:aspect-[16/9] min-h-[430px] lg:min-h-[540px]'
+              isFullscreen ? 'flex-1' : 'h-[70vh] sm:h-[78vh] min-h-[460px] max-h-[820px]'
             }`}
           >
             {!inViewport ? (
@@ -1063,11 +996,15 @@ export default function LiveXRWorldDashboard({
                   <div className="text-xs font-mono text-cyan-300">Lazy-Hydrated Spatial Viewport</div>
                   <button
                     type="button"
-                    onClick={() => setInViewport(true)}
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#63D7E8] text-[#090d16] font-display font-bold text-sm cursor-pointer"
+                    onClick={() => {
+                      onUserInteract?.();
+                      setInViewport(true);
+                      setIsCanvasActive(true);
+                    }}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-black/70 backdrop-blur-xl border border-cyan-400/50 text-[#F3F0E9] hover:border-cyan-300 font-display font-semibold text-sm cursor-pointer transition-all duration-300 shadow-2xl"
                   >
-                    <Box className="w-4 h-4" />
-                    <span>Activate Live 3D Runtime</span>
+                    <Box className="w-4 h-4 text-[#63D7E8]" />
+                    <span>Click to interact in 3D</span>
                   </button>
                 </div>
               </div>
@@ -1208,106 +1145,40 @@ export default function LiveXRWorldDashboard({
                     </div>
                   </>
                 ) : (
-                  <>
-                    <motion.div
-                      key={activeReelChapter.id}
-                      initial={{ opacity: 0.45, scale: 1.07 }}
-                      animate={{ opacity: 1, scale: reelPlaying ? 1.0 : 1.04 }}
-                      transition={{ duration: 4.5, ease: 'linear' }}
-                      className="absolute inset-0"
-                    >
-                      <Image
-                        src={activeReelChapter.image}
-                        alt={activeReelChapter.title}
-                        fill
-                        sizes="100vw"
-                        referrerPolicy="no-referrer"
-                        className="object-cover object-center"
-                      />
-                    </motion.div>
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#090d16]/92 via-[#090d16]/20 to-[#090d16]/45" />
-
-                    {/* Top Cinema Spec Bar */}
-                    <div className="absolute top-4 inset-x-4 z-20 flex items-center justify-between gap-2 text-[11px] font-mono">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#090d16]/90 border border-cyan-400/40 text-cyan-300">
-                        <Film className="w-3.5 h-3.5" />
-                        <span>4K 60fps Architectural Cinema Reel</span>
-                      </span>
-                      <span className="px-3 py-1.5 rounded-lg bg-[#090d16]/90 border border-white/15 text-[#D6DADF] tabular-nums">
-                        {activeReelChapter.camera} · {activeReelChapter.code} / 01:10
-                      </span>
-                    </div>
-
-                    {/* Chapter Timeline & Playback Controls */}
-                    <div className="absolute bottom-20 inset-x-4 sm:inset-x-6 z-20 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <div className="text-[11px] font-mono text-cyan-300">
-                            Chapter 0{reelChapterIdx + 1} / 0{REEL_CHAPTERS.length}
-                          </div>
-                          <h3 className="font-display text-lg sm:text-2xl font-bold text-[#F3F0E9]">
-                            {activeReelChapter.title}
-                          </h3>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => setReelPlaying((p) => !p)}
-                          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#63D7E8] text-[#090d16] font-mono text-xs font-bold cursor-pointer whitespace-nowrap"
-                        >
-                          {reelPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                          <span>{reelPlaying ? 'Pause Reel' : 'Play Reel'}</span>
-                        </button>
-                      </div>
-
-                      {/* Interactive 4-Chapter Scrub Bar */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {REEL_CHAPTERS.map((ch, idx) => {
-                          const active = idx === reelChapterIdx;
-                          return (
-                            <button
-                              key={ch.id}
-                              type="button"
-                              onClick={() => {
-                                setReelChapterIdx(idx);
-                                setReelProgress(0);
-                              }}
-                              className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                                active
-                                  ? 'bg-[#0c1424]/95 border-cyan-400/60 text-[#F3F0E9]'
-                                  : 'bg-[#090d16]/85 border-white/10 text-[#929BA4] hover:text-white'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
-                                <span className={active ? 'text-cyan-300 font-semibold' : ''}>{ch.code}</span>
-                                <span>0{idx + 1}</span>
-                              </div>
-                              <div className="text-xs font-semibold truncate mt-0.5">{ch.title}</div>
-                              <div className="mt-1.5 h-1 rounded-full bg-white/15 overflow-hidden">
-                                <div
-                                  className="h-full bg-cyan-400 transition-all duration-150"
-                                  style={{ width: active ? `${reelProgress}%` : idx < reelChapterIdx ? '100%' : '0%' }}
-                                />
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </>
+                  <iframe
+                    src="https://www.youtube-nocookie.com/embed/p7Dk96h7irM?enablejsapi=1&rel=0&modestbranding=1&playsinline=1"
+                    title="VizTR Studio Architectural Walkthrough Showreel"
+                    className="w-full h-full aspect-video rounded-2xl border border-white/10"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    loading="lazy"
+                  />
                 )}
               </div>
             ) : activeService === 'virtual-tour' ? (
               /* XR 04 · Live 3-Node Marzipano 360° Virtual Tour + Interactive Floorplan Radar Minimap */
               <div className="relative w-full h-full">
-                <LandingMarzipanoViewport
-                  ref={tourRef}
-                  activeRoomId={activeTourRoomId}
-                  onSelectRoom={handleSelectUnifiedNode}
-                  onViewMetrics={handleTourViewMetrics}
-                  customPanoramaUrl={customPanoramaUrl}
-                  gyroEnabled={gyroEnabled}
-                />
+                <div
+                  className={`w-full h-full ${isCanvasActive ? 'pointer-events-auto' : 'pointer-events-none'}`}
+                  style={{ touchAction: isCanvasActive ? 'none' : 'pan-y' }}
+                >
+                  {isClientReady ? (
+                    <LandingMarzipanoViewport
+                      ref={tourRef}
+                      activeRoomId={activeTourRoomId}
+                      onSelectRoom={handleSelectUnifiedNode}
+                      onViewMetrics={handleTourViewMetrics}
+                      customPanoramaUrl={customPanoramaUrl}
+                      gyroEnabled={gyroEnabled}
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-[#090d16] flex flex-col items-center justify-center gap-2 text-xs font-mono text-[#929BA4]">
+                      <Compass className="w-5 h-5 text-cyan-400" />
+                      <span>Mounting Three.js SPHR 16K 360° engine…</span>
+                    </div>
+                  )}
+                </div>
 
                 {/* Interactive Architectural Floorplan Minimap Radar with Live Gaze Orientation Cone */}
                 <div className="absolute top-4 right-4 z-20 w-56 sm:w-64 rounded-xl border border-white/15 bg-[#090d16]/94 p-3 space-y-2.5 shadow-2xl">
@@ -1452,34 +1323,47 @@ export default function LiveXRWorldDashboard({
             ) : (
               /* XR 01 WebXR, XR 02 WebAR, XR 03 VR 6DOF, XR 05 VizSplat Live WebGL2 Canvas */
               <div className="relative w-full h-full">
-                <ArchitecturalSpatialCanvas
-                  ref={canvasRef}
-                  hideInternalDock
-                  initialMode={lightingMode}
-                  renderMode={resolvedRenderMode}
-                  arScaleMode={arScaleMode}
-                  vrNavMode={vrNavMode}
-                  vrEyeLevel={vrEyeLevel}
-                  vrLayerMode={vrLayerMode}
-                  activeTourNodeId={activeTourRoomId}
-                  panoramaUrl={activeVrPanoramaUrl}
-                  gyroEnabled={gyroEnabled}
-                  showOrbitLines={showOrbitLines}
-                  fov={fov}
-                  splatBudget={splatBudget}
-                  splatScale={splatScale}
-                  pointCloudMode={pointCloudMode}
-                  splatAntialiasing={splatAntialiasing}
-                  onTelemetry={(metrics) => {
-                    setTelemetry(metrics);
-                    if (typeof metrics.assetLoadProgress === 'number') {
-                      setImportProgress(metrics.assetLoadProgress);
-                    }
-                  }}
-                  onWaypointChange={handleCanvasWaypointSync}
-                  onLightingCycle={setLightingMode}
-                  onFinishChange={setFinishVariant}
-                />
+                <div
+                  className={`w-full h-full ${isCanvasActive ? 'pointer-events-auto' : 'pointer-events-none'}`}
+                  style={{ touchAction: isCanvasActive ? 'none' : 'pan-y' }}
+                >
+                  {isClientReady ? (
+                    <ArchitecturalSpatialCanvas
+                      ref={canvasRef}
+                      hideInternalDock
+                      interactive={isCanvasActive}
+                      initialMode={lightingMode}
+                      renderMode={resolvedRenderMode}
+                      arScaleMode={arScaleMode}
+                      vrNavMode={vrNavMode}
+                      vrEyeLevel={vrEyeLevel}
+                      vrLayerMode={vrLayerMode}
+                      activeTourNodeId={activeTourRoomId}
+                      panoramaUrl={activeVrPanoramaUrl}
+                      gyroEnabled={gyroEnabled}
+                      showOrbitLines={showOrbitLines}
+                      fov={fov}
+                      splatBudget={splatBudget}
+                      splatScale={splatScale}
+                      pointCloudMode={pointCloudMode}
+                      splatAntialiasing={splatAntialiasing}
+                      onTelemetry={(metrics) => {
+                        setTelemetry(metrics);
+                        if (typeof metrics.assetLoadProgress === 'number') {
+                          setImportProgress(metrics.assetLoadProgress);
+                        }
+                      }}
+                      onWaypointChange={handleCanvasWaypointSync}
+                      onLightingCycle={setLightingMode}
+                      onFinishChange={setFinishVariant}
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-[#090d16] flex flex-col items-center justify-center gap-2 text-xs font-mono text-[#929BA4]">
+                      <Box className="w-5 h-5 text-cyan-400" />
+                      <span>Preparing spatial viewport…</span>
+                    </div>
+                  )}
+                </div>
 
                 {/* WebXR AR DOM Overlay Root (rendered over live phone camera during active immersive-ar session) */}
                 <div
@@ -1899,172 +1783,219 @@ export default function LiveXRWorldDashboard({
               </div>
             )}
 
-            {/* DOCKED FLOATING BOTTOM CONTROL HUD */}
-            <div className="absolute bottom-3.5 inset-x-3.5 z-30 flex flex-col items-center gap-2 pointer-events-none">
-              {mobileToolsOpen && activeService !== 'virtual-tour' && !isStudioPreview && !isVRMode && (
-                <div className="lg:hidden pointer-events-auto rounded-2xl border border-white/15 bg-[#090d16]/80 backdrop-blur-md p-3 flex flex-wrap items-center justify-center gap-2.5 shadow-2xl">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowOrbitLines((v) => !v)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono cursor-pointer ${
-                        showOrbitLines ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-400/40' : 'bg-[#101829] text-[#D6DADF]'
-                      }`}
-                    >
-                      Orbit Ring
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleToggleClay}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono cursor-pointer ${
-                        lightingMode === 'clay' ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-400/40' : 'bg-[#101829] text-[#D6DADF]'
-                      }`}
-                    >
-                      Clay Study
-                    </button>
-                  </div>
-                </div>
-              )}
+            {/* Click-to-Activate 3D Overlay (Prevents Scroll Trapping When Inert) */}
+            {inViewport && !isStudioPreview && !isCanvasActive && (
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label="Click to interact in 3D"
+                onClick={() => {
+                  onUserInteract?.();
+                  setIsCanvasActive(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onUserInteract?.();
+                    setIsCanvasActive(true);
+                  }
+                }}
+                style={{ touchAction: 'pan-y' }}
+                className="absolute inset-0 z-[25] flex items-center justify-center cursor-pointer bg-transparent focus-visible:outline-none"
+              >
+                <span className="pointer-events-none inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-black/70 backdrop-blur-xl border border-white/15 text-xs sm:text-sm font-medium text-[#F3F0E9] shadow-2xl shadow-black/60">
+                  <Orbit className="w-4 h-4 text-[#63D7E8]" />
+                  <span>Click to interact in 3D</span>
+                </span>
+              </div>
+            )}
 
+            {/* DOCKED FLOATING BOTTOM CONTROL HUD (Circular/Pill Floating Glass Buttons with Hover-Reveal Labels) */}
+            <div className="absolute bottom-4 inset-x-3 sm:inset-x-6 z-30 flex flex-col items-center gap-2 pointer-events-none">
               {isVRMode ? (
-                /* DEDICATED VR INSPECTION TOOLBAR (Replaces AR-specific controls) */
-                <div className="pointer-events-auto rounded-xl border border-amber-400/35 bg-[#090d16]/95 px-3 py-2 flex flex-wrap items-center justify-between gap-2.5 shadow-2xl">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleRequestVRSession}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#090d16] font-display font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_20px_-6px_rgba(250,204,21,0.75)]"
-                    >
-                      <Glasses className="w-3.5 h-3.5" />
-                      <span>{telemetry.vrSessionActive ? 'Exit VR' : 'Enter VR'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setVrEyeLevel((prev) => (prev === 'standing' ? 'seated' : 'standing'))}
-                      title="Toggle eye height between 1.6m Standing and 1.15m Seated"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-[#101829] hover:border-cyan-400/60 text-[11px] font-mono text-[#F3F0E9] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <User className="w-3.5 h-3.5 text-cyan-300" />
-                      <span>
-                        Eye Level: {vrEyeLevel === 'standing' ? '1.6m / Standing' : '1.15m / Seated'}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Teleport Mode vs Free Fly Camera Toggle */}
-                  <div
-                    role="group"
-                    aria-label="VR camera locomotion mode"
-                    className="inline-flex items-center p-0.5 rounded-lg border border-white/15 bg-[#101829]"
+                /* DEDICATED CENTERED VR INSPECTION TOOLBAR + ACTIVE SERVICE DROPDOWN */
+                <div className="relative pointer-events-auto flex flex-wrap items-center justify-center gap-2 max-w-[calc(100vw-1.5rem)]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUserInteract?.();
+                      setBottomServiceMenuOpen((o) => !o);
+                    }}
+                    aria-expanded={bottomServiceMenuOpen}
+                    aria-label={`Active service: ${activeServiceMeta.label}`}
+                    title={`Switch Service (${activeServiceMeta.label})`}
+                    className={glassDockBtnClass(true)}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setVrNavMode('teleport')}
-                      aria-pressed={vrNavMode === 'teleport'}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                        vrNavMode === 'teleport'
-                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 font-semibold'
-                          : 'text-[#929BA4] hover:text-white border border-transparent'
-                      }`}
-                    >
-                      <Navigation className="w-3 h-3" />
-                      <span>Teleport Mode</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setVrNavMode('free-fly')}
-                      aria-pressed={vrNavMode === 'free-fly'}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                        vrNavMode === 'free-fly'
-                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 font-semibold'
-                          : 'text-[#929BA4] hover:text-white border border-transparent'
-                      }`}
-                    >
-                      <Move3d className="w-3 h-3" />
-                      <span>Free Fly Camera</span>
-                    </button>
-                  </div>
+                    <ActiveServiceIcon className="w-4 h-4 text-[#63D7E8] shrink-0" />
+                    <span className={glassDockLabelClass}>{activeServiceMeta.label}</span>
+                  </button>
 
-                  {/* Gyroscope + Recenter Camera + Fullscreen */}
-                  <div className="flex items-center gap-1.5 ml-auto">
-                    <button
-                      type="button"
-                      onClick={handleToggleGyro}
-                      aria-pressed={gyroEnabled}
-                      title="Toggle 360° Device Gyroscope Look"
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                        gyroEnabled
-                          ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200 font-semibold'
-                          : 'border-white/15 bg-[#101829] hover:border-cyan-400/60 text-[#D6DADF] hover:text-white'
-                      }`}
-                    >
-                      <RotateCw className="w-3.5 h-3.5 text-cyan-300" />
-                      <span className="hidden sm:inline">{gyroEnabled ? 'Gyro On' : 'Gyro 360°'}</span>
-                    </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUserInteract?.();
+                      setIsCanvasActive(true);
+                      void handleRequestVRSession();
+                    }}
+                    aria-label={telemetry.vrSessionActive ? 'Exit VR' : 'Enter VR'}
+                    title={telemetry.vrSessionActive ? 'Exit VR' : 'Enter VR'}
+                    className={glassDockBtnClass(true, true)}
+                  >
+                    <Glasses className="w-4 h-4 shrink-0" />
+                    <span className={glassDockLabelClass}>
+                      {telemetry.vrSessionActive ? 'Exit VR' : 'Enter VR'}
+                    </span>
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={handleRecenter}
-                      aria-label="Recenter VR camera"
-                      title="Recenter Camera"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#101829] hover:border-cyan-400/60 text-[11px] font-mono text-[#D6DADF] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Recenter Camera</span>
-                    </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUserInteract?.();
+                      setVrEyeLevel((prev) => (prev === 'standing' ? 'seated' : 'standing'));
+                    }}
+                    aria-label={vrEyeLevel === 'standing' ? '1.6m Standing' : '1.15m Seated'}
+                    title={vrEyeLevel === 'standing' ? '1.6m Standing' : '1.15m Seated'}
+                    className={glassDockBtnClass(false)}
+                  >
+                    <User className="w-4 h-4 text-cyan-300 shrink-0" />
+                    <span className={glassDockLabelClass}>
+                      {vrEyeLevel === 'standing' ? '1.6m Standing' : '1.15m Seated'}
+                    </span>
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={handleToggleFullscreen}
-                      aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                      title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Viewport'}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#101829] hover:border-cyan-400/60 text-[11px] font-mono text-[#D6DADF] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUserInteract?.();
+                      setIsCanvasActive(true);
+                      setVrNavMode('teleport');
+                    }}
+                    aria-pressed={vrNavMode === 'teleport'}
+                    aria-label="Teleport"
+                    title="Teleport Locomotion"
+                    className={glassDockBtnClass(vrNavMode === 'teleport')}
+                  >
+                    <Navigation className="w-4 h-4 shrink-0" />
+                    <span className={glassDockLabelClass}>Teleport</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUserInteract?.();
+                      setIsCanvasActive(true);
+                      setVrNavMode('free-fly');
+                    }}
+                    aria-pressed={vrNavMode === 'free-fly'}
+                    aria-label="Free Fly"
+                    title="Free Fly 6DOF"
+                    className={glassDockBtnClass(vrNavMode === 'free-fly')}
+                  >
+                    <Move3d className="w-4 h-4 shrink-0" />
+                    <span className={glassDockLabelClass}>Free Fly</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUserInteract?.();
+                      void handleToggleGyro();
+                    }}
+                    aria-pressed={gyroEnabled}
+                    aria-label={gyroEnabled ? 'Gyro On' : 'Gyro 360°'}
+                    title={gyroEnabled ? 'Gyro On' : 'Gyro 360°'}
+                    className={glassDockBtnClass(gyroEnabled)}
+                  >
+                    <RotateCw className="w-4 h-4 text-cyan-300 shrink-0" />
+                    <span className={glassDockLabelClass}>
+                      {gyroEnabled ? 'Gyro On' : 'Gyro 360°'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUserInteract?.();
+                      handleRecenter();
+                    }}
+                    aria-label="Recenter View"
+                    title="Recenter View"
+                    className={glassDockBtnClass(false)}
+                  >
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    <span className={glassDockLabelClass}>Recenter</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUserInteract?.();
+                      void handleToggleFullscreen();
+                    }}
+                    aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                    title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                    className={glassDockBtnClass(isFullscreen)}
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4 shrink-0" />
+                    )}
+                    <span className={glassDockLabelClass}>
+                      {isFullscreen ? 'Exit' : 'Fullscreen'}
+                    </span>
+                  </button>
+
+                  {bottomServiceMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Switch active visualization service"
+                      className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-64 rounded-2xl border border-white/15 bg-black/85 backdrop-blur-xl shadow-2xl p-1.5 z-50"
                     >
-                      {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                      <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="relative w-full pointer-events-none">
-                  {/* Mobile floating mini-tooltip above dock so icons stay uniform width on < 640px */}
-                  {activeDockControl && !presetMenuOpen && (
-                    <div className="sm:hidden pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-full mb-2 px-3 py-1 rounded-full border border-cyan-400/50 bg-[#090d16]/90 backdrop-blur-md text-[11px] font-mono text-cyan-200 shadow-lg whitespace-nowrap max-w-[160px] truncate z-30">
-                      {activeDockControl === 'camera'
-                        ? CAMERA_PRESETS[cameraPreset].label
-                        : activeDockControl === 'lighting'
-                        ? lightingMode === 'golden'
-                          ? 'Golden Hour'
-                          : lightingMode === 'clay'
-                          ? 'Clay Study'
-                          : 'Twilight'
-                        : activeDockControl === 'finish'
-                        ? finishVariant === 'travertine'
-                          ? 'Travertine'
-                          : 'Concrete'
-                        : activeDockControl === 'reset'
-                        ? 'View Reset'
-                        : isFullscreen
-                        ? 'Exit Full-Screen'
-                        : 'Full-Screen'}
+                      {[...STUDIO_TABS, ...XR_TABS].map((tab) => {
+                        const Icon = tab.icon;
+                        const active = activeService === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={active}
+                            onClick={() => handleSelectDropdownService(tab.id)}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-mono transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-cyan-950/60 text-cyan-300 font-semibold'
+                                : 'text-[#D6DADF] hover:bg-white/10 hover:text-white'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Icon className="w-3.5 h-3.5 text-[#63D7E8]" />
+                              <span>{tab.label}</span>
+                            </span>
+                            {active && <span className="text-[10px]">Active</span>}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
-
+                </div>
+              ) : (
+                <div className="relative w-full pointer-events-none flex justify-center">
                   {presetMenuOpen && activeService !== 'virtual-tour' && !isStudioPreview && (
-                    <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-52 rounded-xl border border-white/15 bg-[#0c1220]/95 backdrop-blur-md shadow-2xl z-40 py-1.5">
+                    <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-52 rounded-2xl border border-white/15 bg-black/85 backdrop-blur-xl shadow-2xl z-40 py-1.5 px-1.5">
                       {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
                         <button
                           key={key}
                           type="button"
                           onClick={() => {
+                            onUserInteract?.();
                             setActiveDockControl('camera');
                             handleSelectPreset(key);
                           }}
-                          className={`w-full px-3.5 py-2 text-left text-xs font-mono transition-colors cursor-pointer flex items-center justify-between ${
+                          className={`w-full px-3 py-2 text-left text-xs font-mono rounded-xl transition-colors cursor-pointer flex items-center justify-between ${
                             cameraPreset === key
-                              ? 'bg-cyan-950/50 text-cyan-300 font-semibold'
-                              : 'text-[#D6DADF] hover:bg-white/5'
+                              ? 'bg-cyan-950/60 text-cyan-300 font-semibold'
+                              : 'text-[#D6DADF] hover:bg-white/10'
                           }`}
                         >
                           <span>{CAMERA_PRESETS[key].label}</span>
@@ -2074,92 +2005,168 @@ export default function LiveXRWorldDashboard({
                     </div>
                   )}
 
-                  <div className="pointer-events-auto relative left-1/2 -translate-x-1/2 w-fit max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar rounded-2xl border border-white/15 bg-[#090d16]/75 backdrop-blur-md px-2.5 py-1.5 flex items-center gap-1.5 sm:gap-2 shadow-2xl">
-                    {activeService !== 'virtual-tour' && !isStudioPreview && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveDockControl((prev) => (prev === 'camera' && presetMenuOpen ? null : 'camera'));
-                          setPresetMenuOpen((o) => !o);
-                        }}
-                        aria-expanded={presetMenuOpen}
-                        aria-label={`Camera View: ${CAMERA_PRESETS[cameraPreset].label}`}
-                        title={`Camera View: ${CAMERA_PRESETS[cameraPreset].label}`}
-                        className={`inline-flex items-center justify-center h-9 px-2.5 rounded-xl border text-[11px] font-mono transition-all duration-300 ease-out cursor-pointer whitespace-nowrap shrink-0 ${
-                          activeDockControl === 'camera' || presetMenuOpen
-                            ? 'border-cyan-400/70 bg-cyan-950/55 text-cyan-200 shadow-[0_0_18px_-6px_rgba(34,211,238,0.6)]'
-                            : 'border-white/15 bg-[#101829]/80 hover:border-cyan-400/50 text-[#D6DADF] hover:text-white'
-                        }`}
-                      >
-                        <Camera className="w-4 h-4 shrink-0" />
-                        <span
-                          className={`hidden sm:inline-block overflow-hidden whitespace-nowrap truncate transition-all duration-300 ease-out ${
-                            activeDockControl === 'camera' || presetMenuOpen
-                              ? 'max-w-[120px] md:max-w-[160px] opacity-100 ml-1.5'
-                              : 'max-w-0 opacity-0 ml-0'
-                          }`}
-                        >
-                          {CAMERA_PRESETS[cameraPreset].label}
-                        </span>
-                      </button>
-                    )}
+                  {bottomServiceMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Switch active visualization service"
+                      className="pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-64 rounded-2xl border border-white/15 bg-black/85 backdrop-blur-xl shadow-2xl z-50 p-1.5"
+                    >
+                      <div className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-[#929BA4]">
+                        VizTR Studio
+                      </div>
+                      {STUDIO_TABS.map((tab) => {
+                        const Icon = tab.icon;
+                        const active = activeService === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={active}
+                            onClick={() => handleSelectDropdownService(tab.id)}
+                            className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-mono transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-cyan-950/60 text-cyan-300 font-semibold'
+                                : 'text-[#D6DADF] hover:bg-white/10 hover:text-white'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Icon className="w-3.5 h-3.5 text-[#63D7E8]" />
+                              <span>{tab.label}</span>
+                            </span>
+                            {active && <span className="text-[10px]">Active</span>}
+                          </button>
+                        );
+                      })}
+                      <div className="my-1 border-t border-white/10" />
+                      <div className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-[#929BA4]">
+                        VizTR XR World
+                      </div>
+                      {XR_TABS.map((tab) => {
+                        const Icon = tab.icon;
+                        const active = activeService === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={active}
+                            onClick={() => handleSelectDropdownService(tab.id)}
+                            className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-mono transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-cyan-950/60 text-cyan-300 font-semibold'
+                                : 'text-[#D6DADF] hover:bg-white/10 hover:text-white'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Icon className="w-3.5 h-3.5 text-[#63D7E8]" />
+                              <span>{tab.label}</span>
+                            </span>
+                            {active && <span className="text-[10px]">Active</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Centered Unified Bottom Control Dock — Compact Circular/Pill Hover-Reveal Glass Buttons */}
+                  <div className="pointer-events-auto w-fit max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar px-1 py-1 flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUserInteract?.();
+                        setBottomServiceMenuOpen((o) => !o);
+                        setPresetMenuOpen(false);
+                      }}
+                      aria-expanded={bottomServiceMenuOpen}
+                      aria-haspopup="menu"
+                      aria-label={`Active service: ${activeServiceMeta.label}. Switch service`}
+                      title={`Service: ${activeServiceMeta.label}`}
+                      className={glassDockBtnClass(bottomServiceMenuOpen)}
+                    >
+                      <ActiveServiceIcon className="w-4 h-4 text-[#63D7E8] shrink-0" />
+                      <span className={glassDockLabelClass}>{activeServiceMeta.label}</span>
+                    </button>
 
                     {activeService !== 'virtual-tour' && !isStudioPreview && (
                       <>
                         <button
                           type="button"
                           onClick={() => {
-                            setActiveDockControl('lighting');
-                            handleToggleTwilightGolden();
+                            onUserInteract?.();
+                            setActiveDockControl((prev) =>
+                              prev === 'camera' && presetMenuOpen ? null : 'camera'
+                            );
+                            setPresetMenuOpen((o) => !o);
+                            setBottomServiceMenuOpen(false);
                           }}
-                          aria-label={`Lighting: ${lightingMode === 'golden' ? 'Golden Hour' : lightingMode === 'clay' ? 'Clay Study' : 'Twilight'}`}
-                          title={`Lighting: ${lightingMode === 'golden' ? 'Golden Hour' : lightingMode === 'clay' ? 'Clay Study' : 'Twilight'}`}
-                          className={`inline-flex items-center justify-center h-9 px-2.5 rounded-xl border text-[11px] font-mono transition-all duration-300 ease-out cursor-pointer whitespace-nowrap shrink-0 ${
-                            activeDockControl === 'lighting'
-                              ? 'border-cyan-400/70 bg-cyan-950/55 text-cyan-200 shadow-[0_0_18px_-6px_rgba(34,211,238,0.6)]'
-                              : 'border-white/15 bg-[#101829]/80 hover:border-cyan-400/50 text-[#D6DADF] hover:text-white'
-                          }`}
-                        >
-                          {lightingMode === 'golden' ? (
-                            <Sun className="w-4 h-4 shrink-0" />
-                          ) : (
-                            <Moon className="w-4 h-4 shrink-0" />
+                          aria-expanded={presetMenuOpen}
+                          aria-label={`Camera View: ${CAMERA_PRESETS[cameraPreset].label}`}
+                          title={CAMERA_PRESETS[cameraPreset].label}
+                          className={glassDockBtnClass(
+                            activeDockControl === 'camera' || presetMenuOpen
                           )}
-                          <span
-                            className={`hidden sm:inline-block overflow-hidden whitespace-nowrap truncate transition-all duration-300 ease-out ${
-                              activeDockControl === 'lighting'
-                                ? 'max-w-[120px] md:max-w-[140px] opacity-100 ml-1.5'
-                                : 'max-w-0 opacity-0 ml-0'
-                            }`}
-                          >
-                            {lightingMode === 'golden' ? 'Golden Hour' : lightingMode === 'clay' ? 'Clay Study' : 'Twilight'}
+                        >
+                          <Camera className="w-4 h-4 shrink-0" />
+                          <span className={glassDockLabelClass}>
+                            {CAMERA_PRESETS[cameraPreset].label}
                           </span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => {
+                            onUserInteract?.();
+                            setActiveDockControl('lighting');
+                            handleToggleTwilightGolden();
+                          }}
+                          aria-label={`Lighting: ${
+                            lightingMode === 'golden'
+                              ? 'Golden Hour'
+                              : lightingMode === 'clay'
+                              ? 'Clay Study'
+                              : 'Twilight'
+                          }`}
+                          title={
+                            lightingMode === 'golden'
+                              ? 'Golden Hour'
+                              : lightingMode === 'clay'
+                              ? 'Clay Study'
+                              : 'Twilight'
+                          }
+                          className={glassDockBtnClass(activeDockControl === 'lighting')}
+                        >
+                          {lightingMode === 'golden' ? (
+                            <Sun className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <Moon className="w-4 h-4 shrink-0" />
+                          )}
+                          <span className={glassDockLabelClass}>
+                            {lightingMode === 'golden'
+                              ? 'Golden Hour'
+                              : lightingMode === 'clay'
+                              ? 'Clay Study'
+                              : 'Twilight'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUserInteract?.();
                             setActiveDockControl('finish');
                             const next = finishVariant === 'travertine' ? 'walnut' : 'travertine';
                             setFinishVariant(next);
                             canvasRef.current?.setFinishVariant(next);
                           }}
-                          aria-label={`Material Finish: ${finishVariant === 'travertine' ? 'Travertine' : 'Concrete'}`}
-                          title={`Material Finish: ${finishVariant === 'travertine' ? 'Travertine' : 'Concrete'}`}
-                          className={`inline-flex items-center justify-center h-9 px-2.5 rounded-xl border text-[11px] font-mono transition-all duration-300 ease-out cursor-pointer whitespace-nowrap shrink-0 ${
-                            activeDockControl === 'finish'
-                              ? 'border-cyan-400/70 bg-cyan-950/55 text-cyan-200 shadow-[0_0_18px_-6px_rgba(34,211,238,0.6)]'
-                              : 'border-white/15 bg-[#101829]/80 hover:border-cyan-400/50 text-[#D6DADF] hover:text-white'
+                          aria-label={`Finish: ${
+                            finishVariant === 'travertine' ? 'Travertine' : 'Concrete'
                           }`}
+                          title={finishVariant === 'travertine' ? 'Travertine' : 'Concrete'}
+                          className={glassDockBtnClass(activeDockControl === 'finish')}
                         >
                           <Palette className="w-4 h-4 shrink-0" />
-                          <span
-                            className={`hidden sm:inline-block overflow-hidden whitespace-nowrap truncate transition-all duration-300 ease-out ${
-                              activeDockControl === 'finish'
-                                ? 'max-w-[120px] md:max-w-[140px] opacity-100 ml-1.5'
-                                : 'max-w-0 opacity-0 ml-0'
-                            }`}
-                          >
+                          <span className={glassDockLabelClass}>
                             {finishVariant === 'travertine' ? 'Travertine' : 'Concrete'}
                           </span>
                         </button>
@@ -2167,200 +2174,125 @@ export default function LiveXRWorldDashboard({
                     )}
 
                     {isARActive ? (
-                      <div
-                        role="group"
-                        aria-label="Tabletop AR scale mode"
-                        className="inline-flex items-center p-0.5 rounded-lg border border-cyan-400/40 bg-[#101829]/80 gap-0.5 shrink-0"
-                      >
+                      <>
                         <button
                           type="button"
-                          onClick={() => setArScaleMode('tabletop')}
+                          onClick={() => {
+                            onUserInteract?.();
+                            setArScaleMode('tabletop');
+                          }}
                           aria-pressed={arScaleMode === 'tabletop'}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                            arScaleMode === 'tabletop'
-                              ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/60 font-semibold'
-                              : 'text-[#929BA4] hover:text-white border border-transparent'
-                          }`}
+                          aria-label="1:50 Tabletop Scale"
+                          title="1:50 Tabletop"
+                          className={glassDockBtnClass(arScaleMode === 'tabletop')}
                         >
-                          <Box className="w-3 h-3" />
-                          <span>1:50 Tabletop</span>
+                          <Box className="w-4 h-4 shrink-0" />
+                          <span className={glassDockLabelClass}>1:50 Tabletop</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => setArScaleMode('full-scale')}
+                          onClick={() => {
+                            onUserInteract?.();
+                            setArScaleMode('full-scale');
+                          }}
                           aria-pressed={arScaleMode === 'full-scale'}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                            arScaleMode === 'full-scale'
-                              ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/60 font-semibold'
-                              : 'text-[#929BA4] hover:text-white border border-transparent'
-                          }`}
+                          aria-label="1:1 Full Scale"
+                          title="1:1 Full Scale"
+                          className={glassDockBtnClass(arScaleMode === 'full-scale')}
                         >
-                          <Maximize className="w-3 h-3" />
-                          <span>1:1 Full Scale</span>
+                          <Maximize className="w-4 h-4 shrink-0" />
+                          <span className={glassDockLabelClass}>1:1 Full Scale</span>
                         </button>
-                      </div>
-                    ) : activeService === 'virtual-tour' && (
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      </>
+                    ) : (
+                      activeService === 'virtual-tour' && (
                         <button
                           type="button"
-                          onClick={handleToggleGyro}
+                          onClick={() => {
+                            onUserInteract?.();
+                            void handleToggleGyro();
+                          }}
                           aria-pressed={gyroEnabled}
-                          title="Toggle Device Gyroscope 360° Look"
-                          className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
-                            gyroEnabled
-                              ? 'border-cyan-400/60 bg-cyan-950/55 text-cyan-200 font-semibold'
-                              : 'border-white/10 bg-[#101829]/80 text-[#929BA4] hover:text-white'
-                          }`}
+                          aria-label="Toggle Gyroscope 360° Look"
+                          title={gyroEnabled ? 'Gyro On' : 'Gyro 360°'}
+                          className={glassDockBtnClass(gyroEnabled)}
                         >
-                          <RotateCw className="w-4 h-4" />
-                          <span>{gyroEnabled ? 'Gyro On' : 'Gyro 360°'}</span>
+                          <RotateCw className="w-4 h-4 shrink-0" />
+                          <span className={glassDockLabelClass}>
+                            {gyroEnabled ? 'Gyro On' : 'Gyro 360°'}
+                          </span>
                         </button>
-                      </div>
+                      )
                     )}
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {!isStudioPreview && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={handleZoomIn}
-                            aria-label="Zoom in"
-                            title="Zoom In"
-                            className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 bg-[#101829]/80 hover:border-cyan-400/60 text-[#D6DADF] hover:text-white transition-colors cursor-pointer shrink-0"
-                          >
-                            <Plus className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleZoomOut}
-                            aria-label="Zoom out"
-                            title="Zoom Out"
-                            className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 bg-[#101829]/80 hover:border-cyan-400/60 text-[#D6DADF] hover:text-white transition-colors cursor-pointer shrink-0"
-                          >
-                            <Minus className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveDockControl('reset');
-                              handleRecenter();
-                            }}
-                            aria-label="Reset View"
-                            title="Reset View"
-                            className={`inline-flex items-center justify-center h-9 px-2.5 rounded-xl border text-[11px] font-mono transition-all duration-300 ease-out cursor-pointer whitespace-nowrap shrink-0 ${
-                              activeDockControl === 'reset'
-                                ? 'border-cyan-400/70 bg-cyan-950/55 text-cyan-200 shadow-[0_0_18px_-6px_rgba(34,211,238,0.6)]'
-                                : 'border-white/15 bg-[#101829]/80 hover:border-cyan-400/50 text-[#D6DADF] hover:text-white'
-                            }`}
-                          >
-                            <RotateCcw className="w-4 h-4 shrink-0" />
-                            <span
-                              className={`hidden sm:inline-block overflow-hidden whitespace-nowrap truncate transition-all duration-300 ease-out ${
-                                activeDockControl === 'reset'
-                                  ? 'max-w-[90px] opacity-100 ml-1.5'
-                                  : 'max-w-0 opacity-0 ml-0'
-                              }`}
-                            >
-                              Reset
-                            </span>
-                          </button>
-                        </>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveDockControl('fullscreen');
-                          handleToggleFullscreen();
-                        }}
-                        aria-label={isFullscreen ? 'Exit Full-Screen' : 'Full-Screen'}
-                        title={isFullscreen ? 'Exit Full-Screen' : 'Full-Screen'}
-                        className={`inline-flex items-center justify-center h-9 px-2.5 rounded-xl border text-[11px] font-mono transition-all duration-300 ease-out cursor-pointer whitespace-nowrap shrink-0 ${
-                          isFullscreen || activeDockControl === 'fullscreen'
-                            ? 'border-cyan-400/70 bg-cyan-950/55 text-cyan-200 shadow-[0_0_18px_-6px_rgba(34,211,238,0.6)]'
-                            : 'border-white/15 bg-[#101829]/80 hover:border-cyan-400/50 text-[#D6DADF] hover:text-white'
-                        }`}
-                      >
-                        {isFullscreen ? <Minimize2 className="w-4 h-4 shrink-0" /> : <Maximize2 className="w-4 h-4 shrink-0" />}
-                        <span
-                          className={`hidden sm:inline-block overflow-hidden whitespace-nowrap truncate transition-all duration-300 ease-out ${
-                            isFullscreen || activeDockControl === 'fullscreen'
-                              ? 'max-w-[110px] opacity-100 ml-1.5'
-                              : 'max-w-0 opacity-0 ml-0'
-                          }`}
+                    {!isStudioPreview && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUserInteract?.();
+                            handleZoomIn();
+                          }}
+                          aria-label="Zoom In"
+                          title="Zoom In"
+                          className={glassDockBtnClass(false)}
                         >
-                          {isFullscreen ? 'Exit' : 'Full-Screen'}
-                        </span>
-                      </button>
-                    </div>
+                          <Plus className="w-4 h-4 shrink-0" />
+                          <span className={glassDockLabelClass}>Zoom In</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUserInteract?.();
+                            handleZoomOut();
+                          }}
+                          aria-label="Zoom Out"
+                          title="Zoom Out"
+                          className={glassDockBtnClass(false)}
+                        >
+                          <Minus className="w-4 h-4 shrink-0" />
+                          <span className={glassDockLabelClass}>Zoom Out</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUserInteract?.();
+                            setActiveDockControl('reset');
+                            handleRecenter();
+                          }}
+                          aria-label="Reset View"
+                          title="Reset View"
+                          className={glassDockBtnClass(activeDockControl === 'reset')}
+                        >
+                          <RotateCcw className="w-4 h-4 shrink-0" />
+                          <span className={glassDockLabelClass}>Reset View</span>
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUserInteract?.();
+                        setActiveDockControl('fullscreen');
+                        void handleToggleFullscreen();
+                      }}
+                      aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      className={glassDockBtnClass(isFullscreen)}
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <Maximize2 className="w-4 h-4 shrink-0" />
+                      )}
+                      <span className={glassDockLabelClass}>
+                        {isFullscreen ? 'Exit' : 'Fullscreen'}
+                      </span>
+                    </button>
                   </div>
                 </div>
               )}
-            </div>
-          </div>
-
-          {/* Mobile & Tablet Spatial Action Bar: Touch Hints + Dedicated AR (USDZ/QuickLook) & VR (WebXR/Cardboard) */}
-          <div className="lg:hidden px-4 py-3 border-t border-white/10 bg-[#0c1220] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <span className="text-[11px] font-mono text-[#929BA4]">
-              {isVRMode
-                ? '1-finger look 360° · Pinch FOV · Double-tap floor to teleport'
-                : activeService === 'virtual-tour'
-                ? '1-finger look 360° · Pinch zoom · Tap hotspots or Gyro'
-                : '1-finger orbit · Pinch zoom · 2-finger pan'}
-            </span>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {isIOSNativeAR ? (
-                <a
-                  rel="ar"
-                  href={activeUsdzPath}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#63D7E8] text-[#090d16] text-[11px] font-mono font-bold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/images/viztr/xr-webar.jpg"
-                    alt="Apple AR Quick Look"
-                    width={16}
-                    height={16}
-                    referrerPolicy="no-referrer"
-                    className="w-4 h-4 rounded object-cover shrink-0"
-                  />
-                  <span>Launch Tabletop AR</span>
-                </a>
-              ) : arPlatform.isAndroid ? (
-                <a
-                  href={ANDROID_SCENE_VIEWER_INTENT_URL}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#63D7E8] text-[#090d16] text-[11px] font-mono font-bold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>Launch AR (Scene Viewer)</span>
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => openActiveQR(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-950/60 border border-cyan-400/50 text-[11px] font-mono font-semibold text-cyan-300 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>Launch Tabletop AR</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isVRMode) {
-                    setInViewport(true);
-                    onSelectService('virtual-reality');
-                  } else {
-                    handleRequestVRSession();
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 text-[#090d16] text-[11px] font-mono font-bold cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Glasses className="w-3.5 h-3.5" />
-                <span>Enter WebXR / Cardboard VR</span>
-              </button>
             </div>
           </div>
         </motion.div>

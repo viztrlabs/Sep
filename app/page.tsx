@@ -1,89 +1,60 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { motion } from 'motion/react';
 import {
   ArrowRight,
   ArrowUpRight,
+  Box,
   Compass,
   Eye,
-  QrCode,
+  FileText,
   Layers,
+  QrCode,
+  Send,
   ShieldCheck,
-  Star,
+  Sparkles,
+  SunMedium,
+  X,
 } from 'lucide-react';
 import SpatialMediaCard from '@/components/ui/SpatialMediaCard';
-import CMSBuilderBlocks from '@/components/site/CMSBuilderBlocks';
-import FullScreenMediaHero from '@/components/landing/FullScreenMediaHero';
+import FullScreenMediaHero, { HERO_SLIDES } from '@/components/landing/FullScreenMediaHero';
 import ServiceTickerStrip, { type UnifiedServiceMode } from '@/components/landing/ServiceTickerStrip';
 import LiveXRWorldDashboard from '@/components/landing/LiveXRWorldDashboard';
 import FeaturedSpatialShowcaseCard from '@/components/landing/FeaturedSpatialShowcaseCard';
-import ClayVsFinalSlider from '@/components/landing/ClayVsFinalSlider';
 import MilestoneTrackerPreview from '@/components/landing/MilestoneTrackerPreview';
 import SpatialQRPopover, { type SpatialQRTarget } from '@/components/landing/SpatialQRPopover';
 import IndustrySolutionsSection from '@/components/landing/IndustrySolutionsSection';
+import SynchronizedServiceShowcase from '@/components/landing/SynchronizedServiceShowcase';
 import { PROCESS_STAGES } from '@/data/viztr-catalog';
 import { portfolioProjects, type PortfolioProject } from '@/data/portfolio';
 import { useAppStore } from '@/lib/store';
 import { useCMSStore } from '@/lib/cms-store';
 import { ProfessionalServiceJsonLd } from '@/components/seo';
+import ArchitecturalSpatialCanvas from '@/components/landing/LazyArchitecturalSpatialCanvas';
 
-const PRODUCTION_STANDARDS = [
-  { name: '8K Spectral Stills', role: 'Print & Monograph Mastering' },
-  { name: '4K 60fps Cinema', role: 'Walkthrough Storytelling' },
-  { name: 'Interactive Web 3D', role: 'Zero-Install Browser Viewing' },
-  { name: 'Tabletop AR', role: 'Instant QR Projection' },
-  { name: '1:1 Virtual Reality', role: 'Human-Scale Immersion' },
-  { name: 'Radiance Site Capture', role: 'Photorealistic Spatial Twins' },
+const KINETIC_METRICS = [
+  {
+    title: 'Photoreal Studio',
+    detail: 'Exterior & interior still renders and guided architectural walkthroughs.',
+  },
+  {
+    title: 'Interactive 3D & AR',
+    detail: 'WebXR models, tabletop AR, virtual reality, 360° tours, and captured sites.',
+  },
+  {
+    title: 'Runs in Any Browser',
+    detail: 'Share a clean link or QR code that opens instantly on phones and desktops.',
+  },
+  {
+    title: 'Print & Cinema Grade',
+    detail: 'High-resolution visuals paired with clear, step-by-step client approvals.',
+  },
 ];
 
-interface DeliverableLinkMeta {
-  label: string;
-  format: string;
-  href: string;
-  thumbnail: string;
-  qrPath?: string;
-}
-
-function resolveTestimonialDeliverable(
-  clientName: string,
-  projectName?: string
-): DeliverableLinkMeta {
-  const key = `${clientName} ${projectName || ''}`.toLowerCase();
-  if (key.includes('amira') || key.includes('azure') || key.includes('webar')) {
-    return {
-      label: 'Azure Horizon — Tabletop AR Walkthrough',
-      format: 'Tabletop AR · Instant QR',
-      href: '/experience/monolith-facade-webar',
-      thumbnail: '/images/viztr/xr-webar.jpg',
-      qrPath: '/experience/monolith-facade-webar',
-    };
-  }
-  if (key.includes('henrik') || key.includes('nordic')) {
-    return {
-      label: 'Nordic Cliffside Pavilion — Interactive Web 3D',
-      format: '8K Stills + Interactive Web 3D',
-      href: '/experience/nordic-pavilion-webxr',
-      thumbnail: '/images/viztr/hero-pavilion.jpg',
-      qrPath: '/experience/nordic-pavilion-webxr',
-    };
-  }
-  if (key.includes('marcus') || key.includes('harbor')) {
-    return {
-      label: 'Harbor Cultural Tower — 4K Cinema Film',
-      format: '4K 60fps Walkthrough + Portal',
-      href: '/portfolio/harbor-beacon-film',
-      thumbnail: '/images/viztr/studio-animation.jpg',
-    };
-  }
-  return {
-    label: projectName ? `${projectName} — Live Case Study` : 'Featured Architectural Showcase',
-    format: 'VizTR Studio + XR World',
-    href: '/portfolio',
-    thumbnail: '/images/viztr/studio-interior.jpg',
-  };
-}
+const STAGE_ICONS = [FileText, Compass, SunMedium, Send];
 
 function resolveProjectExperiencePath(project: PortfolioProject): string {
   switch (project.serviceId) {
@@ -101,18 +72,80 @@ function resolveProjectExperiencePath(project: PortfolioProject): string {
 }
 
 export default function HomePage() {
-  const [activeServiceMode, setActiveServiceMode] = useState<UnifiedServiceMode>('webxr');
+  const [activeSlideIdx, setActiveSlideIdx] = useState(0);
+  const [activeServiceMode, setActiveServiceMode] = useState<UnifiedServiceMode>(
+    HERO_SLIDES[0].targetService
+  );
+  const [autoPlayPaused, setAutoPlayPaused] = useState(false);
   const [portfolioFilter, setPortfolioFilter] = useState<'all' | 'studio' | 'xr-world'>('all');
   const [qrTarget, setQrTarget] = useState<SpatialQRTarget | null>(null);
+  const [orbitModalProject, setOrbitModalProject] = useState<PortfolioProject | null>(null);
   const { openLightbox, openPanorama } = useAppStore();
 
-  const cmsTestimonials = useCMSStore((s) => s.testimonials);
-  const builderElements = useCMSStore((s) => s.builderElements);
   const sectionOrder = useCMSStore((s) => s.themeCustomization.sectionOrder);
 
-  const visibleTestimonials = cmsTestimonials.filter((t) => t.isVisible);
-  const hasVisibleBuilderBlocks = builderElements.some(
-    (el) => el.pageId === 'home' && el.isVisible
+  // Synchronized Hero slide <-> Service Ticker <-> Experience Dashboard auto-rotation
+  useEffect(() => {
+    if (autoPlayPaused) return;
+    const timer = window.setInterval(() => {
+      setActiveSlideIdx((prev) => {
+        const next = (prev + 1) % HERO_SLIDES.length;
+        setActiveServiceMode(HERO_SLIDES[next].targetService);
+        return next;
+      });
+    }, 6500);
+    return () => window.clearInterval(timer);
+  }, [autoPlayPaused]);
+
+  // Escape closes 3D orbit popup dialog
+  useEffect(() => {
+    if (!orbitModalProject) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOrbitModalProject(null);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [orbitModalProject]);
+
+  const handlePauseAutoPlay = useCallback(() => {
+    setAutoPlayPaused(true);
+  }, []);
+
+  const handleSelectHeroSlide = useCallback((idx: number) => {
+    const normalized = ((idx % HERO_SLIDES.length) + HERO_SLIDES.length) % HERO_SLIDES.length;
+    setAutoPlayPaused(true);
+    setActiveSlideIdx(normalized);
+    setActiveServiceMode(HERO_SLIDES[normalized].targetService);
+  }, []);
+
+  const syncServiceAndHero = useCallback((serviceId: UnifiedServiceMode) => {
+    setActiveServiceMode(serviceId);
+    const matchingSlide = HERO_SLIDES.findIndex((slide) => slide.targetService === serviceId);
+    if (matchingSlide >= 0) {
+      setActiveSlideIdx(matchingSlide);
+    }
+  }, []);
+
+  const handleSelectTickerService = useCallback(
+    (serviceId: UnifiedServiceMode) => {
+      setAutoPlayPaused(true);
+      syncServiceAndHero(serviceId);
+      const dashboardEl = document.getElementById('xr-world-dashboard');
+      if (dashboardEl) {
+        dashboardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    },
+    [syncServiceAndHero]
+  );
+
+  const handleDashboardSelectService = useCallback(
+    (serviceId: UnifiedServiceMode) => {
+      setAutoPlayPaused(true);
+      syncServiceAndHero(serviceId);
+    },
+    [syncServiceAndHero]
   );
 
   // Select 1 featured interactive spatial project + complementary commissions for balanced 3-col layout
@@ -134,22 +167,18 @@ export default function HomePage() {
     .filter((p) => p.id !== primaryShowcaseProject?.id)
     .slice(0, 4);
 
-  const handleSelectTickerService = (serviceId: UnifiedServiceMode) => {
-    setActiveServiceMode(serviceId);
-    const dashboardEl = document.getElementById('xr-world-dashboard');
-    if (dashboardEl) {
-      dashboardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
   const renderSection = (id: string) => {
     switch (id) {
       case 'hero':
         return (
           <React.Fragment key="hero">
             <FullScreenMediaHero
+              activeSlideIdx={activeSlideIdx}
+              onSelectSlideIdx={handleSelectHeroSlide}
+              paused={autoPlayPaused}
+              onTogglePause={() => setAutoPlayPaused((p) => !p)}
               onLaunchXRDashboard={(targetService) =>
-                handleSelectTickerService(targetService || 'webxr')
+                handleSelectTickerService(targetService || activeServiceMode)
               }
             />
             <ServiceTickerStrip
@@ -158,8 +187,9 @@ export default function HomePage() {
             />
             <LiveXRWorldDashboard
               activeService={activeServiceMode}
-              onSelectService={setActiveServiceMode}
+              onSelectService={handleDashboardSelectService}
               onOpenQR={setQrTarget}
+              onUserInteract={handlePauseAutoPlay}
             />
           </React.Fragment>
         );
@@ -170,94 +200,55 @@ export default function HomePage() {
             key="proof-strip"
             className="border-b border-[var(--vz-border)] bg-[var(--vz-bg-surface)]"
           >
-            {/* 4-Column Capability Metrics */}
-            <div className="vz-container py-8 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
-              <div>
-                <div className="font-mono text-2xl font-semibold text-[var(--vz-text-primary)] tabular-nums">
-                  VizTR Studio
-                </div>
-                <p className="text-xs sm:text-sm text-[var(--vz-text-secondary)] mt-1">
-                  Exterior &amp; Interior Stills and Architectural Cinema Walkthroughs
-                </p>
-              </div>
-              <div>
-                <div className="font-mono text-2xl font-semibold text-[var(--vz-text-primary)] tabular-nums">
-                  Spatial Formats
-                </div>
-                <p className="text-xs sm:text-sm text-[var(--vz-text-secondary)] mt-1">
-                  WebXR, Tabletop AR, Virtual Reality, Virtual Tour &amp; VizSplat
-                </p>
-              </div>
-              <div>
-                <div className="font-mono text-2xl font-semibold text-[var(--vz-text-primary)] tabular-nums">
-                  Zero Install
-                </div>
-                <p className="text-xs sm:text-sm text-[var(--vz-text-secondary)] mt-1">
-                  Instant browser &amp; QR launch across mobile &amp; desktop
-                </p>
-              </div>
-              <div>
-                <div className="font-mono text-2xl font-semibold text-[var(--vz-text-primary)] tabular-nums">
-                  8K · 4K 60fps
-                </div>
-                <p className="text-xs sm:text-sm text-[var(--vz-text-secondary)] mt-1">
-                  Physically calibrated studio mastering &amp; client portal
-                </p>
-              </div>
-            </div>
-
-            {/* Subtle Monochrome Industry & Deliverable Standards Bar */}
-            <div className="border-t border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]/55">
-              <div className="vz-container py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="text-xs font-mono text-[var(--vz-text-tertiary)] whitespace-nowrap shrink-0">
-                  Studio &amp; Spatial Deliverables
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap items-center gap-x-7 gap-y-2.5">
-                  {PRODUCTION_STANDARDS.map((std, idx) => (
-                    <div key={std.name} className="flex items-center gap-2.5">
-                      {idx > 0 && (
-                        <span
-                          className="hidden lg:inline text-[var(--vz-border-strong)] select-none"
-                          aria-hidden="true"
-                        >
-                          ·
-                        </span>
-                      )}
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="font-display text-xs sm:text-[13px] font-bold tracking-tight text-[var(--vz-text-secondary)]">
-                          {std.name}
-                        </span>
-                        <span className="text-[11px] font-mono text-[var(--vz-text-tertiary)] hidden xl:inline">
-                          / {std.role}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            {/* Section 4: Kinetic Text Capability Metrics (Section 5 secondary ticker bar removed) */}
+            <div className="vz-container py-10 sm:py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+              {KINETIC_METRICS.map((metric, idx) => (
+                <motion.div
+                  key={metric.title}
+                  initial={{ opacity: 0, y: 18 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.25 }}
+                  transition={{
+                    duration: 0.55,
+                    delay: idx * 0.08,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
+                  className="space-y-1.5"
+                >
+                  <div className="font-display text-xl sm:text-2xl font-bold text-[var(--vz-text-primary)] tracking-tight">
+                    {metric.title}
+                  </div>
+                  <p className="text-xs sm:text-sm text-[var(--vz-text-secondary)] leading-relaxed">
+                    {metric.detail}
+                  </p>
+                </motion.div>
+              ))}
             </div>
           </section>
         );
+
+      case 'service-showcase':
+        return <SynchronizedServiceShowcase key="service-showcase" />;
 
       case 'portfolio':
         return (
           <section
             key="portfolio"
             id="portfolio-section"
-            className="py-20 sm:py-28 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)] scroll-mt-32 sm:scroll-mt-36"
+            className="py-20 sm:py-28 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)] scroll-mt-24"
           >
-            <div className="vz-container space-y-10">
+            <div className="vz-container space-y-12">
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
                 <div className="space-y-3 max-w-2xl">
                   <div className="text-sm font-semibold text-[var(--vz-accent)]">
-                    Selected Portfolio &amp; Live Spatial Hooks
+                    Selected Work
                   </div>
                   <h2 className="font-display vz-section-title font-bold text-[var(--vz-text-primary)]">
-                    Recent Architectural &amp; Spatial Commissions
+                    Recent Architectural &amp; Interactive Projects
                   </h2>
                   <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
-                    Orbit interactive 3D architecture directly in-card, scan desktop-to-mobile WebAR
-                    QR codes without app downloads, or inspect our clay-to-final 8K lighting craft.
+                    Explore our latest residential, hospitality, and landmark commissions—complete
+                    with live 3D previews and instant phone QR links.
                   </p>
                 </div>
 
@@ -300,13 +291,14 @@ export default function HomePage() {
                 </div>
               </div>
 
-              {/* Balanced Portfolio Grid with Embedded 3D Showcase + Desktop-to-Mobile QR Hooks */}
+              {/* Balanced Portfolio Grid with Clean Card 1 + Interactive 3D Pop-Up Hook */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {primaryShowcaseProject && (
                   <FeaturedSpatialShowcaseCard
                     project={primaryShowcaseProject}
                     experiencePath={resolveProjectExperiencePath(primaryShowcaseProject)}
                     onOpenQR={setQrTarget}
+                    onLaunchOrbitPopup={(project) => setOrbitModalProject(project)}
                   />
                 )}
 
@@ -334,7 +326,7 @@ export default function HomePage() {
                               onClick: () =>
                                 setQrTarget({
                                   title: `${project.title} — Mobile ${project.categoryLabel}`,
-                                  subtitle: `Scan on iOS or Android to launch ${project.title} in your browser without app downloads.`,
+                                  subtitle: `Scan on your phone to preview ${project.title} directly in your browser without downloading an app.`,
                                   experiencePath: expPath,
                                   formatLabel: project.categoryLabel,
                                 }),
@@ -364,21 +356,41 @@ export default function HomePage() {
                 })}
               </div>
 
-              {/* Interactive Clay vs Final 8K Ray-Traced Lighting Slider */}
-              <div className="pt-4">
-                <ClayVsFinalSlider />
-              </div>
-            </div>
-          </section>
-        );
+              {/* Section 7: Full-Bleed Architectural Showreel Video Player */}
+              <div className="pt-4 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-mono text-[var(--vz-accent)] font-semibold">
+                      Studio &amp; Walkthrough Showreel
+                    </div>
+                    <h3 className="font-display text-xl sm:text-2xl font-bold text-[var(--vz-text-primary)] mt-1">
+                      Light, Motion &amp; Spatial Depth in Action
+                    </h3>
+                  </div>
+                  <Link
+                    href="/studio/walkthrough-animation"
+                    prefetch={false}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap"
+                  >
+                    <span>Explore Architectural Walkthroughs</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
 
-      case 'custom-blocks':
-        if (!hasVisibleBuilderBlocks) return null;
-        return (
-          <section key="custom-blocks" id="custom-blocks" className="py-16 sm:py-24">
-            <div className="vz-container">
-              <div className="rounded-2xl border border-[var(--vz-border)] bg-[var(--vz-bg-surface)] p-8 sm:p-12">
-                <CMSBuilderBlocks pageId="home" />
+                <div
+                  id="home-showreel-player"
+                  className="relative w-full aspect-video rounded-2xl overflow-hidden bg-[#090d16]"
+                >
+                  <iframe
+                    src="https://www.youtube-nocookie.com/embed/p7Dk96h7irM?enablejsapi=1&rel=0&modestbranding=1&playsinline=1"
+                    title="VizTR Studio Architectural Walkthrough Showreel"
+                    className="w-full h-full aspect-video rounded-2xl border border-white/10"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    loading="lazy"
+                  />
+                </div>
               </div>
             </div>
           </section>
@@ -389,22 +401,21 @@ export default function HomePage() {
           <section
             key="platform-process"
             id="process-section"
-            className="py-20 sm:py-28 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)] scroll-mt-32 sm:scroll-mt-36"
+            className="py-20 sm:py-28 bg-[var(--vz-bg-surface)] border-y border-[var(--vz-border)] scroll-mt-24"
           >
             <div className="vz-container space-y-12">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
                 <div className="lg:col-span-5 flex flex-col justify-between space-y-6">
                   <div className="space-y-4">
                     <div className="text-sm font-semibold text-[var(--vz-accent)]">
-                      One Platform, End-to-End Delivery
+                      One Clear Workflow
                     </div>
                     <h2 className="font-display vz-section-title font-bold text-[var(--vz-text-primary)]">
-                      From Private Client Review to Branded Public Experience URL
+                      From Private Reviews to Your Shareable Project Link
                     </h2>
                     <p className="text-base text-[var(--vz-text-secondary)] leading-relaxed">
-                      Every VizTR commission runs through our centralized platform: private
-                      milestone tracking, revision approvals, versioned spatial publishing, and
-                      instant QR distribution.
+                      Every project moves through one easy-to-follow workspace: clear timelines,
+                      visual review rounds, approved 3D publishing, and instant QR sharing.
                     </p>
                   </div>
 
@@ -413,11 +424,11 @@ export default function HomePage() {
                       <QrCode className="w-5 h-5 text-[var(--vz-accent)] mt-0.5 shrink-0" />
                       <div>
                         <h3 className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
-                          Branded Experience Hub &amp; Print QR
+                          Branded Project Link &amp; Print QR
                         </h3>
                         <p className="text-sm text-[var(--vz-text-secondary)] mt-0.5">
-                          Switch seamlessly between published Interactive 3D, Tabletop AR, Virtual
-                          Reality, Virtual Tour, and Radiance Capture modules from one URL.
+                          Let buyers switch cleanly between 3D models, tabletop AR, virtual reality,
+                          and 360° room tours from one web address.
                         </p>
                       </div>
                     </div>
@@ -425,11 +436,11 @@ export default function HomePage() {
                       <Layers className="w-5 h-5 text-[var(--vz-accent)] mt-0.5 shrink-0" />
                       <div>
                         <h3 className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
-                          Role-Scoped Client &amp; Production Workspaces
+                          Dedicated Team &amp; Client Portals
                         </h3>
                         <p className="text-sm text-[var(--vz-text-secondary)] mt-0.5">
-                          Dedicated portals for clients, creators, and project managers with signed
-                          private asset delivery.
+                          Keep architects, marketers, and stakeholders aligned with organized review
+                          links and fast file downloads.
                         </p>
                       </div>
                     </div>
@@ -437,11 +448,11 @@ export default function HomePage() {
                       <ShieldCheck className="w-5 h-5 text-[var(--vz-accent)] mt-0.5 shrink-0" />
                       <div>
                         <h3 className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
-                          Private Drafts, Verified Public Publishing
+                          Private Drafts Until You Sign Off
                         </h3>
                         <p className="text-sm text-[var(--vz-text-secondary)] mt-0.5">
-                          Unapproved work stays private until your team signs off and publishes a
-                          versioned snapshot.
+                          Work-in-progress stays completely private until your team approves the
+                          final version for public launch.
                         </p>
                       </div>
                     </div>
@@ -461,67 +472,102 @@ export default function HomePage() {
                       prefetch={false}
                       className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-sm font-semibold text-[var(--vz-text-primary)] transition-colors whitespace-nowrap"
                     >
-                      <span>Platform Architecture</span>
+                      <span>Explore Technology</span>
                     </Link>
                   </div>
                 </div>
 
                 <div className="lg:col-span-7">
                   <SpatialMediaCard
-                    kicker="Public Experience Delivery"
-                    meta={['Branded URL', 'QR Code', 'Multi-Service Switcher']}
+                    kicker="Share Interactive Spaces"
+                    meta={['Branded Link', 'Print QR', 'Instant Switching']}
                     title="Share Unbuilt Spaces in One Click"
-                    subtitle="Launch Interactive 3D, Tabletop AR, Virtual Reality, 360° Virtual Tours, and Radiance Captures directly from any browser with automatic device fallbacks."
+                    subtitle="Let clients explore interactive 3D models, tabletop AR, virtual reality, and 360° room tours right inside any browser."
                     image="/images/viztr/xr-webar.jpg"
                     href="/xr-world"
-                    actionLabel="Explore Spatial Delivery"
+                    actionLabel="Explore XR World"
                     aspectClass="aspect-[16/11] lg:aspect-auto lg:min-h-[460px]"
                     secondaryAction={{
                       label: 'Test Mobile QR',
                       icon: <QrCode className="w-3.5 h-3.5" />,
                       onClick: () =>
                         setQrTarget({
-                          title: 'Monolith Cultural Tower — Scale WebAR',
+                          title: 'Monolith Cultural Tower — Mobile AR',
                           subtitle:
-                            'Scan with any mobile camera to launch surface-anchored WebAR tabletop placement.',
+                            'Scan with any phone camera to project a scale architectural model onto your table.',
                           experiencePath: '/experience/monolith-facade-webar',
-                          formatLabel: 'WebAR Quick Look',
+                          formatLabel: 'Mobile AR Quick Look',
                         }),
                     }}
                   />
                 </div>
               </div>
 
-              <div className="pt-8 border-t border-[var(--vz-border)]">
-                <div className="flex items-center justify-between gap-4 mb-8">
-                  <h3 className="font-display text-xl sm:text-2xl font-bold text-[var(--vz-text-primary)]">
-                    How We Deliver Every Commission
-                  </h3>
+              {/* Section 10: Upgraded 4-Step Process Cards */}
+              <div className="pt-10 border-t border-[var(--vz-border)]">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+                  <div className="space-y-1">
+                    <div className="text-xs font-mono text-[var(--vz-accent)] font-semibold">
+                      Step-by-Step Delivery
+                    </div>
+                    <h3 className="font-display text-2xl sm:text-3xl font-bold text-[var(--vz-text-primary)]">
+                      How We Deliver Every Commission
+                    </h3>
+                  </div>
                   <Link
                     href="/process"
                     prefetch={false}
-                    className="text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap"
+                    className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--vz-accent)] hover:underline whitespace-nowrap"
                   >
-                    Full Process →
+                    <span>See Full Process</span>
+                    <ArrowRight className="w-4 h-4" />
                   </Link>
                 </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {PROCESS_STAGES.map((stage) => (
-                    <div
-                      key={stage.step}
-                      className="p-6 rounded-xl bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] space-y-3"
-                    >
-                      <div className="flex items-center justify-between text-xs font-mono text-[var(--vz-text-secondary)]">
-                        <span className="text-[var(--vz-accent)] font-semibold">{stage.duration}</span>
+                  {PROCESS_STAGES.map((stage, idx) => {
+                    const StageIcon = STAGE_ICONS[idx % STAGE_ICONS.length];
+                    return (
+                      <div
+                        key={stage.step}
+                        className="group p-6 rounded-2xl bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] hover:border-[var(--vz-accent)]/60 transition-colors flex flex-col justify-between gap-5"
+                      >
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] text-[var(--vz-accent)]">
+                              <StageIcon className="w-4 h-4" />
+                            </span>
+                            <div className="text-right">
+                              <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+                                Step {stage.step}
+                              </div>
+                              <div className="text-xs font-mono text-[var(--vz-accent)] font-semibold">
+                                {stage.duration}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <h4 className="font-display text-base font-bold text-[var(--vz-text-primary)] leading-snug">
+                              {stage.title}
+                            </h4>
+                            <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">
+                              {stage.summary}
+                            </p>
+                          </div>
+                        </div>
+
+                        <ul className="pt-3 border-t border-[var(--vz-border)] space-y-1.5 text-xs text-[var(--vz-text-tertiary)]">
+                          {stage.outputs.map((output) => (
+                            <li key={output} className="flex items-center gap-2">
+                              <Sparkles className="w-3 h-3 text-[var(--vz-accent)] shrink-0" />
+                              <span>{output}</span>
+                            </li>
+                          ))}
+                        </ul>
                       </div>
-                      <h4 className="font-display text-base font-bold text-[var(--vz-text-primary)]">
-                        {stage.title}
-                      </h4>
-                      <p className="text-sm text-[var(--vz-text-secondary)] leading-relaxed">
-                        {stage.summary}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -532,170 +578,71 @@ export default function HomePage() {
         return <IndustrySolutionsSection key="industry-solutions" />;
 
       case 'testimonials':
-        if (visibleTestimonials.length === 0) return null;
-        return (
-          <section key="testimonials" className="py-20 sm:py-24">
-            <div className="vz-container space-y-10">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-                <div className="max-w-2xl space-y-2.5">
-                  <div className="text-sm font-semibold text-[var(--vz-accent)]">
-                    Client Perspectives &amp; Verified Deliverables
-                  </div>
-                  <h2 className="font-display vz-section-title font-bold text-[var(--vz-text-primary)]">
-                    Trusted by Architects &amp; Real Estate Developers
-                  </h2>
-                </div>
-                <span className="text-xs font-mono text-[var(--vz-text-tertiary)]">
-                  Click any linked deliverable to inspect the live build
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {visibleTestimonials.map((item) => {
-                  const deliverable = resolveTestimonialDeliverable(item.clientName, item.project);
-                  return (
-                    <blockquote
-                      key={item.id}
-                      className="p-7 rounded-2xl bg-[var(--vz-bg-surface)] border border-[var(--vz-border)] flex flex-col justify-between gap-6"
-                    >
-                      <div className="space-y-4">
-                        <div className="flex items-center gap-1 text-[var(--vz-accent)]">
-                          {Array.from({ length: Math.max(1, Math.min(5, item.rating)) }).map(
-                            (_, idx) => (
-                              <Star key={idx} className="w-3.5 h-3.5 fill-current" />
-                            )
-                          )}
-                        </div>
-                        <p className="text-sm sm:text-[15px] text-[var(--vz-text-primary)] leading-relaxed">
-                          &ldquo;{item.quote}&rdquo;
-                        </p>
-                      </div>
-
-                      <div className="space-y-4">
-                        {/* Deliverable Micro-Preview Link */}
-                        <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--vz-bg-canvas)] border border-[var(--vz-border)] hover:border-[var(--vz-accent)] transition-colors group">
-                          <Link
-                            href={deliverable.href}
-                            prefetch={false}
-                            className="flex items-center gap-3 flex-1 min-w-0"
-                          >
-                            <div className="relative w-14 h-11 rounded-lg overflow-hidden shrink-0 bg-[#101316]">
-                              <Image
-                                src={deliverable.thumbnail}
-                                alt={deliverable.label}
-                                fill
-                                sizes="64px"
-                                referrerPolicy="no-referrer"
-                                className="object-cover"
-                              />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-semibold text-[var(--vz-text-primary)] group-hover:text-[var(--vz-accent)] transition-colors truncate">
-                                {deliverable.label}
-                              </div>
-                              <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)] truncate">
-                                {deliverable.format}
-                              </div>
-                            </div>
-                            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--vz-accent)] shrink-0" />
-                          </Link>
-                        </div>
-
-                        <footer className="pt-3 border-t border-[var(--vz-border)] flex items-end justify-between gap-2">
-                          <div>
-                            <div className="font-display text-sm font-bold text-[var(--vz-text-primary)]">
-                              {item.clientName}
-                            </div>
-                            <div className="text-xs text-[var(--vz-text-secondary)] mt-0.5">
-                              {item.role}, {item.company}
-                            </div>
-                          </div>
-                          {deliverable.qrPath && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setQrTarget({
-                                  title: deliverable.label,
-                                  subtitle: `Scan on mobile to experience the deliverable commissioned by ${item.company}.`,
-                                  experiencePath: deliverable.qrPath!,
-                                  formatLabel: deliverable.format,
-                                })
-                              }
-                              aria-label={`Open mobile QR code for ${deliverable.label}`}
-                              title="Scan Mobile AR/XR QR"
-                              className="p-2 rounded-lg border border-[var(--vz-border)] hover:border-[var(--vz-accent)] text-[var(--vz-text-secondary)] hover:text-[var(--vz-accent)] transition-colors cursor-pointer shrink-0"
-                            >
-                              <QrCode className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </footer>
-                      </div>
-                    </blockquote>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        );
+        // Section 8 intentionally hidden on homepage
+        return null;
 
       case 'track-project':
         return <MilestoneTrackerPreview key="track-project" />;
 
       case 'final-cta':
         return (
-          <section key="final-cta" id="quote-brief" className="py-20 sm:py-24 scroll-mt-32 sm:scroll-mt-36">
-            <div className="vz-container">
+          /* Section 13: Full-bleed edge-to-edge architectural CTA band */
+          <section
+            key="final-cta"
+            id="quote-brief"
+            className="relative w-full overflow-hidden bg-[#101316] text-[#F3F0E9] py-24 sm:py-32 scroll-mt-24"
+          >
+            <div className="absolute inset-0 z-0">
+              <Image
+                src="/images/viztr/studio-animation.jpg"
+                alt="Architectural twilight tower commission"
+                fill
+                sizes="100vw"
+                referrerPolicy="no-referrer"
+                className="object-cover object-center opacity-45"
+              />
               <div
-                className="relative overflow-hidden rounded-2xl border bg-[#101316] text-[#F3F0E9] p-10 sm:p-16 transition-all duration-500"
-              >
-                <div className="absolute inset-0 z-0">
-                  <Image
-                    src="/images/viztr/studio-animation.jpg"
-                    alt="Architectural twilight tower commission"
-                    fill
-                    sizes="100vw"
-                    referrerPolicy="no-referrer"
-                    className="object-cover object-center opacity-35"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-r from-[#101316]/95 via-[#101316]/80 to-[#101316]/60" />
-                </div>
+                className="absolute inset-0 bg-gradient-to-r from-[#090d16]/95 via-[#090d16]/80 to-[#090d16]/50"
+                aria-hidden="true"
+              />
+            </div>
 
-                <div className="relative z-10 max-w-2xl space-y-5">
-                  <div className="text-sm font-semibold text-[#63D7E8]">
-                    Start Your Next Commission
-                  </div>
-                  <h2 className="font-display vz-section-title font-bold text-[#F3F0E9]">
-                    Bring Your Architecture to Visual &amp; Spatial Life
-                  </h2>
-                  <p className="text-base text-[#D6DADF] leading-relaxed">
-                    Send your CAD drawings, project schedule, or target XR format for an itemized
-                    proposal within 24 hours, or schedule a live architectural strategy call.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-4 pt-2">
-                    <Link
-                      href="/request-quote"
-                      prefetch={false}
-                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#101316] font-display font-bold text-sm transition-colors whitespace-nowrap"
-                    >
-                      <span>Request a Quote</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
-                    <Link
-                      href="/book-consultation"
-                      prefetch={false}
-                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-[#F3F0E9] font-display font-semibold text-sm transition-colors whitespace-nowrap"
-                    >
-                      <span>Book Consultation</span>
-                    </Link>
-                    <Link
-                      href="#custom-scope"
-                      prefetch={false}
-                      className="inline-flex items-center gap-1.5 text-sm font-medium text-[#D6DADF] hover:text-[#63D7E8] transition-colors px-2 py-2 whitespace-nowrap"
-                    >
-                      <span>Estimate Scope</span>
-                      <ArrowUpRight className="w-4 h-4" />
-                    </Link>
-                  </div>
+            <div className="vz-container relative z-10">
+              <div className="max-w-2xl space-y-5">
+                <div className="text-sm font-semibold text-[#63D7E8]">
+                  Start Your Next Project
+                </div>
+                <h2 className="font-display vz-section-title font-bold text-[#F3F0E9]">
+                  Bring Your Architecture to Life Before Construction Begins
+                </h2>
+                <p className="text-base sm:text-lg text-[#D6DADF] leading-relaxed">
+                  Send your floor plans, schedule, or desired interactive format for a clear quote
+                  within 24 hours, or book a quick call with our creative directors.
+                </p>
+                <div className="flex flex-wrap items-center gap-4 pt-2">
+                  <Link
+                    href="/request-quote"
+                    prefetch={false}
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-[#63D7E8] hover:bg-[#83E3F1] text-[#101316] font-display font-bold text-sm transition-colors whitespace-nowrap"
+                  >
+                    <span>Request a Quote</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                  <Link
+                    href="/book-consultation"
+                    prefetch={false}
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-[#F3F0E9] font-display font-semibold text-sm transition-colors whitespace-nowrap"
+                  >
+                    <span>Book Consultation</span>
+                  </Link>
+                  <Link
+                    href="/contact"
+                    prefetch={false}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-[#D6DADF] hover:text-[#63D7E8] transition-colors px-2 py-2 whitespace-nowrap"
+                  >
+                    <span>Contact Team</span>
+                    <ArrowUpRight className="w-4 h-4" />
+                  </Link>
                 </div>
               </div>
             </div>
@@ -710,12 +657,11 @@ export default function HomePage() {
   const defaultSectionIds = [
     'hero',
     'proof-strip',
+    'service-showcase',
     'portfolio',
     'industry-solutions',
-    'testimonials',
     'platform-process',
     'track-project',
-    'custom-blocks',
     'final-cta',
   ];
 
@@ -726,23 +672,22 @@ export default function HomePage() {
 
   const configuredIds = new Set((sectionOrder || []).map((s) => s.id));
   const missingDefaults = defaultSectionIds.filter((id) => !configuredIds.has(id));
-  const mergedSectionIds =
-    orderedFromCMS.length > 0 || (sectionOrder && sectionOrder.length > 0)
-      ? [...orderedFromCMS, ...missingDefaults]
-      : defaultSectionIds;
-
-  // Ensure industry-solutions sits immediately above testimonials only when not explicitly ordered in CMS
-  const activeSectionIds = (() => {
-    if (configuredIds.has('industry-solutions')) return mergedSectionIds;
-    const without = mergedSectionIds.filter((id) => id !== 'industry-solutions');
-    const testimonialsIdx = without.indexOf('testimonials');
-    if (testimonialsIdx >= 0) {
-      without.splice(testimonialsIdx, 0, 'industry-solutions');
-    } else {
-      without.push('industry-solutions');
+  let mergedSectionIds: string[];
+  if (orderedFromCMS.length > 0 || (sectionOrder && sectionOrder.length > 0)) {
+    mergedSectionIds = [...orderedFromCMS];
+    for (const id of missingDefaults) {
+      if (id === 'service-showcase') {
+        const portfolioIdx = mergedSectionIds.indexOf('portfolio');
+        if (portfolioIdx >= 0) {
+          mergedSectionIds.splice(portfolioIdx, 0, id);
+          continue;
+        }
+      }
+      mergedSectionIds.push(id);
     }
-    return without;
-  })();
+  } else {
+    mergedSectionIds = defaultSectionIds;
+  }
 
   return (
     <main
@@ -750,8 +695,62 @@ export default function HomePage() {
       className="flex-1 w-full bg-[var(--vz-bg-canvas)] text-[var(--vz-text-primary)]"
     >
       <ProfessionalServiceJsonLd />
-      {activeSectionIds.map((id) => renderSection(id))}
+      {mergedSectionIds.map((id) => renderSection(id))}
       <SpatialQRPopover target={qrTarget} onClose={() => setQrTarget(null)} />
+
+      {/* Interactive Pop-up 3D Experience Dashboard Modal for Card 1 */}
+      {orbitModalProject && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${orbitModalProject.title} Interactive 3D Orbit`}
+          onClick={() => setOrbitModalProject(null)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-5xl rounded-2xl border border-white/15 bg-[#090d16] text-[#F3F0E9] shadow-2xl overflow-hidden flex flex-col"
+          >
+            <div className="px-5 py-4 border-b border-white/10 bg-[#0c1220] flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-xs font-mono text-[#63D7E8] font-semibold">
+                  Interactive 3D Orbit · {orbitModalProject.categoryLabel}
+                </div>
+                <h3 className="font-display text-lg font-bold text-[#F3F0E9] truncate">
+                  {orbitModalProject.title}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <Link
+                  href={resolveProjectExperiencePath(orbitModalProject)}
+                  prefetch={false}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#63D7E8] text-[#090d16] text-xs font-bold hover:bg-[#83E3F1] transition-colors whitespace-nowrap"
+                >
+                  <span>Full-Screen View</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setOrbitModalProject(null)}
+                  aria-label="Close 3D orbit popup"
+                  className="w-9 h-9 rounded-lg border border-white/15 bg-white/5 hover:border-[#63D7E8] text-[#D6DADF] hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="relative w-full aspect-[16/10] sm:aspect-[16/9] min-h-[360px] max-h-[75vh] bg-[#090d16]">
+              <ArchitecturalSpatialCanvas
+                initialMode="twilight"
+                renderMode="architectural"
+                fallbackImage={orbitModalProject.featuredImage}
+                title={orbitModalProject.title}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

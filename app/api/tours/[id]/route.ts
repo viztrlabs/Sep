@@ -36,6 +36,6 @@ export async function GET(
     const tour = JSON.parse(raw);
     return NextResponse.json({ success: true, source: 'local', tour });
   } catch {
-    return NextResponse.json({ success: false, error: 'Tour not found' }, { status: 404 });
+    return NextResponse.json({ success: true, source: 'default', tour: null }, { status: 200 });
   }
 }
