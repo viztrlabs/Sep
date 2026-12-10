@@ -91,12 +91,17 @@ export function readPreviewRoleCookie(): PreviewRole | null {
   return isValidPreviewRole(value) ? value : null;
 }
 
+function getPreviewCookieFlags(): string {
+  const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  return isHttps ? 'Path=/; SameSite=None; Secure; Partitioned' : 'Path=/; SameSite=Lax';
+}
+
 export function setPreviewRoleCookie(role: PreviewRole): void {
   if (typeof document === 'undefined' || !isFrontendPreviewEnabled()) return;
-  document.cookie = `${PREVIEW_ROLE_COOKIE}=${encodeURIComponent(role)}; Path=/; Max-Age=${60 * 60 * 24 * 7}; SameSite=Lax`;
+  document.cookie = `${PREVIEW_ROLE_COOKIE}=${encodeURIComponent(role)}; Max-Age=${60 * 60 * 24 * 7}; ${getPreviewCookieFlags()}`;
 }
 
 export function clearPreviewRoleCookie(): void {
   if (typeof document === 'undefined') return;
-  document.cookie = `${PREVIEW_ROLE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+  document.cookie = `${PREVIEW_ROLE_COOKIE}=; Max-Age=0; ${getPreviewCookieFlags()}`;
 }

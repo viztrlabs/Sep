@@ -299,7 +299,7 @@ export default function QuoteManagement({ projectId, clientId }: QuoteManagement
                 <label>Valid Until</label>
                 <input
                   type="date"
-                  value={currentQuote.validUntil?.toISOString().split('T')[0]}
+                  value={currentQuote.validUntil?.toISOString().split('T')[0] ?? ''}
                   onChange={(e) => setCurrentQuote(prev => ({ 
                     ...prev, 
                     validUntil: new Date(e.target.value) 
@@ -327,7 +327,7 @@ export default function QuoteManagement({ projectId, clientId }: QuoteManagement
                       <label>Description</label>
                       <input
                         type="text"
-                        value={item.description}
+                        value={item.description ?? ''}
                         onChange={(e) => {
                           const updatedItems = [...(currentQuote.lineItems || [])];
                           updatedItems[index].description = e.target.value;
@@ -339,7 +339,7 @@ export default function QuoteManagement({ projectId, clientId }: QuoteManagement
                       <label>Quantity</label>
                       <input
                         type="number"
-                        value={item.quantity}
+                        value={item.quantity ?? 1}
                         onChange={(e) => {
                           const updatedItems = [...(currentQuote.lineItems || [])];
                           updatedItems[index].quantity = parseInt(e.target.value) || 0;
@@ -353,7 +353,7 @@ export default function QuoteManagement({ projectId, clientId }: QuoteManagement
                       <label>Unit Price</label>
                       <input
                         type="number"
-                        value={item.unitPrice}
+                        value={item.unitPrice ?? 0}
                         onChange={(e) => {
                           const updatedItems = [...(currentQuote.lineItems || [])];
                           updatedItems[index].unitPrice = parseFloat(e.target.value) || 0;
@@ -401,7 +401,7 @@ export default function QuoteManagement({ projectId, clientId }: QuoteManagement
             <div className="form-group full-width">
               <label>Notes</label>
               <textarea
-                value={currentQuote.notes}
+                value={currentQuote.notes ?? ''}
                 onChange={(e) => setCurrentQuote(prev => ({ ...prev, notes: e.target.value }))
                 }
                 rows={3}

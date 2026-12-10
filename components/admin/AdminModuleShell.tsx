@@ -58,7 +58,7 @@ export default function AdminModuleShell({
     <div className="min-h-screen bg-[#090d16] text-[#F3F0E9] pt-20 pb-16">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         {/* Top Module Header */}
-        <div className="rounded-2xl border border-white/10 bg-[#0d1424]/90 backdrop-blur-md p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="rounded-lg border border-white/10 bg-[#0d1424]/90 backdrop-blur-md p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-cyan-400">
               <Link
@@ -77,7 +77,7 @@ export default function AdminModuleShell({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {showLiveEditorToggle && (
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#090d16] border border-white/10">
+              <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#090d16] border border-white/10">
                 <button
                   type="button"
                   onClick={() => setCustomizerView('theme')}
@@ -105,12 +105,12 @@ export default function AdminModuleShell({
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Live Visual Editor</span>
                   <span
-                    className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                    className={`relative inline-flex h-4 w-7 items-center rounded-md transition-colors ${
                       customizerView === 'live-editor' ? 'bg-cyan-400' : 'bg-zinc-700'
                     }`}
                   >
                     <span
-                      className={`inline-block h-3 w-3 transform rounded-full bg-[#090d16] transition-transform ${
+                      className={`inline-block h-3 w-3 transform rounded-sm bg-[#090d16] transition-transform ${
                         customizerView === 'live-editor' ? 'translate-x-3.5' : 'translate-x-0.5'
                       }`}
                     />
@@ -122,7 +122,7 @@ export default function AdminModuleShell({
             <Link
               href="/"
               target="_blank"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-white/15 bg-[#101829] hover:border-cyan-400/60 text-xs font-semibold text-[#F3F0E9] transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md border border-white/15 bg-[#101829] hover:border-cyan-400/60 text-xs font-semibold text-[#F3F0E9] transition-colors"
             >
               <span>View Live Site</span>
               <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
@@ -142,7 +142,7 @@ export default function AdminModuleShell({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                   active
                     ? 'border-cyan-400/60 bg-cyan-950/50 text-cyan-300'
                     : 'border-white/10 bg-[#0d1424]/70 text-[#929BA4] hover:text-white hover:border-white/25'

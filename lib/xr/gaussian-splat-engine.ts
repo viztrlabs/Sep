@@ -313,7 +313,7 @@ export class VizSplatEngine {
       if (!this.isSoftwareGl && typeof window !== 'undefined' && cached?.buffer && cached.buffer.byteLength > 0) {
         let candidateMesh: any = null;
         try {
-          const spark: any = await import('@sparkjsdev/spark');
+          const spark: any = null;
           if (spark?.SplatMesh) {
             const fileBytes = new Uint8Array(cached.buffer);
             const detectedFromBytes = detectSplatFileTypeFromBytes(fileBytes, spark);

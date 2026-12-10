@@ -345,7 +345,7 @@ export default function ProjectManagementSystem({
   return (
     <div className="space-y-6">
       {/* HEADER BANNER */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-6 rounded-lg bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase tracking-wider">
             <FolderKanban className="w-4 h-4" />
@@ -363,7 +363,7 @@ export default function ProjectManagementSystem({
           <button
             type="button"
             onClick={() => setIsCreatingModal(true)}
-            className="px-4 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-[#dbfcff]/20 transition-all cursor-pointer"
+            className="px-4 py-2 rounded-md bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-[#dbfcff]/20 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Create New Project</span>
@@ -375,7 +375,7 @@ export default function ProjectManagementSystem({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* LEFT COLUMN: PROJECT SELECTOR & QUICK FILTERS (4 Cols) */}
         <div className="lg:col-span-4 space-y-4">
-          <div className="p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+          <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-mono font-bold text-[#A1A1AA] uppercase">
                 Active Projects ({filteredProjects.length})
@@ -437,7 +437,7 @@ export default function ProjectManagementSystem({
                   whileHover={{ y: -3 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                   onClick={() => setSelectedProjectId(proj.id)}
-                  className={`p-3.5 rounded-xl border transition-colors cursor-pointer text-left hover:shadow-md ${
+                  className={`p-3.5 rounded-lg border transition-colors cursor-pointer text-left hover:shadow-md ${
                     isSelected
                       ? 'bg-[#353436]/80 border-[#dbfcff] shadow-md shadow-[#dbfcff]/10'
                       : 'bg-[#201f20] border-[#353436] hover:border-[#71717A] hover:bg-[#201f20]/80'
@@ -495,7 +495,7 @@ export default function ProjectManagementSystem({
         {selectedProject ? (
           <div className="lg:col-span-8 space-y-5">
             {/* PROJECT HEADER CARD */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#353436] pb-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-xs font-mono">
@@ -580,7 +580,7 @@ export default function ProjectManagementSystem({
               {activeTab === 'overview' && (
                 <div className="space-y-4 pt-1 animate-in fade-in duration-200">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono">
-                    <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+                    <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
                       <div className="text-[#71717A]">CURRENT STATUS</div>
                       <div className="flex items-center gap-2">
                         <select
@@ -597,7 +597,7 @@ export default function ProjectManagementSystem({
                       </div>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+                    <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
                       <div className="text-[#71717A]">HOURS LOGGED</div>
                       <div className="text-white font-bold">
                         {selectedProject.hoursMonitoring.hoursSpent}h / {selectedProject.hoursMonitoring.estimatedHours}h
@@ -607,7 +607,7 @@ export default function ProjectManagementSystem({
                       </div>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+                    <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
                       <div className="text-[#71717A]">PROGRESS & SIGN-OFFS</div>
                       <div className="text-[#dbfcff] font-bold text-base">
                         {selectedProject.progress}%
@@ -618,7 +618,7 @@ export default function ProjectManagementSystem({
                     </div>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-2 text-xs">
+                  <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-2 text-xs">
                     <div className="font-mono text-[#71717A] uppercase text-[10px] font-bold">
                       Commission Brief & Architectural Scope
                     </div>
@@ -645,7 +645,7 @@ export default function ProjectManagementSystem({
                       return (
                         <div
                           key={stage.stageNumber || idx}
-                          className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          className={`p-3.5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                             isCurrent
                               ? 'bg-[#dbfcff]/10 border-[#dbfcff]'
                               : isCompleted
@@ -655,7 +655,7 @@ export default function ProjectManagementSystem({
                         >
                           <div className="flex items-center gap-3">
                             <div
-                              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-mono font-bold shrink-0 ${
+                              className={`w-7 h-7 rounded-md flex items-center justify-center text-xs font-mono font-bold shrink-0 ${
                                 isCompleted
                                   ? 'bg-emerald-500 text-black'
                                   : isCurrent
@@ -713,10 +713,10 @@ export default function ProjectManagementSystem({
                     {TEAM_MEMBERS_DIRECTORY.map((member) => (
                       <div
                         key={member.id}
-                        className="p-3 rounded-xl bg-[#131314] border border-[#353436] flex items-center justify-between gap-3"
+                        className="p-3 rounded-lg bg-[#131314] border border-[#353436] flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-[#353436] border border-[#dbfcff]/40 flex items-center justify-center text-xs font-mono font-bold text-[#dbfcff]">
+                          <div className="w-8 h-8 rounded-md bg-[#353436] border border-[#dbfcff]/40 flex items-center justify-center text-xs font-mono font-bold text-[#dbfcff]">
                             {member.avatar}
                           </div>
                           <div>
@@ -751,7 +751,7 @@ export default function ProjectManagementSystem({
                   </div>
 
                   {currentProjectAssets.length === 0 ? (
-                    <div className="p-8 rounded-xl bg-[#131314] border border-[#353436] text-center space-y-2 font-mono text-xs text-[#71717A]">
+                    <div className="p-8 rounded-lg bg-[#131314] border border-[#353436] text-center space-y-2 font-mono text-xs text-[#71717A]">
                       <Upload className="w-8 h-8 mx-auto text-[#71717A]" />
                       <p>No production assets uploaded for this project yet.</p>
                       <button
@@ -767,7 +767,7 @@ export default function ProjectManagementSystem({
                       {currentProjectAssets.map((asset) => (
                         <div
                           key={asset.id}
-                          className="p-3 rounded-xl bg-[#131314] border border-[#353436] hover:border-[#71717A] transition-colors flex items-center justify-between gap-3 text-xs font-mono"
+                          className="p-3 rounded-lg bg-[#131314] border border-[#353436] hover:border-[#71717A] transition-colors flex items-center justify-between gap-3 text-xs font-mono"
                         >
                           <div className="flex items-center gap-3">
                             <div className="w-8 h-8 rounded-lg bg-[#201f20] border border-[#353436] flex items-center justify-center text-[#dbfcff]">
@@ -821,7 +821,7 @@ export default function ProjectManagementSystem({
       {/* CREATE NEW PROJECT MODAL */}
       {isCreatingModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl max-w-2xl w-full p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg max-w-2xl w-full p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2 text-[#dbfcff] font-mono font-bold text-xs uppercase">
                 <FolderKanban className="w-4 h-4" />
@@ -947,7 +947,7 @@ export default function ProjectManagementSystem({
       {/* UPLOAD ASSET MODAL */}
       {isUploadModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg max-w-lg w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2 text-[#dbfcff] font-mono font-bold text-xs uppercase">
                 <Upload className="w-4 h-4" />
@@ -1003,7 +1003,7 @@ export default function ProjectManagementSystem({
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-dashed border-[#353436] bg-[#131314] text-center space-y-2 cursor-pointer hover:border-[#dbfcff] transition-colors">
+              <div className="p-4 rounded-lg border border-dashed border-[#353436] bg-[#131314] text-center space-y-2 cursor-pointer hover:border-[#dbfcff] transition-colors">
                 <Upload className="w-6 h-6 mx-auto text-[#dbfcff]" />
                 <p className="text-white font-bold">Drag & drop asset file or browse</p>
                 <p className="text-[10px] text-[#71717A]">Supports .glb, .gltf, .ifc, .rvt, .dwg, .exr, .png up to 500MB</p>

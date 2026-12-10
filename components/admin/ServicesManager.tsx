@@ -173,7 +173,7 @@ export default function ServicesManager() {
           {services.map((row) => {
             const active = row.status === 'active';
             return (
-              <div key={row.id} className="flex items-center justify-between px-4 py-3 rounded-xl bg-[#111113] border border-[#353436]">
+              <div key={row.id} className="flex items-center justify-between px-4 py-3 rounded-lg bg-[#111113] border border-[#353436]">
                 <div className="min-w-0">
                   <div className="text-sm text-white font-medium">{row.service?.name || row.service_id}</div>
                   <div className="text-[11px] text-zinc-500 font-mono">
@@ -206,7 +206,7 @@ export default function ServicesManager() {
             <p className="text-xs text-zinc-500">No experiences created for this project yet.</p>
           )}
           {experiences.map((exp) => (
-            <div key={exp.id} className="flex items-center justify-between px-4 py-3 rounded-xl bg-[#111113] border border-[#353436]">
+            <div key={exp.id} className="flex items-center justify-between px-4 py-3 rounded-lg bg-[#111113] border border-[#353436]">
               <div className="min-w-0">
                 <div className="text-sm text-white font-medium truncate">{exp.title}</div>
                 <div className="text-[11px] text-zinc-500 font-mono">

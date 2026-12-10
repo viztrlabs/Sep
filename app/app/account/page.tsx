@@ -1,17 +1,10 @@
-'use client';
+import { Suspense } from 'react';
+import PageClient from './PageClient';
 
-import React from 'react';
-import RoleLayout from '@/app/app/RoleLayout';
-import AccountProfileWorkspace from '@/components/account/AccountProfileWorkspace';
-import { useFrontendData } from '@/components/providers/FrontendDataProvider';
-import { mapPreviewRoleToRbac } from '@/lib/frontend/preview-session';
-
-export default function UnifiedAccountPage() {
-  const { activePreviewRole } = useFrontendData();
-
+export default function Page() {
   return (
-    <RoleLayout role={mapPreviewRoleToRbac(activePreviewRole)}>
-      <AccountProfileWorkspace />
-    </RoleLayout>
+    <Suspense fallback={null}>
+      <PageClient />
+    </Suspense>
   );
 }

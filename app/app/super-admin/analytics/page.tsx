@@ -1,12 +1,10 @@
-'use client';
+import { Suspense } from 'react';
+import PageClient from './PageClient';
 
-import RoleLayout from '@/app/app/RoleLayout';
-import SuperAdminGA4Dashboard from '@/components/admin/SuperAdminGA4Dashboard';
-
-export default function SuperAdminAnalyticsGA4Page() {
+export default function Page() {
   return (
-    <RoleLayout role="super_admin">
-      <SuperAdminGA4Dashboard />
-    </RoleLayout>
+    <Suspense fallback={null}>
+      <PageClient />
+    </Suspense>
   );
 }

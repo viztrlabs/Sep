@@ -6,6 +6,10 @@ import QRCode from 'qrcode';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,12 +24,28 @@ import {
   Lock,
   Map as MapIcon,
   MapPin,
+  Moon,
   QrCode,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
+  Sun,
+  Sunset,
   Trash2,
+  Wind,
   X,
 } from 'lucide-react';
+import {
+  SPHR_LIGHTING_PRESETS,
+  SPHR_LIGHTING_PRESET_ORDER,
+  type SphrLightingPresetId,
+  type LightingRigRefs,
+  CinematicMotionBlurShader,
+  createLightingRigState,
+  setLightingRigTarget,
+  dampLightingRig,
+  evaluateCameraJumpCurve,
+} from '@/lib/xr/sphr-lighting-motion';
 import {
   type SphrSpaceConfig,
   type SphrNodeItem,
@@ -79,6 +99,12 @@ const _tmpVec = new THREE.Vector3();
 const _tmpForward = new THREE.Vector3();
 const _tmpNormal = new THREE.Vector3();
 const _tmpNormalMatrix = new THREE.Matrix3();
+const _prevCamPos = new THREE.Vector3();
+const _camDelta = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+const _bezierA = new THREE.Vector3();
+const _bezierB = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 
@@ -98,21 +124,21 @@ function easeOutBounce(x: number): number {
   return n1 * t * t + 0.984375;
 }
 
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-}
-
 interface NodeTransitionState {
   startTime: number;
   duration: number;
   startPos: THREE.Vector3;
+  controlPos: THREE.Vector3;
   endPos: THREE.Vector3;
   startTarget: THREE.Vector3;
   endTarget: THREE.Vector3;
   targetNode: SphrNodeItem;
   preloadedTexture: THREE.Texture | null;
   swappedTexture: boolean;
-  arcLift: number;
+  baseFov: number;
+  fovSurge: number;
+  jumpDistance: number;
+  reducedMotion: boolean;
 }
 
 interface PinDropAnimState {
@@ -412,6 +438,10 @@ export default function SphrApp({
   const [autoRotate, setAutoRotate] = useState(false);
   const [activeSplatCount, setActiveSplatCount] = useState(0);
   const [sceneReadyTick, setSceneReadyTick] = useState(0);
+  const [lightingPreset, setLightingPreset] = useState<SphrLightingPresetId>('daylight');
+  const [exposureMultiplier, setExposureMultiplier] = useState(1.0);
+  const [motionBlurEnabled, setMotionBlurEnabled] = useState(true);
+  const [showLightingControls, setShowLightingControls] = useState(false);
 
   const effectiveSelectedTagId = selectedTagId !== undefined ? selectedTagId : internalSelectedTagId;
   const selectedTag: SphrTagItem | null = useMemo(() => {
@@ -499,6 +529,7 @@ export default function SphrApp({
   const portalsGroupRef = useRef<THREE.Group | null>(null);
   const panoMeshRef = useRef<THREE.Mesh | null>(null);
   const modelLoaderRef = useRef<MultiFormatSpatialModelLoader | null>(null);
+  const lightingRigRef = useRef<LightingRigRefs | null>(null);
 
   // Pin drop animation & smooth multi-node transition refs (60fps render-loop driven)
   const knownTagIdsRef = useRef<Set<string>>(new Set());
@@ -509,6 +540,7 @@ export default function SphrApp({
   // Stable refs for interactive callbacks so WebGL never tears down on React state changes
   const autoRotateRef = useRef(autoRotate);
   const dropPinModeRef = useRef(dropPinMode);
+  const motionBlurEnabledRef = useRef(motionBlurEnabled);
   const onPlaceTagRef = useRef(onPlaceTag);
   const onSelectTagRef = useRef(onSelectTag);
   const onNavigateNodeRef = useRef<((node: SphrNodeItem) => void) | null>(null);
@@ -521,6 +553,16 @@ export default function SphrApp({
   useEffect(() => {
     autoRotateRef.current = autoRotate;
   }, [autoRotate]);
+
+  useEffect(() => {
+    motionBlurEnabledRef.current = motionBlurEnabled;
+  }, [motionBlurEnabled]);
+
+  useEffect(() => {
+    if (lightingRigRef.current) {
+      setLightingRigTarget(lightingRigRef.current, lightingPreset, exposureMultiplier);
+    }
+  }, [lightingPreset, exposureMultiplier]);
 
   useEffect(() => {
     dropPinModeRef.current = dropPinMode;
@@ -558,9 +600,13 @@ export default function SphrApp({
     const width = Math.max(container.clientWidth || window.innerWidth, 1);
     const height = Math.max(container.clientHeight || window.innerHeight, 1);
 
+    const initialLighting = SPHR_LIGHTING_PRESETS.daylight;
+    const backgroundColor = new THREE.Color(initialLighting.backgroundHex);
     const scene = new THREE.Scene();
     sceneRef.current = scene;
-    scene.background = new THREE.Color(0x0a0d10);
+    scene.background = backgroundColor;
+    const sceneFog = new THREE.FogExp2(initialLighting.fogHex, initialLighting.fogDensity);
+    scene.fog = sceneFog;
 
     const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 500);
     patchCameraCloneForSparkLod(camera);
@@ -581,7 +627,7 @@ export default function SphrApp({
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = initialLighting.exposure;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -592,7 +638,23 @@ export default function SphrApp({
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
+    if ('environmentIntensity' in scene) {
+      scene.environmentIntensity = initialLighting.environmentIntensity;
+    }
     pmremGenerator.dispose();
+
+    // Post-processing composer for cinematic directional/radial motion blur during multi-node jumps (GPU only)
+    let composer: EffectComposer | null = null;
+    let motionBlurPass: ShaderPass | null = null;
+    if (!isSoftwareGl) {
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      composer.setSize(width, height);
+      composer.addPass(new RenderPass(scene, camera));
+      motionBlurPass = new ShaderPass(CinematicMotionBlurShader);
+      composer.addPass(motionBlurPass);
+      composer.addPass(new OutputPass());
+    }
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controlsRef.current = controls;
@@ -603,17 +665,47 @@ export default function SphrApp({
     controls.maxDistance = 48;
     controls.update();
 
-    // Balanced warm/cool architectural lighting rig
-    const hemiLight = new THREE.HemisphereLight(0xaad8e6, 0x1a2128, 0.75);
+    // Dynamic Daylight / Sunset / Night architectural lighting rig
+    const hemiLight = new THREE.HemisphereLight(
+      initialLighting.hemiSkyHex,
+      initialLighting.hemiGroundHex,
+      initialLighting.hemiIntensity
+    );
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff5e6, 1.85);
-    dirLight.position.set(10, 15, 8);
+    const dirLight = new THREE.DirectionalLight(
+      initialLighting.keyColorHex,
+      initialLighting.keyIntensity
+    );
+    dirLight.position.set(...initialLighting.keyPosition);
     scene.add(dirLight);
 
-    const rimLight = new THREE.DirectionalLight(0x63d7e8, 0.55);
-    rimLight.position.set(-10, 8, -10);
+    const rimLight = new THREE.DirectionalLight(
+      initialLighting.rimColorHex,
+      initialLighting.rimIntensity
+    );
+    rimLight.position.set(...initialLighting.rimPosition);
     scene.add(rimLight);
+
+    const interiorLight = new THREE.PointLight(
+      initialLighting.interiorColorHex,
+      initialLighting.interiorIntensity,
+      28,
+      2
+    );
+    interiorLight.position.set(0, 3.4, 0);
+    scene.add(interiorLight);
+
+    const lightingRig = createLightingRigState(
+      'daylight',
+      hemiLight,
+      dirLight,
+      rimLight,
+      interiorLight,
+      sceneFog,
+      backgroundColor
+    );
+    lightingRigRef.current = lightingRig;
 
     // Layer Groups
     const meshGroup = new THREE.Group();
@@ -753,13 +845,46 @@ export default function SphrApp({
       }
     };
 
+    const handleControlStart = () => {
+      // Never fight manual user camera drag during a scripted multi-node jump
+      const activeTr = nodeTransitionRef.current;
+      if (activeTr) {
+        if (Math.abs(camera.fov - activeTr.baseFov) > 0.01) {
+          camera.fov = activeTr.baseFov;
+          camera.updateProjectionMatrix();
+        }
+        const panoMatLocal = panoMesh.material as THREE.MeshBasicMaterial;
+        panoMatLocal.opacity = 0.92;
+        nodeTransitionRef.current = null;
+        setIsTransitioningNode(false);
+      }
+    };
+    controls.addEventListener('start', handleControlStart);
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+    };
+    const handleContextRestored = () => {
+      renderer.setSize(
+        Math.max(container.clientWidth, 1),
+        Math.max(container.clientHeight, 1)
+      );
+    };
+
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored, false);
 
     // Animation & Render loop (with software WebGL pacing per threejs skill)
     let animId = 0;
     let timeoutId = 0;
     let disposed = false;
+    let lastFrameTime = performance.now();
+    let smoothedBlur = 0;
+    let smoothedDirX = 0;
+    let smoothedDirY = 0;
+    _prevCamPos.copy(camera.position);
 
     const afterSoftwareDraw = (cb: () => void) => {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -788,37 +913,78 @@ export default function SphrApp({
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
+      const dt = Math.max(0.001, Math.min(0.1, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+
+      const panoMatLocal = panoMesh.material as THREE.MeshBasicMaterial;
+      dampLightingRig(lightingRig, scene, renderer, panoMatLocal, dt);
 
       controls.autoRotate = !isSoftwareGl && autoRotateRef.current && !nodeTransitionRef.current;
       controls.autoRotateSpeed = 0.8;
 
-      // 3-phase smooth multi-node camera sweep & equirectangular sphere cross-fade
+      // 3-phase cinematic multi-node camera jump with refined Bézier curve, FOV surge & motion blur
+      let targetBlurIntensity = 0;
+      let targetDirX = 0;
+      let targetDirY = 0;
+
       const tr = nodeTransitionRef.current;
       if (tr) {
         const rawT = Math.min(1, (now - tr.startTime) / tr.duration);
-        const panoMatLocal = panoMesh.material as THREE.MeshBasicMaterial;
 
-        // Phase 1: Fade out current 360 sphere (0.0 -> 0.25)
-        if (rawT < 0.25) {
-          panoMatLocal.opacity = THREE.MathUtils.lerp(0.92, 0.0, rawT / 0.25);
+        // Phase 1: Smooth cubic fade-out of departure photosphere (0.0 -> 0.24)
+        if (rawT < 0.24) {
+          const fadeOut = rawT / 0.24;
+          panoMatLocal.opacity = THREE.MathUtils.lerp(0.92, 0.0, fadeOut * fadeOut * (3 - 2 * fadeOut));
         } else if (rawT < 0.72) {
           panoMatLocal.opacity = 0.0;
         } else {
-          // Phase 3: Fade in target 360 photosphere (0.72 -> 1.0)
-          panoMatLocal.opacity = THREE.MathUtils.lerp(0.0, 0.92, (rawT - 0.72) / 0.28);
+          // Phase 3: Smooth cubic fade-in of arrival photosphere (0.72 -> 1.0)
+          const fadeIn = (rawT - 0.72) / 0.28;
+          panoMatLocal.opacity = THREE.MathUtils.lerp(0.0, 0.92, fadeIn * fadeIn * (3 - 2 * fadeIn));
         }
 
-        // Phase 2: Dollhouse proxy camera path sweep (0.18 -> 0.82)
-        if (rawT >= 0.18) {
-          const moveT = Math.min(1, (rawT - 0.18) / 0.64);
-          const eased = easeInOutCubic(moveT);
-          camera.position.lerpVectors(tr.startPos, tr.endPos, eased);
-          camera.position.y += Math.sin(eased * Math.PI) * tr.arcLift;
-          controls.target.lerpVectors(tr.startTarget, tr.endTarget, eased);
+        // Phase 2: Weighted cinematic Bézier camera glide (0.08 -> 0.92)
+        if (rawT >= 0.08) {
+          const moveT = Math.min(1, (rawT - 0.08) / 0.84);
+          const { progress, velocity } = evaluateCameraJumpCurve(moveT);
+          const lookSample = evaluateCameraJumpCurve(Math.min(1, moveT * 1.08));
+
+          // Quadratic Bézier path: startPos -> controlPos -> endPos (zero allocation)
+          _bezierA.lerpVectors(tr.startPos, tr.controlPos, progress);
+          _bezierB.lerpVectors(tr.controlPos, tr.endPos, progress);
+          camera.position.lerpVectors(_bezierA, _bezierB, progress);
+
+          // Slightly leading gaze interpolation so camera turns naturally into destination room
+          controls.target.lerpVectors(tr.startTarget, tr.endTarget, lookSample.progress);
+
+          // Subtle cinematic optical FOV surge proportional to instantaneous velocity
+          if (!tr.reducedMotion && tr.fovSurge > 0) {
+            const nextFov = tr.baseFov + velocity * tr.fovSurge;
+            if (Math.abs(camera.fov - nextFov) > 0.01) {
+              camera.fov = nextFov;
+              camera.updateProjectionMatrix();
+            }
+          }
+
+          // Project camera displacement into screen space for directional + radial shutter blur
+          if (motionBlurEnabledRef.current && !tr.reducedMotion) {
+            _camDelta.subVectors(camera.position, _prevCamPos);
+            _camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+            _camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+            const sx = _camDelta.dot(_camRight);
+            const sy = _camDelta.dot(_camUp);
+            const speedMag = Math.hypot(sx, sy);
+            if (speedMag > 1e-4) {
+              targetDirX = THREE.MathUtils.clamp(sx / speedMag, -1, 1);
+              targetDirY = THREE.MathUtils.clamp(sy / speedMag, -1, 1);
+            }
+            const distScale = THREE.MathUtils.clamp(0.42 + tr.jumpDistance * 0.085, 0.45, 1.0);
+            targetBlurIntensity = velocity * distScale;
+          }
         }
 
-        // Swap texture cleanly at midpoint while 360 sphere is faded out
-        if (rawT >= 0.5 && !tr.swappedTexture) {
+        // Swap photosphere texture cleanly at midpoint while sphere is invisible
+        if (rawT >= 0.48 && !tr.swappedTexture) {
           tr.swappedTexture = true;
           panoMesh.position.set(tr.endPos.x, tr.endPos.y, tr.endPos.z);
           if (tr.preloadedTexture) {
@@ -826,7 +992,7 @@ export default function SphrApp({
               panoMatLocal.map.dispose();
             }
             panoMatLocal.map = tr.preloadedTexture;
-            panoMatLocal.color.setHex(0xffffff);
+            panoMatLocal.color.copy(lightingRig.panoTintColor);
             panoMatLocal.needsUpdate = true;
           }
         }
@@ -835,12 +1001,24 @@ export default function SphrApp({
           panoMatLocal.opacity = 0.92;
           camera.position.copy(tr.endPos);
           controls.target.copy(tr.endTarget);
+          if (Math.abs(camera.fov - tr.baseFov) > 0.01) {
+            camera.fov = tr.baseFov;
+            camera.updateProjectionMatrix();
+          }
           nodeTransitionRef.current = null;
           setIsTransitioningNode(false);
         }
       }
 
       controls.update();
+      _prevCamPos.copy(camera.position);
+
+      // Smoothly damp cinematic motion blur shutter envelope (zero harsh snap on start/stop)
+      const blurAlpha = 1 - Math.exp(-14 * dt);
+      smoothedBlur = THREE.MathUtils.lerp(smoothedBlur, targetBlurIntensity, blurAlpha);
+      if (smoothedBlur < 0.0015 && targetBlurIntensity === 0) smoothedBlur = 0;
+      smoothedDirX = THREE.MathUtils.lerp(smoothedDirX, targetDirX, blurAlpha);
+      smoothedDirY = THREE.MathUtils.lerp(smoothedDirY, targetDirY, blurAlpha);
 
       splatEngine.tick(camera, false);
 
@@ -885,7 +1063,20 @@ export default function SphrApp({
         }
       }
 
-      renderer.render(scene, camera);
+      if (!isSoftwareGl && composer && motionBlurPass && smoothedBlur > 0.002) {
+        motionBlurPass.uniforms.uIntensity.value = smoothedBlur;
+        motionBlurPass.uniforms.uDirection.value.set(smoothedDirX, smoothedDirY);
+        motionBlurPass.uniforms.uRadialStrength.value = 0.044 * smoothedBlur;
+        motionBlurPass.uniforms.uChromaAmount.value = 0.0034 * smoothedBlur * smoothedBlur;
+        motionBlurPass.uniforms.uVignetteAmount.value = 0.24 * smoothedBlur;
+        composer.render();
+      } else {
+        if (isSoftwareGl) {
+          renderer.domElement.style.filter =
+            smoothedBlur > 0.01 ? `blur(${(smoothedBlur * 2.2).toFixed(2)}px)` : '';
+        }
+        renderer.render(scene, camera);
+      }
 
       if (isSoftwareGl) {
         afterSoftwareDraw(tick);
@@ -903,6 +1094,9 @@ export default function SphrApp({
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
+      if (composer) {
+        composer.setSize(nw, nh);
+      }
     });
     resizeObserver.observe(container);
 
@@ -911,8 +1105,11 @@ export default function SphrApp({
       cancelAnimationFrame(animId);
       window.clearTimeout(timeoutId);
       resizeObserver.disconnect();
+      controls.removeEventListener('start', handleControlStart);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       disposeObject3DTree(meshGroup);
       disposeObject3DTree(tagsGroup);
       disposeObject3DTree(portalsGroup);
@@ -920,6 +1117,7 @@ export default function SphrApp({
       panoMat.map?.dispose();
       panoMat.dispose();
       envTarget.dispose();
+      composer?.dispose();
       splatEngine.dispose();
       controls.dispose();
       renderer.dispose();
@@ -936,6 +1134,7 @@ export default function SphrApp({
       portalsGroupRef.current = null;
       panoMeshRef.current = null;
       modelLoaderRef.current = null;
+      lightingRigRef.current = null;
     };
   }, []);
 
@@ -1029,7 +1228,11 @@ export default function SphrApp({
         tex.colorSpace = THREE.SRGBColorSpace;
         if (mat.map) mat.map.dispose();
         mat.map = tex;
-        mat.color.setHex(0xffffff);
+        if (lightingRigRef.current) {
+          mat.color.copy(lightingRigRef.current.panoTintColor);
+        } else {
+          mat.color.setHex(0xffffff);
+        }
         mat.needsUpdate = true;
       },
       undefined,
@@ -1212,12 +1415,16 @@ export default function SphrApp({
     if (tagsGroupRef.current) tagsGroupRef.current.visible = visibleLayers.tags;
   }, [visibleLayers, layers.vizsplat.primarySplatUrl]);
 
-  // Smooth multi-node camera sweep: fade out 360 sphere -> tween through dollhouse proxy -> fade in target photosphere
+  // Smooth multi-node camera jump: refined cubic-Bézier flight arc + cinematic motion blur + photosphere cross-fade
   const handleSelectNode = useCallback((node: SphrNodeItem) => {
     setActiveNodeUuid(node.uuid);
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const startPos = cam.position.clone();
     const endPos = new THREE.Vector3(node.position.x, node.position.y, node.position.z);
@@ -1227,17 +1434,41 @@ export default function SphrApp({
       : new THREE.Vector3(node.position.x, node.position.y, node.position.z - 2);
 
     const dist = startPos.distanceTo(endPos);
+    const arcLift = dist > 1.5 ? Math.min(0.85, dist * 0.085) : 0;
+
+    // Build curved quadratic Bézier control point with gentle upward arc & lateral glide
+    const midPos = startPos.clone().lerp(endPos, 0.5);
+    const travelDir = endPos.clone().sub(startPos);
+    const lateralBank = dist > 3 ? Math.min(0.45, dist * 0.04) : 0;
+    const lateralVec = new THREE.Vector3(-travelDir.z, 0, travelDir.x);
+    if (lateralVec.lengthSq() > 1e-4) {
+      lateralVec.normalize().multiplyScalar(lateralBank);
+    }
+    const controlPos = midPos.add(lateralVec);
+    controlPos.y += arcLift;
+
+    const prevBaseFov = nodeTransitionRef.current?.baseFov ?? 50;
+    const duration = reducedMotion
+      ? 320
+      : dist > 0.25
+        ? Math.round(THREE.MathUtils.clamp(920 + dist * 26, 980, 1480))
+        : 480;
+
     const transition: NodeTransitionState = {
       startTime: performance.now(),
-      duration: dist > 0.25 ? 1050 : 480,
+      duration,
       startPos,
+      controlPos,
       endPos,
       startTarget,
       endTarget,
       targetNode: node,
       preloadedTexture: null,
       swappedTexture: false,
-      arcLift: dist > 2 ? Math.min(0.6, dist * 0.06) : 0,
+      baseFov: prevBaseFov,
+      fovSurge: dist > 0.8 ? THREE.MathUtils.clamp(dist * 0.45, 2.2, 5.2) : 1.2,
+      jumpDistance: dist,
+      reducedMotion,
     };
 
     // Preload destination equirectangular panorama texture immediately while fading out
@@ -1249,12 +1480,16 @@ export default function SphrApp({
         (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
           transition.preloadedTexture = tex;
-          // If transition already passed midpoint, apply immediately
+          // If transition already passed midpoint, apply immediately with active lighting tint
           if (transition.swappedTexture && panoMeshRef.current) {
             const mat = panoMeshRef.current.material as THREE.MeshBasicMaterial;
             if (mat.map && mat.map !== tex) mat.map.dispose();
             mat.map = tex;
-            mat.color.setHex(0xffffff);
+            if (lightingRigRef.current) {
+              mat.color.copy(lightingRigRef.current.panoTintColor);
+            } else {
+              mat.color.setHex(0xffffff);
+            }
             mat.needsUpdate = true;
           }
         },
@@ -1701,14 +1936,87 @@ export default function SphrApp({
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          {/* Expandable Lighting & Motion Fine-Tuning Popover (Zero Center Viewport Occlusion) */}
+          {showLightingControls && (
+            <div
+              role="region"
+              aria-label="Lighting and camera transition settings"
+              className="pointer-events-auto self-end w-full max-w-xs rounded-xl bg-[#0D1218]/96 border border-white/15 p-3.5 shadow-2xl space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white">Lighting &amp; Atmosphere</div>
+                  <div className="text-[11px] font-mono text-neutral-400 tabular-nums">
+                    {SPHR_LIGHTING_PRESETS[lightingPreset].label} · {SPHR_LIGHTING_PRESETS[lightingPreset].kelvin}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLightingControls(false)}
+                  aria-label="Close lighting settings"
+                  className="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <p className="text-[11px] text-neutral-400 leading-relaxed">
+                {SPHR_LIGHTING_PRESETS[lightingPreset].description}
+              </p>
+
+              {/* Exposure Trim Slider */}
+              <div className="space-y-1.5 pt-1 border-t border-white/10">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <label htmlFor="sphr-exposure-slider" className="text-neutral-300">
+                    Exposure
+                  </label>
+                  <span className="text-[#63D7E8] tabular-nums">
+                    {(SPHR_LIGHTING_PRESETS[lightingPreset].exposure * exposureMultiplier).toFixed(2)} EV
+                  </span>
+                </div>
+                <input
+                  id="sphr-exposure-slider"
+                  type="range"
+                  min={0.7}
+                  max={1.35}
+                  step={0.05}
+                  value={exposureMultiplier}
+                  onChange={(e) => setExposureMultiplier(parseFloat(e.target.value))}
+                  className="w-full accent-[#63D7E8] cursor-pointer"
+                />
+              </div>
+
+              {/* Cinematic Jump Motion Blur Toggle */}
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                <div className="flex items-center gap-1.5 text-[11px] text-neutral-300">
+                  <Wind className="w-3.5 h-3.5 text-[#63D7E8] shrink-0" />
+                  <span>Jump Motion Blur</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={motionBlurEnabled}
+                  onClick={() => setMotionBlurEnabled((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    motionBlurEnabled
+                      ? 'bg-[#63D7E8] text-[#0A0D10]'
+                      : 'bg-white/10 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  {motionBlurEnabled ? 'On' : 'Off'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col lg:flex-row items-center justify-between gap-2.5">
             {/* Waypoint / Node Navigator */}
             {nodesList.length > 0 && (
               <nav
                 aria-label="Space viewpoints"
-                className="pointer-events-auto flex items-center gap-1.5 p-1 rounded-xl bg-[#0D1218]/92 border border-white/10 overflow-x-auto max-w-full"
+                className="pointer-events-auto flex items-center gap-1.5 p-1 rounded-xl bg-[#0D1218]/94 border border-white/10 overflow-x-auto max-w-full"
               >
-                <div className="px-2 text-[10px] font-mono text-[#63D7E8] uppercase">Nodes</div>
+                <div className="px-2 text-[10px] font-mono text-[#63D7E8] uppercase shrink-0">Nodes</div>
                 {nodesList.map((node) => {
                   const isActive = node.uuid === activeNode?.uuid;
                   return (
@@ -1716,7 +2024,7 @@ export default function SphrApp({
                       key={node.uuid}
                       type="button"
                       onClick={() => handleSelectNode(node)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         isActive
                           ? 'bg-[#63D7E8] text-[#0A0D10] font-semibold'
                           : 'text-neutral-300 hover:text-white hover:bg-white/10'
@@ -1729,62 +2037,114 @@ export default function SphrApp({
               </nav>
             )}
 
-            {/* Layer Visibility & Camera Controls */}
-            <div className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D1218]/92 border border-white/10">
-              <button
-                type="button"
-                onClick={() => setVisibleLayers((p) => ({ ...p, mesh: !p.mesh }))}
-                title="Toggle Mesh Dollhouse"
-                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                  visibleLayers.mesh ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-                }`}
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
+              {/* Lighting Preset Control Panel (Daylight / Sunset / Night) */}
+              <div
+                role="group"
+                aria-label="Lighting presets"
+                className="flex items-center gap-1 p-1 rounded-xl bg-[#0D1218]/94 border border-white/10"
               >
-                <Box className="w-4 h-4" />
-              </button>
+                {SPHR_LIGHTING_PRESET_ORDER.map((presetId) => {
+                  const preset = SPHR_LIGHTING_PRESETS[presetId];
+                  const isActive = lightingPreset === presetId;
+                  const Icon =
+                    presetId === 'daylight' ? Sun : presetId === 'sunset' ? Sunset : Moon;
+                  return (
+                    <button
+                      key={presetId}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setLightingPreset(presetId)}
+                      title={`${preset.label} lighting (${preset.kelvin})`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        isActive
+                          ? presetId === 'sunset'
+                            ? 'bg-amber-400 text-[#0A0D10] font-semibold'
+                            : presetId === 'night'
+                              ? 'bg-indigo-400 text-[#0A0D10] font-semibold'
+                              : 'bg-[#63D7E8] text-[#0A0D10] font-semibold'
+                          : 'text-neutral-300 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{preset.label}</span>
+                    </button>
+                  );
+                })}
 
-              <button
-                type="button"
-                onClick={() => setVisibleLayers((p) => ({ ...p, splats: !p.splats }))}
-                title="Toggle Gaussian Splats"
-                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                  visibleLayers.splats ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-                }`}
-              >
-                <Sparkles className="w-4 h-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLightingControls((prev) => !prev)}
+                  aria-label="Toggle lighting and motion blur settings"
+                  aria-expanded={showLightingControls}
+                  title="Exposure & Motion Blur Settings"
+                  className={`p-1.5 rounded-lg transition-colors shrink-0 cursor-pointer ${
+                    showLightingControls
+                      ? 'bg-white/15 text-[#63D7E8]'
+                      : 'text-neutral-400 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setVisibleLayers((p) => ({ ...p, nodes: !p.nodes }))}
-                title="Toggle 360 Panorama Sphere"
-                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                  visibleLayers.nodes ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-                }`}
-              >
-                <Compass className="w-4 h-4" />
-              </button>
+              {/* Layer Visibility & Camera Controls */}
+              <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#0D1218]/94 border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLayers((p) => ({ ...p, mesh: !p.mesh }))}
+                  title="Toggle Mesh Dollhouse"
+                  className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                    visibleLayers.mesh ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                  }`}
+                >
+                  <Box className="w-4 h-4" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setVisibleLayers((p) => ({ ...p, tags: !p.tags }))}
-                title="Toggle 3D Mattertags"
-                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                  visibleLayers.tags ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-                }`}
-              >
-                <MapPin className="w-4 h-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLayers((p) => ({ ...p, splats: !p.splats }))}
+                  title="Toggle Gaussian Splats"
+                  className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                    visibleLayers.splats ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setAutoRotate((p) => !p)}
-                title="Toggle Auto Orbit"
-                className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                  autoRotate ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
-                }`}
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLayers((p) => ({ ...p, nodes: !p.nodes }))}
+                  title="Toggle 360 Panorama Sphere"
+                  className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                    visibleLayers.nodes ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                  }`}
+                >
+                  <Compass className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setVisibleLayers((p) => ({ ...p, tags: !p.tags }))}
+                  title="Toggle 3D Mattertags"
+                  className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                    visibleLayers.tags ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                  }`}
+                >
+                  <MapPin className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAutoRotate((p) => !p)}
+                  title="Toggle Auto Orbit"
+                  className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                    autoRotate ? 'text-[#63D7E8] bg-white/10' : 'text-neutral-500 hover:text-white'
+                  }`}
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1862,10 +2222,10 @@ export default function SphrApp({
 
           <div className="border-t border-white/10 pt-4">
             <Link
-              href="/xr-world/vizsplat/editor"
+              href="/xr-world/virtual-tour/tour-builder"
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#63D7E8] text-[#0A0D10] font-mono font-semibold text-xs hover:bg-[#82E2F0] transition-colors"
             >
-              <span>Open in VizSplat Editor</span>
+              <span>Open in VR Tour Builder</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
           </div>

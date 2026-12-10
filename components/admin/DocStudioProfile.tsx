@@ -17,7 +17,7 @@ export default function DocStudioProfile() {
   };
   
   return (
-    <div className="border border-[var(--border)] rounded-xl overflow-hidden">
+    <div className="border border-[var(--border)] rounded-lg overflow-hidden">
       <button
         onClick={() => setIsOpen(!isOpen)}
         className="w-full flex items-center justify-between px-4 py-3 bg-[var(--bg-card)] hover:bg-[var(--bg-secondary)] transition-colors"
@@ -51,7 +51,7 @@ export default function DocStudioProfile() {
               </label>
               <input
                 type="text"
-                value={profile.name}
+                value={profile.name ?? ''}
                 onChange={(e) => handleChange('name', e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
               />
@@ -62,7 +62,7 @@ export default function DocStudioProfile() {
               </label>
               <input
                 type="text"
-                value={profile.owner}
+                value={profile.owner ?? ''}
                 onChange={(e) => handleChange('owner', e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
               />
@@ -73,7 +73,7 @@ export default function DocStudioProfile() {
               </label>
               <input
                 type="text"
-                value={profile.phone}
+                value={profile.phone ?? ''}
                 onChange={(e) => handleChange('phone', e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
               />
@@ -84,7 +84,7 @@ export default function DocStudioProfile() {
               </label>
               <input
                 type="text"
-                value={profile.email}
+                value={profile.email ?? ''}
                 onChange={(e) => handleChange('email', e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
               />
@@ -95,7 +95,7 @@ export default function DocStudioProfile() {
               </label>
               <input
                 type="text"
-                value={profile.address}
+                value={profile.address ?? ''}
                 onChange={(e) => handleChange('address', e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
               />
@@ -106,7 +106,7 @@ export default function DocStudioProfile() {
               </label>
               <input
                 type="text"
-                value={profile.upi_id}
+                value={profile.upi_id ?? ''}
                 onChange={(e) => handleChange('upi_id', e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
               />
@@ -117,7 +117,7 @@ export default function DocStudioProfile() {
               </label>
               <input
                 type="text"
-                value={profile.gstin}
+                value={profile.gstin ?? ''}
                 onChange={(e) => handleChange('gstin', e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
               />
@@ -127,7 +127,7 @@ export default function DocStudioProfile() {
                 Paper Size
               </label>
               <select
-                value={profile.paper_size}
+                value={profile.paper_size ?? 'A4'}
                 onChange={(e) => handleChange('paper_size', e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
               >
@@ -139,7 +139,7 @@ export default function DocStudioProfile() {
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={profile.show_logo}
+                  checked={Boolean(profile.show_logo)}
                   onChange={(e) => handleChange('show_logo', e.target.checked)}
                   className="w-4 h-4 rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--primary)]"
                 />

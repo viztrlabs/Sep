@@ -61,7 +61,7 @@ export default function KnowledgeManager() {
   return (
     <div className="space-y-6">
       {/* HEADER */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-6 rounded-lg bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase tracking-wider">
             <Database className="w-4 h-4" />
@@ -76,14 +76,14 @@ export default function KnowledgeManager() {
         </div>
         <button
           onClick={() => setShowAddModal(true)}
-          className="px-4 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
+          className="px-4 py-2 rounded-md bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
         >
           <Plus className="w-4 h-4" /> Add Content
         </button>
       </div>
 
       {/* TABS */}
-      <div className="flex gap-1 p-1 rounded-xl bg-[#201f20] border border-[#353436]">
+      <div className="flex gap-1 p-1 rounded-lg bg-[#201f20] border border-[#353436]">
         <button
           onClick={() => setActiveTab('knowledge')}
           className={`px-4 py-2 rounded-lg text-sm font-mono font-bold transition-all ${
@@ -104,7 +104,7 @@ export default function KnowledgeManager() {
         >
           <MessageSquare className="w-4 h-4 inline mr-1" /> Escalations
           {pendingCount > 0 && (
-            <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-rose-500 text-white text-[9px] font-mono flex items-center justify-center">
+            <span className="absolute -top-1 -right-1 w-5 h-5 rounded-md bg-rose-500 text-white text-[9px] font-mono flex items-center justify-center">
               {pendingCount}
             </span>
           )}
@@ -133,7 +133,7 @@ export default function KnowledgeManager() {
               </div>
             ) : (
               filteredChunks.map((chunk) => (
-                <div key={chunk.id} className="p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+                <div key={chunk.id} className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase bg-[#dbfcff]/20 text-[#dbfcff] border border-[#dbfcff]/40">
@@ -185,7 +185,7 @@ export default function KnowledgeManager() {
               <div className="p-8 text-center text-[#71717A]">No tickets found</div>
             ) : (
               filteredTickets.map((ticket) => (
-                <div key={ticket.id} className="p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+                <div key={ticket.id} className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2">
                       <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
@@ -253,7 +253,7 @@ export default function KnowledgeManager() {
       {/* ADD/EDIT MODAL */}
       {(showAddModal || editingChunk) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#201f20] border border-[#353436] p-6 space-y-4">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-[#201f20] border border-[#353436] p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold font-display text-white">{editingChunk ? 'Edit Content' : 'Add Knowledge Chunk'}</h3>
               <button onClick={() => { setShowAddModal(false); setEditingChunk(null); }} className="p-2 rounded hover:bg-[#353436] text-[#A1A1AA] hover:text-white"><X className="w-5 h-5" /></button>

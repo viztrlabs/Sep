@@ -762,7 +762,6 @@ const DEFAULT_NAV_MENU: CMSNavItem[] = [
       { id: 'nav-xr-2', label: '02. WebAR', url: '/xr-world/webar' },
       { id: 'nav-xr-3', label: '03. Virtual Reality', url: '/xr-world/virtual-reality' },
       { id: 'nav-xr-4', label: '04. Virtual Tour', url: '/xr-world/virtual-tour' },
-      { id: 'nav-xr-5', label: '05. VizSplat', url: '/xr-world/vizsplat' },
     ],
   },
   { id: 'nav-packages', label: 'Packages', url: '/packages', isExternal: false, isVisible: true, order: 3 },
@@ -1376,6 +1375,7 @@ export const useCMSStore = create<CMSStoreState>()(
     }),
     {
       name: 'viztr-cms-store-v3',
+      skipHydration: true,
       merge: (persistedState, currentState) => {
         const persisted = (persistedState || {}) as Partial<CMSStoreState>;
         return {

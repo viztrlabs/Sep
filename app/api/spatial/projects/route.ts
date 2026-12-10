@@ -1,13 +1,20 @@
 export const dynamic = 'force-dynamic';
 
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { enforceRateLimit, sanitizeString } from '@/lib/api-guard';
-import { requireSpatialOperator } from '@/lib/spatial/api-auth';
+import { requireSpatialOperator, spatialJson } from '@/lib/spatial/api-auth';
 import { createSpatialProject, listSpatialProjects } from '@/lib/spatial/project-registry';
+import { readDriveConnectionConfig } from '@/lib/spatial/google-drive';
 import { getStorageProviderStatus, type SpatialStorageProviderId } from '@/lib/storage/dual-storage';
 import { SPATIAL_SERVICE_ORDER, type SpatialServiceType } from '@/lib/spatial/types';
 
-const VALID_PROVIDERS: SpatialStorageProviderId[] = ['supabase', 's3_r2', 'dual', 'local'];
+const VALID_PROVIDERS: SpatialStorageProviderId[] = [
+  'supabase',
+  's3_r2',
+  'dual',
+  'local',
+  'google_drive',
+];
 
 export async function GET(req: NextRequest) {
   const rl = enforceRateLimit(req, 'spatial-projects-read', 120, 60_000);
@@ -17,17 +24,23 @@ export async function GET(req: NextRequest) {
   if (!auth.authorized) return auth.error!;
 
   try {
-    const projects = await listSpatialProjects();
+    const [projects, driveCfg] = await Promise.all([
+      listSpatialProjects(),
+      readDriveConnectionConfig(),
+    ]);
     const storage = getStorageProviderStatus();
-    return NextResponse.json({
+    if (driveCfg.sharedFolderId) {
+      storage.google_drive.sharedFolderId = driveCfg.sharedFolderId;
+    }
+    return spatialJson({
       success: true,
       projects,
       storage,
     });
   } catch (err) {
-    return NextResponse.json(
+    return spatialJson(
       { success: false, error: err instanceof Error ? err.message : 'Failed to load spatial projects' },
-      { status: 500 }
+      500
     );
   }
 }
@@ -43,7 +56,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const title = sanitizeString(body.title, 120);
     if (!title) {
-      return NextResponse.json({ success: false, error: 'Project title is required.' }, { status: 400 });
+      return spatialJson({ success: false, error: 'Project title is required.' }, 400);
     }
 
     const slug = sanitizeString(body.slug, 80) || undefined;
@@ -71,11 +84,11 @@ export async function POST(req: NextRequest) {
       actor: auth.actorName,
     });
 
-    return NextResponse.json({ success: true, project }, { status: 201 });
+    return spatialJson({ success: true, project }, 201);
   } catch (err) {
-    return NextResponse.json(
+    return spatialJson(
       { success: false, error: err instanceof Error ? err.message : 'Unable to create project' },
-      { status: 500 }
+      500
     );
   }
 }

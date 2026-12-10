@@ -1,5 +1,5 @@
 import { createServerClient } from '@supabase/ssr';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient as createSupabaseClient, type SupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 
 export async function createClient(): Promise<SupabaseClient | null> {
@@ -27,6 +27,30 @@ export async function createClient(): Promise<SupabaseClient | null> {
           // Called from Server Component where cookie mutation is disallowed
         }
       },
+    },
+  });
+}
+
+/**
+ * Synchronous server-only Supabase admin client using SUPABASE_SERVICE_ROLE_KEY.
+ * Returns null (fail-closed) when server credentials are not configured.
+ */
+export function createAdminClient(): SupabaseClient | null {
+  if (typeof window !== 'undefined') {
+    throw new Error('createAdminClient must only be called on the server');
+  }
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  if (!url || !serviceRoleKey || !/^https?:\/\/.+/.test(url)) {
+    return null;
+  }
+
+  return createSupabaseClient(url, serviceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
     },
   });
 }

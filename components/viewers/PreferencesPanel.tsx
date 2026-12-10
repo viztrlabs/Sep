@@ -255,7 +255,7 @@ export default function PreferencesPanel({
                     <input
                       type="text"
                       placeholder="Folder ID"
-                      value={preferences.googleDriveFolderId}
+                      value={preferences.googleDriveFolderId ?? ''}
                       onChange={(e) => updatePreferences({ googleDriveFolderId: e.target.value })}
                       className="flex-1 px-2 py-1 rounded bg-[#131314] border border-[#353436] text-xs text-white focus:outline-none focus:border-[#dbfcff]"
                     />

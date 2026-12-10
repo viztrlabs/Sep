@@ -122,7 +122,7 @@ export default function ThemeTokensPanel({
 
   return (
     <div
-      className={`rounded-2xl border border-white/10 bg-[#161A1E] ${
+      className={`rounded-lg border border-white/10 bg-[#161A1E] ${
         compact ? 'p-3.5 space-y-4' : 'p-5 space-y-5'
       }`}
     >
@@ -183,7 +183,7 @@ export default function ThemeTokensPanel({
                 key={preset.id}
                 type="button"
                 onClick={() => applyPreset(preset)}
-                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border text-left transition-all cursor-pointer ${
                   isSelected
                     ? 'bg-[#101316] border-[#63D7E8] text-white'
                     : 'bg-[#101316]/70 border-white/10 text-zinc-300 hover:border-white/25'
@@ -192,15 +192,15 @@ export default function ThemeTokensPanel({
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="flex items-center -space-x-1 shrink-0">
                     <span
-                      className="w-3.5 h-3.5 rounded-full border border-black/40"
+                      className="w-3.5 h-3.5 rounded-md border border-black/40"
                       style={{ backgroundColor: preset.background }}
                     />
                     <span
-                      className="w-3.5 h-3.5 rounded-full border border-black/40"
+                      className="w-3.5 h-3.5 rounded-md border border-black/40"
                       style={{ backgroundColor: preset.primary }}
                     />
                     <span
-                      className="w-3.5 h-3.5 rounded-full border border-black/40"
+                      className="w-3.5 h-3.5 rounded-md border border-black/40"
                       style={{ backgroundColor: preset.accent }}
                     />
                   </span>
@@ -250,7 +250,7 @@ export default function ThemeTokensPanel({
               <input
                 type="text"
                 aria-label={`${token.label} hex value`}
-                value={palette[token.key]}
+                value={palette[token.key] ?? ''}
                 onChange={(e) => updateColor(token.key, e.target.value)}
                 className="flex-1 bg-[#101316] border border-white/10 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#63D7E8]"
               />
@@ -270,7 +270,7 @@ export default function ThemeTokensPanel({
           <label className="space-y-1 block">
             <span className="text-[11px] text-zinc-400">Heading Font</span>
             <select
-              value={typography.headingFont}
+              value={typography.headingFont ?? 'Manrope'}
               onChange={(e) => {
                 updateThemeCustomization({
                   typography: { ...typography, headingFont: e.target.value },
@@ -291,7 +291,7 @@ export default function ThemeTokensPanel({
           <label className="space-y-1 block">
             <span className="text-[11px] text-zinc-400">Body Font</span>
             <select
-              value={typography.bodyFont}
+              value={typography.bodyFont ?? 'Plus Jakarta Sans'}
               onChange={(e) => {
                 updateThemeCustomization({
                   typography: { ...typography, bodyFont: e.target.value },

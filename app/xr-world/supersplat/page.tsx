@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
 
-export default function SuperSplatCompactAliasRedirectPage() {
+export default function SuperSplatRedirectPage() {
   redirect('/xr-world/vizsplat');
 }

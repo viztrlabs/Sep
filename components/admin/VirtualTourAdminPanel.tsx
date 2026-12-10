@@ -251,7 +251,7 @@ export default function VirtualTourAdminPanel() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* LEFT: embedded live preview */}
-        <div className="rounded-2xl border border-[#353436] bg-[#201f20] overflow-hidden">
+        <div className="rounded-lg border border-[#353436] bg-[#201f20] overflow-hidden">
           <div className="flex items-center justify-between px-3 py-2 border-b border-[#353436]">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[#71717A] flex items-center gap-1.5">
               <Eye className="w-3 h-3" /> Public Tour Preview
@@ -293,7 +293,7 @@ export default function VirtualTourAdminPanel() {
         {/* RIGHT: controls */}
         <div className="space-y-4">
           {/* Publish switch */}
-          <div className="rounded-2xl border border-[#353436] bg-[#201f20] p-4">
+          <div className="rounded-lg border border-[#353436] bg-[#201f20] p-4">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-sm font-bold text-white">Publish Tour</div>
@@ -304,12 +304,12 @@ export default function VirtualTourAdminPanel() {
               <button
                 onClick={toggleLive}
                 disabled={saving}
-                className={`relative w-12 h-6 rounded-full transition-colors ${
+                className={`relative w-12 h-6 rounded-md transition-colors ${
                   settings?.live ? 'bg-[#dbfcff]' : 'bg-[#3f3f46]'
                 }`}
               >
                 <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-md bg-white transition-transform ${
                     settings?.live ? 'translate-x-6' : ''
                   }`}
                 />
@@ -318,7 +318,7 @@ export default function VirtualTourAdminPanel() {
           </div>
 
           {/* Feature toggles */}
-          <div className="rounded-2xl border border-[#353436] bg-[#201f20] p-4 space-y-2">
+          <div className="rounded-lg border border-[#353436] bg-[#201f20] p-4 space-y-2">
             <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A] flex items-center gap-1.5 pb-1">
               <Sparkles className="w-3 h-3" /> Editable Public Features
             </div>
@@ -333,12 +333,12 @@ export default function VirtualTourAdminPanel() {
                   <button
                     onClick={() => toggleFeature(row.key)}
                     disabled={saving}
-                    className={`relative w-10 h-5 rounded-full transition-colors ${
+                    className={`relative w-10 h-5 rounded-md transition-colors ${
                       on ? 'bg-[#dbfcff]' : 'bg-[#3f3f46]'
                     }`}
                   >
                     <span
-                      className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                      className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-md bg-white transition-transform ${
                         on ? 'translate-x-5' : ''
                       }`}
                     />
@@ -350,14 +350,14 @@ export default function VirtualTourAdminPanel() {
 
           {/* THEME / BRANDING */}
           {settings && (
-          <div className="rounded-2xl border border-[#353436] bg-[#201f20] p-4 space-y-3">
+          <div className="rounded-lg border border-[#353436] bg-[#201f20] p-4 space-y-3">
             <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A] flex items-center gap-1.5 pb-1">
               <Palette className="w-3 h-3" /> Theme &amp; Branding
             </div>
             <div className="space-y-2">
               <label className="block text-[10px] font-mono text-[#A1A1AA]">Tour Title</label>
               <input
-                value={settings.theme.title}
+                value={settings.theme?.title ?? ''}
                 onChange={(e) => updateTheme({ title: e.target.value })}
                 className="w-full bg-[#201f20] border border-[#353436] rounded px-2 py-1 text-xs text-white"
               />
@@ -365,7 +365,7 @@ export default function VirtualTourAdminPanel() {
             <div className="space-y-2">
               <label className="block text-[10px] font-mono text-[#A1A1AA]">Client Logo URL</label>
               <input
-                value={settings.theme.logoUrl}
+                value={settings.theme?.logoUrl ?? ''}
                 onChange={(e) => updateTheme({ logoUrl: e.target.value })}
                 placeholder="https://…/logo.png"
                 className="w-full bg-[#201f20] border border-[#353436] rounded px-2 py-1 text-xs text-white"
@@ -376,12 +376,12 @@ export default function VirtualTourAdminPanel() {
               <div className="flex items-center gap-2">
                 <input
                   type="color"
-                  value={settings.theme.accentColor}
+                  value={settings.theme?.accentColor ?? '#63D7E8'}
                   onChange={(e) => updateTheme({ accentColor: e.target.value })}
                   className="w-9 h-8 rounded bg-[#201f20] border border-[#353436] cursor-pointer"
                 />
                 <input
-                  value={settings.theme.accentColor}
+                  value={settings.theme?.accentColor ?? '#63D7E8'}
                   onChange={(e) => updateTheme({ accentColor: e.target.value })}
                   className="flex-1 bg-[#201f20] border border-[#353436] rounded px-2 py-1 text-xs text-white font-mono"
                 />
@@ -391,7 +391,7 @@ export default function VirtualTourAdminPanel() {
           )}
 
           {/* Client link generator */}
-          <div className="rounded-2xl border border-[#353436] bg-[#201f20] p-4 space-y-3">
+          <div className="rounded-lg border border-[#353436] bg-[#201f20] p-4 space-y-3">
             <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">
               Client Link
             </div>

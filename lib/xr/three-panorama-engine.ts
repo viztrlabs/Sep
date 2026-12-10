@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { isSoftwareWebGL } from '@/lib/xr/webgl-lifecycle';
 import { WebGLPerfSampler } from '@/lib/xr/webgl-perf-monitor';
 import type { WebGLPerfSnapshot } from '@/lib/xr/universal-state';
+import { evaluateCameraJumpCurve } from '@/lib/xr/sphr-lighting-motion';
 
 export interface PanoramaView {
   yaw: number;
@@ -218,14 +219,21 @@ export class ThreePanoramaEngine {
       if (this.dollyTransition) {
         const elapsed = now - this.dollyTransition.startMs;
         const t = Math.min(1, elapsed / this.dollyTransition.durationMs);
-        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        const { progress: ease, velocity } = evaluateCameraJumpCurve(t);
         const { from, to } = this.dollyTransition;
         this.targetView.yaw = from.yaw + (to.yaw - from.yaw) * ease;
         this.targetView.pitch = from.pitch + (to.pitch - from.pitch) * ease;
         this.targetView.fov = from.fov + (to.fov - from.fov) * ease;
         this.view = { ...this.targetView };
+        if (this.renderer) {
+          this.renderer.domElement.style.filter =
+            velocity > 0.04 ? `blur(${(velocity * 2.1).toFixed(2)}px)` : '';
+        }
         if (t >= 1) {
           this.dollyTransition = null;
+          if (this.renderer) {
+            this.renderer.domElement.style.filter = '';
+          }
         }
       } else {
         if (this.autorotateSpeedRadPerSec !== 0 && !this.dragging) {

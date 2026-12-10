@@ -113,9 +113,10 @@ export default function SuperAdminPanel({
     }
   }, [initialTab]);
 
-  // Hydrate feature toggles from Supabase on mount
+  // Hydrate feature toggles and user directory from backend on mount
   useEffect(() => {
     void superAdmin.fetchFeatureToggles();
+    void superAdmin.fetchUsers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -407,7 +408,7 @@ export default function SuperAdminPanel({
     <div className="space-y-6" id="super-admin-panel-root">
       {/* 1. CLEAN SUPER ADMIN HEADER (NO DUPLICATE PERSONA SWITCHER) */}
       {!embedded && (
-        <div className="p-5 rounded-xl bg-[#201f20] border border-[#353436]">
+        <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436]">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2.5 flex-wrap">
@@ -506,7 +507,7 @@ export default function SuperAdminPanel({
       {activeTab === 'users' && (
         <div className="space-y-6" id="super-admin-users-tab">
           {/* Top Filter and Action Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-[#201f20] border border-[#353436]">
             <div className="flex items-center gap-2.5 flex-1 max-w-md">
               <div className="relative w-full">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A]" />
@@ -568,7 +569,7 @@ export default function SuperAdminPanel({
           </div>
 
           {/* User Table */}
-          <div className="rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden shadow-xl">
+          <div className="rounded-lg bg-[#201f20] border border-[#353436] overflow-hidden shadow-xl">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
@@ -599,7 +600,7 @@ export default function SuperAdminPanel({
                         {/* User Identity */}
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
-                            <div className="relative w-9 h-9 rounded-full overflow-hidden border border-[#3F3F46] shrink-0">
+                            <div className="relative w-9 h-9 rounded-md overflow-hidden border border-[#3F3F46] shrink-0">
                               <Image
                                 src={user.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'}
                                 alt={user.name}
@@ -637,7 +638,7 @@ export default function SuperAdminPanel({
                             {/* Inline Role Quick Switch */}
                             <div className="pt-1">
                               <select
-                                value={user.role}
+                                value={user.role ?? 'user'}
                                 onChange={(e) => handleRoleQuickChange(user.id, e.target.value as UserRole)}
                                 className="text-[10px] font-mono bg-[#131314] border border-[#353436] rounded px-1.5 py-0.5 text-[#e5e2e3] focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                                 title="Change User Role"
@@ -801,7 +802,7 @@ export default function SuperAdminPanel({
           <DashboardPerformanceSection />
           {/* Top KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-2">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-2">
               <div className="flex items-center justify-between text-[#A1A1AA]">
                 <span className="text-xs font-mono uppercase tracking-wider font-bold">Total Platform Users</span>
                 <Users className="w-4 h-4 text-purple-400" />
@@ -823,7 +824,7 @@ export default function SuperAdminPanel({
           </div>
 
 
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-2">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-2">
               <div className="flex items-center justify-between text-[#A1A1AA]">
                 <span className="text-xs font-mono uppercase tracking-wider font-bold">Experiences</span>
                 <Cpu className="w-4 h-4 text-sky-400" />
@@ -843,7 +844,7 @@ export default function SuperAdminPanel({
               </p>
             </div>
 
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-2">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-2">
               <div className="flex items-center justify-between text-[#A1A1AA]">
                 <span className="text-xs font-mono uppercase tracking-wider font-bold">Assets & Models</span>
                 <HardDrive className="w-4 h-4 text-amber-400" />
@@ -865,7 +866,7 @@ export default function SuperAdminPanel({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Visualizer 1: Project Type Breakdown */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold font-display text-white">Project Category Distribution</h3>
@@ -900,7 +901,7 @@ export default function SuperAdminPanel({
             </div>
 
             {/* Visualizer 2: Average Turnaround & Velocity */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold font-display text-white">Studio Pipeline Velocity</h3>
@@ -910,25 +911,25 @@ export default function SuperAdminPanel({
               </div>
 
               <div className="grid grid-cols-2 gap-3 pt-2">
-                <div className="p-3.5 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+                <div className="p-3.5 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
                   <div className="text-[10px] font-mono text-[#A1A1AA] uppercase">Average Turnaround</div>
                   <div className="text-xl font-bold font-display text-white">8.4 Days</div>
                   <div className="text-[10px] text-emerald-400 font-mono">-2.1 days vs 2024</div>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+                <div className="p-3.5 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
                   <div className="text-[10px] font-mono text-[#A1A1AA] uppercase">Milestone Approval Speed</div>
                   <div className="text-xl font-bold font-display text-white">4.2 Hours</div>
                   <div className="text-[10px] text-emerald-400 font-mono">Fast-tracked VIP portal</div>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+                <div className="p-3.5 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
                   <div className="text-[10px] font-mono text-[#A1A1AA] uppercase">Mesh Draco Compression</div>
                   <div className="text-xl font-bold font-display text-white">74.6% Avg</div>
                   <div className="text-[10px] text-sky-400 font-mono">1.2 GB saves daily</div>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+                <div className="p-3.5 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
                   <div className="text-[10px] font-mono text-[#A1A1AA] uppercase">Client Retention Rate</div>
                   <div className="text-xl font-bold font-display text-white">96.8%</div>
                   <div className="text-[10px] text-purple-400 font-mono">Enterprise repeat studio</div>
@@ -946,7 +947,7 @@ export default function SuperAdminPanel({
         <div className="space-y-6" id="super-admin-revenue-tab">
           {/* Top Revenue Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-950/40 via-[#201f20] to-[#131314] border border-emerald-800/40 space-y-2">
+            <div className="p-5 rounded-lg bg-gradient-to-br from-emerald-950/40 via-[#201f20] to-[#131314] border border-emerald-800/40 space-y-2">
               <div className="flex items-center justify-between text-[#A1A1AA]">
                 <span className="text-xs font-mono uppercase tracking-wider font-bold">Monthly Recurring (MRR)</span>
                 <DollarSign className="w-4 h-4 text-emerald-400" />
@@ -962,7 +963,7 @@ export default function SuperAdminPanel({
               <p className="text-[11px] text-[#71717A] font-mono">Retainer studios & GPU hosting</p>
             </div>
 
-            <div className="p-5 rounded-2xl bg-gradient-to-br from-purple-950/40 via-[#201f20] to-[#131314] border border-purple-800/40 space-y-2">
+            <div className="p-5 rounded-lg bg-gradient-to-br from-purple-950/40 via-[#201f20] to-[#131314] border border-purple-800/40 space-y-2">
               <div className="flex items-center justify-between text-[#A1A1AA]">
                 <span className="text-xs font-mono uppercase tracking-wider font-bold">Annual Run Rate (ARR)</span>
                 <TrendingUp className="w-4 h-4 text-purple-400" />
@@ -978,7 +979,7 @@ export default function SuperAdminPanel({
               <p className="text-[11px] text-[#71717A] font-mono">12-month forward projection</p>
             </div>
 
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-2">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-2">
               <div className="flex items-center justify-between text-[#A1A1AA]">
                 <span className="text-xs font-mono uppercase tracking-wider font-bold">August Total Gross</span>
                 <BarChart3 className="w-4 h-4 text-sky-400" />
@@ -992,7 +993,7 @@ export default function SuperAdminPanel({
               <p className="text-[11px] text-[#71717A] font-mono">Commissions + Subscriptions</p>
             </div>
 
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-2">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-2">
               <div className="flex items-center justify-between text-[#A1A1AA]">
                 <span className="text-xs font-mono uppercase tracking-wider font-bold">Net Operating Margin</span>
                 <Sparkles className="w-4 h-4 text-amber-400" />
@@ -1008,7 +1009,7 @@ export default function SuperAdminPanel({
           </div>
 
           {/* Interactive Historical Revenue Trend Chart (SVG / Bar) */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold font-display text-white">Monthly Revenue & MRR Growth Trajectory</h3>
@@ -1038,7 +1039,7 @@ export default function SuperAdminPanel({
                 return (
                   <div
                     key={metric.month}
-                    className="p-3 rounded-xl bg-[#131314] border border-[#353436] hover:border-purple-500/50 transition-all flex flex-col justify-between group"
+                    className="p-3 rounded-lg bg-[#131314] border border-[#353436] hover:border-purple-500/50 transition-all flex flex-col justify-between group"
                   >
                     <div className="text-center font-mono space-y-1">
                       <div className="text-xs font-bold text-white">{metric.month}</div>
@@ -1086,7 +1087,7 @@ export default function SuperAdminPanel({
           </div>
 
           {/* Recent Invoices Ledger */}
-          <div className="rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden">
+          <div className="rounded-lg bg-[#201f20] border border-[#353436] overflow-hidden">
             <div className="p-4 bg-[#131314] border-b border-[#353436] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <DollarSign className="w-4 h-4 text-emerald-400" />
@@ -1153,7 +1154,7 @@ export default function SuperAdminPanel({
       {activeTab === 'feature-toggles' && (
         <div className="space-y-6" id="super-admin-toggles-tab">
           {/* Top Filter and Info Bar */}
-          <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 flex-1 max-w-md">
               <div className="relative w-full">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A]" />
@@ -1221,7 +1222,7 @@ export default function SuperAdminPanel({
             {filteredFeatures.map((toggle) => (
               <div
                 key={toggle.key}
-                className={`p-5 rounded-xl border transition-colors space-y-3 flex flex-col justify-between ${
+                className={`p-5 rounded-lg border transition-colors space-y-3 flex flex-col justify-between ${
                   toggle.enabled
                     ? 'bg-[#201f20] border-[#353436] hover:border-[#dbfcff]/40'
                     : 'bg-[#131314] border-[#353436]/80 opacity-80'
@@ -1257,12 +1258,12 @@ export default function SuperAdminPanel({
                           next ? 'success' : 'info'
                         );
                       }}
-                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-md border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                         toggle.enabled ? 'bg-[#63D7E8]' : 'bg-[#353436]'
                       }`}
                     >
                       <span
-                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[#131314] shadow transition duration-200 ease-in-out ${
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-md bg-[#131314] shadow transition duration-200 ease-in-out ${
                           toggle.enabled ? 'translate-x-5' : 'translate-x-0'
                         }`}
                       />
@@ -1304,7 +1305,7 @@ export default function SuperAdminPanel({
               { service: 'TURN Signaling', status: 'Operational', ping: '19ms' },
               { service: 'Gemini AI Vision', status: 'Operational', ping: '140ms' },
             ].map((sub) => (
-              <div key={sub.service} className="p-3.5 rounded-xl bg-[#201f20] border border-[#353436] space-y-1.5 font-mono">
+              <div key={sub.service} className="p-3.5 rounded-lg bg-[#201f20] border border-[#353436] space-y-1.5 font-mono">
                 <div className="flex items-center justify-between">
                   <span className="w-2 h-2 rounded-full bg-emerald-400" />
                   <span className="text-[10px] text-[#71717A] tabular-nums">{sub.ping}</span>
@@ -1316,7 +1317,7 @@ export default function SuperAdminPanel({
           </div>
 
           {/* Diagnostic Log Console */}
-          <div className="rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden space-y-0">
+          <div className="rounded-lg bg-[#201f20] border border-[#353436] overflow-hidden space-y-0">
             {/* Terminal Header */}
             <div className="p-4 bg-[#131314] border-b border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -1439,7 +1440,7 @@ export default function SuperAdminPanel({
       {/* ============================================================ */}
       {activeTab === 'permissions-matrix' && (
         <div className="space-y-6" id="super-admin-matrix-tab">
-          <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+          <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
             <div className="flex items-center gap-2">
               <Lock className="w-4 h-4 text-purple-400" />
               <h3 className="text-sm font-bold font-display text-white">
@@ -1451,7 +1452,7 @@ export default function SuperAdminPanel({
             </p>
           </div>
 
-          <div className="rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden">
+          <div className="rounded-lg bg-[#201f20] border border-[#353436] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs font-mono">
                 <thead>
@@ -1561,7 +1562,7 @@ export default function SuperAdminPanel({
       {/* ============================================================ */}
       {isAddUserModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl bg-[#201f20] border border-[#353436] p-6 space-y-5 shadow-2xl">
+          <div className="w-full max-w-lg rounded-lg bg-[#201f20] border border-[#353436] p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-[#131314] border border-[#dbfcff]/30 text-[#dbfcff] flex items-center justify-center">
@@ -1587,7 +1588,7 @@ export default function SuperAdminPanel({
                   type="text"
                   required
                   placeholder="e.g. Liam Sterling"
-                  value={newUserForm.name}
+                  value={newUserForm.name ?? ''}
                   onChange={(e) => setNewUserForm({ ...newUserForm, name: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                 />
@@ -1599,7 +1600,7 @@ export default function SuperAdminPanel({
                   type="email"
                   required
                   placeholder="e.g. liam.sterling@viztr.studio"
-                  value={newUserForm.email}
+                  value={newUserForm.email ?? ''}
                   onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                 />
@@ -1609,7 +1610,7 @@ export default function SuperAdminPanel({
                 <div>
                   <label className="block text-[#A1A1AA] mb-1">Role Assignment *</label>
                   <select
-                    value={newUserForm.role}
+                    value={newUserForm.role ?? 'user'}
                     onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value as UserRole })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                   >
@@ -1623,7 +1624,7 @@ export default function SuperAdminPanel({
                 <div>
                   <label className="block text-[#A1A1AA] mb-1">Account Status</label>
                   <select
-                    value={newUserForm.status}
+                    value={newUserForm.status ?? 'active'}
                     onChange={(e) => setNewUserForm({ ...newUserForm, status: e.target.value as UserStatus })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                   >
@@ -1639,7 +1640,7 @@ export default function SuperAdminPanel({
                   <label className="block text-[#A1A1AA] mb-1">Department</label>
                   <input
                     type="text"
-                    value={newUserForm.department}
+                    value={newUserForm.department ?? ''}
                     onChange={(e) => setNewUserForm({ ...newUserForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   />
@@ -1648,7 +1649,7 @@ export default function SuperAdminPanel({
                   <label className="block text-[#A1A1AA] mb-1">Company / Studio</label>
                   <input
                     type="text"
-                    value={newUserForm.company}
+                    value={newUserForm.company ?? ''}
                     onChange={(e) => setNewUserForm({ ...newUserForm, company: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   />
@@ -1659,7 +1660,7 @@ export default function SuperAdminPanel({
                 <label className="flex items-center gap-2 text-[#A1A1AA] cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={newUserForm.twoFactorEnabled}
+                    checked={Boolean(newUserForm.twoFactorEnabled)}
                     onChange={(e) => setNewUserForm({ ...newUserForm, twoFactorEnabled: e.target.checked })}
                     className="rounded accent-[#63D7E8]"
                   />
@@ -1692,7 +1693,7 @@ export default function SuperAdminPanel({
       {/* ============================================================ */}
       {isEditUserModalOpen && userToEdit && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl bg-[#201f20] border border-[#353436] p-6 space-y-5 shadow-2xl">
+          <div className="w-full max-w-lg rounded-lg bg-[#201f20] border border-[#353436] p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-[#131314] border border-[#dbfcff]/30 text-[#dbfcff] flex items-center justify-center">
@@ -1717,7 +1718,7 @@ export default function SuperAdminPanel({
                 <input
                   type="text"
                   required
-                  value={userToEdit.name}
+                  value={userToEdit.name ?? ''}
                   onChange={(e) => setUserToEdit({ ...userToEdit, name: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                 />
@@ -1728,7 +1729,7 @@ export default function SuperAdminPanel({
                 <input
                   type="email"
                   required
-                  value={userToEdit.email}
+                  value={userToEdit.email ?? ''}
                   onChange={(e) => setUserToEdit({ ...userToEdit, email: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                 />
@@ -1738,7 +1739,7 @@ export default function SuperAdminPanel({
                 <div>
                   <label className="block text-[#A1A1AA] mb-1">Assigned Role</label>
                   <select
-                    value={userToEdit.role}
+                    value={userToEdit.role ?? 'user'}
                     onChange={(e) => setUserToEdit({ ...userToEdit, role: e.target.value as UserRole })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                   >
@@ -1752,7 +1753,7 @@ export default function SuperAdminPanel({
                 <div>
                   <label className="block text-[#A1A1AA] mb-1">Account Status</label>
                   <select
-                    value={userToEdit.status}
+                    value={userToEdit.status ?? 'active'}
                     onChange={(e) => setUserToEdit({ ...userToEdit, status: e.target.value as UserStatus })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] cursor-pointer"
                   >

@@ -54,6 +54,18 @@ export async function middleware(request: NextRequest) {
         },
       });
       previewRes.headers.set('x-viztr-auth-mode', 'preview-fallback');
+      if (process.env.NODE_ENV !== 'production' && !request.cookies.get('viztr-preview-role')) {
+        const isHttps =
+          request.nextUrl.protocol === 'https:' ||
+          request.headers.get('x-forwarded-proto') === 'https';
+        previewRes.cookies.set('viztr-preview-role', 'super_admin', {
+          path: '/',
+          maxAge: 60 * 60 * 24 * 7,
+          sameSite: isHttps ? 'none' : 'lax',
+          secure: isHttps,
+          ...(isHttps ? { partitioned: true } : {}),
+        });
+      }
       return previewRes;
     }
     return redirectToLogin(request);

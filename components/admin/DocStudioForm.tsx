@@ -25,7 +25,7 @@ function TextInput({ label, value, onChange, placeholder }: LineItemProps) {
       </label>
       <input
         type="text"
-        value={value}
+        value={value ?? ''}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         className="w-full px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
@@ -41,7 +41,7 @@ function TextArea({ label, value, onChange, placeholder }: LineItemProps) {
         {label}
       </label>
       <textarea
-        value={value}
+        value={value ?? ''}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={3}
@@ -82,14 +82,14 @@ function LineItemsEditor({ items, onChange }: LineItemsProps) {
         <div key={idx} className="flex gap-2 items-center">
           <input
             type="text"
-            value={item.name}
+            value={item.name ?? ''}
             onChange={(e) => update(idx, 'name', e.target.value)}
             placeholder="Service name"
             className="flex-1 px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
           />
           <input
             type="text"
-            value={item.price}
+            value={item.price ?? ''}
             onChange={(e) => update(idx, 'price', e.target.value)}
             placeholder="Price"
             className="w-32 px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
@@ -136,14 +136,14 @@ function InvestmentItemsEditor({ items, onChange }: InvestmentItemsProps) {
         <div key={idx} className="flex gap-2 items-center">
           <input
             type="text"
-            value={it.item}
+            value={it.item ?? ''}
             onChange={(e) => update(idx, 'item', e.target.value)}
             placeholder="Service name"
             className="flex-1 px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
           />
           <input
             type="text"
-            value={it.cost}
+            value={it.cost ?? ''}
             onChange={(e) => update(idx, 'cost', e.target.value)}
             placeholder="Price"
             className="w-32 px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
@@ -338,7 +338,7 @@ export default function DocStudioForm({ readOnly = false }: DocStudioFormProps) 
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
-                checked={(content as InvoiceContent).gst}
+                checked={Boolean((content as InvoiceContent).gst)}
                 onChange={(e) => updateContent({ gst: e.target.checked })}
                 className="w-4 h-4"
               />
@@ -374,7 +374,7 @@ export default function DocStudioForm({ readOnly = false }: DocStudioFormProps) 
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
-                checked={(content as ReleaseContent).showName}
+                checked={Boolean((content as ReleaseContent).showName)}
                 onChange={(e) => updateContent({ showName: e.target.checked })}
                 className="w-4 h-4"
               />

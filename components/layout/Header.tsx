@@ -43,7 +43,7 @@ const HEADER_MENUS: HeaderMenuConfig[] = [
   {
     id: 'xr-world',
     label: 'XR World',
-    matchPrefixes: ['/xr-world', '/vizsplat', '/virtual-tour', '/experience'],
+    matchPrefixes: ['/xr-world', '/virtual-tour', '/experience'],
     items: [
       { type: 'link', label: 'WebXR', href: '/xr-world/webxr' },
       { type: 'link', label: 'Tabletop AR', href: '/xr-world/webar' },

@@ -46,6 +46,7 @@ interface CollapsibleLeftFilterPanelProps {
   onFilterChange: (filters: FilterCriteria) => void;
   onResetFilters: () => void;
   userRole?: 'SUPER_ADMIN' | 'ADMIN' | 'CLIENT' | 'USER';
+  variant?: 'inline' | 'overlay';
 }
 
 export default function CollapsibleLeftFilterPanel({
@@ -58,6 +59,7 @@ export default function CollapsibleLeftFilterPanel({
   onFilterChange,
   onResetFilters,
   userRole = 'CLIENT',
+  variant = 'inline',
 }: CollapsibleLeftFilterPanelProps) {
   const [activeTab, setActiveTab] = useState<'filter' | 'categories'>('filter');
 
@@ -117,31 +119,68 @@ export default function CollapsibleLeftFilterPanel({
       if (!match) return false;
     }
 
-    if (filters.projectType !== 'all' && p.projectType !== filters.projectType) return false;
-    if (filters.status !== 'all' && p.status !== filters.status) return false;
-    if (filters.paymentStatus !== 'all' && p.paymentStatus !== filters.paymentStatus) return false;
-    if (filters.category !== 'all' && p.category !== filters.category) return false;
+    if (
+      filters.projectType !== 'all' &&
+      String(p?.projectType ?? '').toLowerCase() !== String(filters.projectType ?? '').toLowerCase()
+    ) {
+      return false;
+    }
+    if (
+      filters.status !== 'all' &&
+      String(p?.status ?? '').toLowerCase() !== String(filters.status ?? '').toLowerCase()
+    ) {
+      return false;
+    }
+    if (
+      filters.paymentStatus !== 'all' &&
+      String(p?.paymentStatus ?? '').toLowerCase() !== String(filters.paymentStatus ?? '').toLowerCase()
+    ) {
+      return false;
+    }
+    if (
+      filters.category !== 'all' &&
+      String(p?.category ?? '').toLowerCase() !== String(filters.category ?? '').toLowerCase()
+    ) {
+      return false;
+    }
 
-    if (filters.budgetTier === 'under50k' && p.bookingAmount >= 50000) return false;
-    if (filters.budgetTier === '50kTo100k' && (p.bookingAmount < 50000 || p.bookingAmount > 100000)) return false;
-    if (filters.budgetTier === 'over100k' && p.bookingAmount <= 100000) return false;
+    const amount = Number(p?.bookingAmount) || 0;
+    if (filters.budgetTier === 'under50k' && amount >= 50000) return false;
+    if (filters.budgetTier === '50kTo100k' && (amount < 50000 || amount > 100000)) return false;
+    if (filters.budgetTier === 'over100k' && amount <= 100000) return false;
 
     return true;
   });
 
+  if (variant === 'overlay' && !isOpen) {
+    return null;
+  }
+
   return (
     <div
-      className={`relative transition-all duration-300 ease-in-out shrink-0 z-30 ${
-        isOpen ? 'w-80 md:w-84' : 'w-12 md:w-14'
-      }`}
+      className={
+        variant === 'overlay'
+          ? 'fixed inset-0 top-16 z-50 pointer-events-none'
+          : `relative transition-all duration-300 ease-in-out shrink-0 z-30 ${
+              isOpen ? 'w-80 md:w-84' : 'w-12 md:w-14'
+            }`
+      }
     >
-      {/* COLLAPSED STATE ICON STRIP */}
-      {!isOpen && (
+      {variant === 'overlay' && isOpen && (
+        <div
+          className="fixed inset-0 top-16 bg-black/50 backdrop-blur-[1px] pointer-events-auto"
+          onClick={onToggle}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* COLLAPSED STATE ICON STRIP (inline mode only) */}
+      {variant === 'inline' && !isOpen && (
         <aside className="w-12 md:w-14 h-full bg-[#201f20] border-r border-[#353436] flex flex-col items-center py-4 justify-between select-none">
           <div className="flex flex-col items-center gap-4">
             <button
               onClick={onToggle}
-              className="p-2.5 rounded-xl bg-[#353436] hover:bg-[#dbfcff]/20 text-[#A1A1AA] hover:text-[#dbfcff] transition-colors cursor-pointer"
+              className="p-2.5 rounded-md bg-[#353436] hover:bg-[#dbfcff]/20 text-[#A1A1AA] hover:text-[#dbfcff] transition-colors cursor-pointer"
               title="Expand Filter & Categorization Side Panel (Click to open)"
               aria-label="Expand Filter & Categorization Side Panel"
             >
@@ -152,12 +191,12 @@ export default function CollapsibleLeftFilterPanel({
 
             <button
               onClick={onToggle}
-              className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-[#353436] relative transition-colors"
+              className="p-2 rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#353436] relative transition-colors"
               title="Active Filters"
             >
               <Filter className="w-4 h-4" />
               {activeFilterCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#dbfcff] text-black text-[9px] font-mono font-bold flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded bg-[#dbfcff] text-black text-[9px] font-mono font-bold flex items-center justify-center">
                   {activeFilterCount}
                 </span>
               )}
@@ -165,7 +204,7 @@ export default function CollapsibleLeftFilterPanel({
 
             <button
               onClick={onToggle}
-              className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-[#353436] transition-colors"
+              className="p-2 rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#353436] transition-colors"
               title="Categories & Pipelines"
             >
               <Layers className="w-4 h-4" />
@@ -173,7 +212,7 @@ export default function CollapsibleLeftFilterPanel({
 
             <button
               onClick={onToggle}
-              className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-[#353436] transition-colors"
+              className="p-2 rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#353436] transition-colors"
               title="Payment & Booking"
             >
               <DollarSign className="w-4 h-4" />
@@ -188,11 +227,18 @@ export default function CollapsibleLeftFilterPanel({
 
       {/* EXPANDED FULL FILTER PANEL */}
       {isOpen && (
-        <aside className="w-80 md:w-84 h-full bg-[#201f20] border-r border-[#353436] flex flex-col justify-between overflow-hidden shadow-2xl">
+        <aside
+          aria-label="Pipeline Filter Drawer"
+          className={
+            variant === 'overlay'
+              ? 'fixed top-16 bottom-0 left-0 z-50 w-80 sm:w-96 max-w-[92vw] bg-[#201f20] border-r border-[#353436] flex flex-col justify-between overflow-hidden shadow-2xl pointer-events-auto'
+              : 'w-80 md:w-84 h-full bg-[#201f20] border-r border-[#353436] flex flex-col justify-between overflow-hidden shadow-2xl'
+          }
+        >
           {/* HEADER & TOGGLE */}
           <div className="p-3.5 border-b border-[#353436] bg-[#131314] flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-[#dbfcff]/10 border border-[#dbfcff]/30 text-[#dbfcff]">
+              <div className="p-1.5 rounded-md bg-[#dbfcff]/10 border border-[#dbfcff]/30 text-[#dbfcff]">
                 <SlidersHorizontal className="w-3.5 h-3.5" />
               </div>
               <div>
@@ -265,10 +311,10 @@ export default function CollapsibleLeftFilterPanel({
                     <Search className="w-3.5 h-3.5 text-[#71717A] absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      value={filters.searchQuery}
+                      value={filters.searchQuery ?? ''}
                       onChange={(e) => onFilterChange({ ...filters, searchQuery: e.target.value })}
                       placeholder="e.g. Foster, Apex, VIZTR-882..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
+                      className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
                     />
                     {filters.searchQuery && (
                       <button
@@ -387,9 +433,9 @@ export default function CollapsibleLeftFilterPanel({
                     </label>
                   </div>
                   <select
-                    value={filters.paymentStatus}
+                    value={filters.paymentStatus ?? 'all'}
                     onChange={(e) => onFilterChange({ ...filters, paymentStatus: e.target.value as any })}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-xs text-white focus:outline-none focus:border-[#dbfcff]"
+                    className="w-full px-2.5 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-xs text-white focus:outline-none focus:border-[#dbfcff]"
                   >
                     <option value="all">All Payment Statuses</option>
                     {PAYMENT_STATUSES.map((ps) => (
@@ -436,9 +482,9 @@ export default function CollapsibleLeftFilterPanel({
                     <span>Sector / Category</span>
                   </label>
                   <select
-                    value={filters.category}
+                    value={filters.category ?? 'all'}
                     onChange={(e) => onFilterChange({ ...filters, category: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-xs text-white focus:outline-none focus:border-[#dbfcff]"
+                    className="w-full px-2.5 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-xs text-white focus:outline-none focus:border-[#dbfcff]"
                   >
                     <option value="all">All Sectors</option>
                     {CATEGORIES.map((cat) => (
@@ -461,7 +507,7 @@ export default function CollapsibleLeftFilterPanel({
                 </div>
 
                 {filteredList.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] text-center space-y-2 text-[#71717A]">
+                  <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] text-center space-y-2 text-[#71717A]">
                     <AlertCircle className="w-5 h-5 text-amber-400 mx-auto" />
                     <p className="text-[11px]">No projects match your active filter criteria.</p>
                     <button
@@ -480,13 +526,13 @@ export default function CollapsibleLeftFilterPanel({
                           key={project.id}
                           type="button"
                           onClick={() => onSelectProject(project.id)}
-                          className={`w-full p-2.5 rounded-xl border text-left transition-all flex items-start gap-2.5 cursor-pointer ${
+                          className={`w-full p-2.5 rounded-lg border text-left transition-all flex items-start gap-2.5 cursor-pointer ${
                             isSelected
                               ? 'bg-[#131314] border-[#dbfcff] ring-1 ring-[#dbfcff]/50'
                               : 'bg-[#131314]/60 border-[#353436] hover:border-[#71717A] hover:bg-[#131314]'
                           }`}
                         >
-                          <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-black">
+                          <div className="relative w-11 h-11 rounded-md overflow-hidden shrink-0 bg-black">
                             {project.image ? (
                               <Image
                                 src={project.image}

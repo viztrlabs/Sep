@@ -166,7 +166,7 @@ export default function SuperAdminCMSManager({
   return (
     <div className="space-y-6" id="super-admin-cms-workspace">
       {/* HEADER SECTION */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-[#201f20] via-[#151518] to-[#131314] border border-[#353436] shadow-xl">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 rounded-lg bg-gradient-to-r from-[#201f20] via-[#151518] to-[#131314] border border-[#353436] shadow-xl">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center text-[#dbfcff]">
@@ -175,7 +175,7 @@ export default function SuperAdminCMSManager({
             <h2 className="text-xl font-bold font-display text-white">
               Super Admin Content Management Engine
             </h2>
-            <span className="px-2 py-0.5 rounded-full bg-[#dbfcff]/10 border border-[#dbfcff]/30 text-[#dbfcff] text-[10px] font-mono font-bold">
+            <span className="px-2 py-0.5 rounded-md bg-[#dbfcff]/10 border border-[#dbfcff]/30 text-[#dbfcff] text-[10px] font-mono font-bold">
               CMS v3.0 ACTIVE
             </span>
           </div>
@@ -244,7 +244,7 @@ export default function SuperAdminCMSManager({
                 setActiveTab(tab.id as CMSTab);
                 setSearchQuery('');
               }}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-all shrink-0 cursor-pointer ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-semibold transition-all shrink-0 cursor-pointer ${
                 isActive
                   ? 'bg-[#dbfcff] text-black shadow-lg shadow-[#dbfcff]/20'
                   : 'bg-[#201f20] text-[#A1A1AA] hover:text-white hover:bg-[#353436] border border-[#353436]'
@@ -254,7 +254,7 @@ export default function SuperAdminCMSManager({
               <span>{tab.label}</span>
               {typeof tab.count === 'number' && (
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  className={`px-1.5 py-0.2 rounded-md text-[10px] font-bold ${
                     isActive ? 'bg-black/20 text-black' : 'bg-[#353436] text-[#A1A1AA]'
                   }`}
                 >
@@ -271,7 +271,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'pages' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-xl border border-[#353436]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-lg border border-[#353436]">
             <div className="relative w-full sm:w-72">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A]" />
               <input
@@ -325,7 +325,7 @@ export default function SuperAdminCMSManager({
           </div>
 
           {/* Quick Template Picker Bar */}
-          <div className="p-3 bg-[#14171F] rounded-xl border border-[#353436] flex items-center gap-2 flex-wrap">
+          <div className="p-3 bg-[#14171F] rounded-lg border border-[#353436] flex items-center gap-2 flex-wrap">
             <span className="text-[11px] font-mono font-bold text-[#A1A1AA] flex items-center gap-1">
               <FolderOpen className="w-3.5 h-3.5 text-[#dbfcff]" />
               <span>Load Page as Template:</span>
@@ -356,7 +356,7 @@ export default function SuperAdminCMSManager({
           </div>
 
           {/* Pages Table */}
-          <div className="rounded-xl border border-[#353436] overflow-hidden bg-[#201f20]">
+          <div className="rounded-lg border border-[#353436] overflow-hidden bg-[#201f20]">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs font-mono">
                 <thead className="bg-[#0D0F14] text-[#A1A1AA] uppercase text-[10px] tracking-wider border-b border-[#353436]">
@@ -408,7 +408,7 @@ export default function SuperAdminCMSManager({
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2">
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
                                 page.status === 'published'
                                   ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
                                   : page.status === 'draft'
@@ -500,7 +500,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'blog' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-xl border border-[#353436]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-lg border border-[#353436]">
             <div className="relative w-full sm:w-72">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A]" />
               <input
@@ -556,7 +556,7 @@ export default function SuperAdminCMSManager({
               .map((post) => (
                 <div
                   key={post.id}
-                  className="rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden flex flex-col justify-between hover:border-[#dbfcff]/40 transition-all group"
+                  className="rounded-lg bg-[#201f20] border border-[#353436] overflow-hidden flex flex-col justify-between hover:border-[#dbfcff]/40 transition-all group"
                 >
                   <div>
                     <div className="relative h-44 w-full bg-[#131314]">
@@ -651,7 +651,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'services' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-xl border border-[#353436]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-lg border border-[#353436]">
             <div className="text-xs text-[#A1A1AA] font-mono">
               Manage Studio & XR Pipeline service offerings, pricing tiers, and capabilities.
             </div>
@@ -690,7 +690,7 @@ export default function SuperAdminCMSManager({
             {cms.services.map((service) => (
               <div
                 key={service.id}
-                className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4 hover:border-[#dbfcff]/40 transition-all"
+                className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4 hover:border-[#dbfcff]/40 transition-all"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1">
@@ -766,7 +766,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'projects' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-xl border border-[#353436]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-lg border border-[#353436]">
             <div className="text-xs text-[#A1A1AA] font-mono">
               Manage showcase master portfolio projects, high-res galleries, and 3D Draco models.
             </div>
@@ -805,7 +805,7 @@ export default function SuperAdminCMSManager({
             {cms.projects.map((project) => (
               <div
                 key={project.id}
-                className="rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden group hover:border-[#dbfcff]/40 transition-all flex flex-col justify-between"
+                className="rounded-lg bg-[#201f20] border border-[#353436] overflow-hidden group hover:border-[#dbfcff]/40 transition-all flex flex-col justify-between"
               >
                 <div>
                   <div className="relative h-48 w-full bg-[#131314]">
@@ -875,7 +875,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'testimonials' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-xl border border-[#353436]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-lg border border-[#353436]">
             <div className="text-xs text-[#A1A1AA] font-mono">
               Manage client social proof, executive quotes, star ratings, and toggle visibility.
             </div>
@@ -904,7 +904,7 @@ export default function SuperAdminCMSManager({
             {cms.testimonials.map((test) => (
               <div
                 key={test.id}
-                className={`p-4 rounded-xl border transition-all flex flex-col justify-between space-y-3 ${
+                className={`p-4 rounded-lg border transition-all flex flex-col justify-between space-y-3 ${
                   test.isVisible
                     ? 'bg-[#201f20] border-[#353436]'
                     : 'bg-[#131314] border-zinc-800 opacity-60'
@@ -980,7 +980,7 @@ export default function SuperAdminCMSManager({
       {activeTab === 'theme-layout' && (
         <div className="space-y-6">
           {/* LIVE EDITOR MODE TOGGLE BAR */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#161A1E] border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="p-4 sm:p-5 rounded-lg bg-[#161A1E] border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#63D7E8]" />
@@ -988,7 +988,7 @@ export default function SuperAdminCMSManager({
                   Real-Time Live Visual Editor
                 </h3>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${
                     liveEditorEnabled
                       ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
                       : 'bg-white/5 border-white/10 text-zinc-400'
@@ -1008,7 +1008,7 @@ export default function SuperAdminCMSManager({
               aria-checked={liveEditorEnabled}
               aria-label="Toggle Live Visual Editor"
               onClick={() => setLiveEditorEnabled((prev) => !prev)}
-              className={`inline-flex items-center gap-3 px-4 py-2.5 rounded-xl border text-xs font-mono font-bold transition-all cursor-pointer shrink-0 ${
+              className={`inline-flex items-center gap-3 px-4 py-2.5 rounded-lg border text-xs font-mono font-bold transition-all cursor-pointer shrink-0 ${
                 liveEditorEnabled
                   ? 'bg-[#63D7E8]/15 border-[#63D7E8] text-[#63D7E8]'
                   : 'bg-[#101316] border-white/15 text-zinc-300 hover:border-white/30 hover:text-white'
@@ -1016,12 +1016,12 @@ export default function SuperAdminCMSManager({
             >
               <span>Live Editor</span>
               <span
-                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                className={`relative inline-flex h-5 w-9 items-center rounded-md transition-colors ${
                   liveEditorEnabled ? 'bg-[#63D7E8]' : 'bg-zinc-700'
                 }`}
               >
                 <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-[#101316] transition-transform ${
+                  className={`inline-block h-3.5 w-3.5 transform rounded-md bg-[#101316] transition-transform ${
                     liveEditorEnabled ? 'translate-x-4.5' : 'translate-x-1'
                   }`}
                 />
@@ -1068,7 +1068,7 @@ export default function SuperAdminCMSManager({
                   </div>
 
                   {/* LAYOUT PRESETS */}
-                  <div className="p-5 rounded-2xl bg-[#161A1E] border border-white/10 space-y-4">
+                  <div className="p-5 rounded-lg bg-[#161A1E] border border-white/10 space-y-4">
                     <div className="flex items-center gap-2">
                       <SlidersHorizontal className="w-4 h-4 text-[#63D7E8]" />
                       <h3 className="font-bold text-sm text-white font-display">
@@ -1103,7 +1103,7 @@ export default function SuperAdminCMSManager({
                               cms.updateThemeCustomization({ layoutMode: mode.id as any });
                               showToast(`Switched layout mode to ${mode.id}`, 'success');
                             }}
-                            className={`w-full p-3 rounded-xl text-left border transition-all cursor-pointer ${
+                            className={`w-full p-3 rounded-lg text-left border transition-all cursor-pointer ${
                               isSelected
                                 ? 'bg-[#101316] border-[#63D7E8] text-white font-bold'
                                 : 'bg-[#101316]/60 border-white/10 text-zinc-400 hover:text-white'
@@ -1136,7 +1136,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'navigation' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-xl border border-[#353436]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-lg border border-[#353436]">
             <div className="text-xs text-[#A1A1AA] font-mono">
               Configure Header and Footer navigation menus, dropdown hierarchy, badges, and targets.
             </div>
@@ -1165,7 +1165,7 @@ export default function SuperAdminCMSManager({
             {cms.navigationMenu.map((item, idx) => (
               <div
                 key={item.id}
-                className="p-4 rounded-xl bg-[#201f20] border border-[#353436] space-y-3 hover:border-[#dbfcff]/40 transition-all"
+                className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-3 hover:border-[#dbfcff]/40 transition-all"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -1280,7 +1280,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'media' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-xl border border-[#353436]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-lg border border-[#353436]">
             <div className="relative w-full sm:w-72">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A]" />
               <input
@@ -1331,7 +1331,7 @@ export default function SuperAdminCMSManager({
                 .map((item) => (
                   <div
                     key={item.id}
-                    className="rounded-xl bg-[#201f20] border border-[#353436] overflow-hidden flex flex-col justify-between hover:border-[#dbfcff]/40 transition-all group"
+                    className="rounded-lg bg-[#201f20] border border-[#353436] overflow-hidden flex flex-col justify-between hover:border-[#dbfcff]/40 transition-all group"
                   >
                     <div>
                       <div className="relative h-40 w-full bg-[#131314] flex items-center justify-center">
@@ -1439,7 +1439,7 @@ export default function SuperAdminCMSManager({
 
           {/* Media Table View */}
           {mediaViewMode === 'table' && (
-            <div className="rounded-xl border border-[#353436] overflow-hidden bg-[#201f20]">
+            <div className="rounded-lg border border-[#353436] overflow-hidden bg-[#201f20]">
               <table className="w-full text-left text-xs font-mono">
                 <thead className="bg-[#0D0F14] text-[#A1A1AA] uppercase text-[10px] border-b border-[#353436]">
                   <tr>
@@ -1508,7 +1508,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'social' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-xl border border-[#353436]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-lg border border-[#353436]">
             <div className="text-xs text-[#A1A1AA] font-mono">
               Manage social networks displayed across Footer, Header, and Studio Contact channels.
             </div>
@@ -1535,7 +1535,7 @@ export default function SuperAdminCMSManager({
             {cms.socialLinks.map((link, idx) => (
               <div
                 key={link.id}
-                className={`p-4 rounded-xl border transition-all flex flex-col justify-between space-y-3 ${
+                className={`p-4 rounded-lg border transition-all flex flex-col justify-between space-y-3 ${
                   link.isVisible
                     ? 'bg-[#201f20] border-[#353436]'
                     : 'bg-[#131314] border-zinc-800 opacity-60'
@@ -1636,7 +1636,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'packages' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-xl border border-[#353436]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#201f20] p-3 rounded-lg border border-[#353436]">
             <div className="text-xs text-[#A1A1AA] font-mono">
               Manage fixed-milestone Studio & XR visualization packages rendered on the homepage and quote intake.
             </div>
@@ -1677,7 +1677,7 @@ export default function SuperAdminCMSManager({
             {cms.packages.map((pkg) => (
               <div
                 key={pkg.id}
-                className={`p-5 rounded-2xl border flex flex-col justify-between space-y-4 ${
+                className={`p-5 rounded-lg border flex flex-col justify-between space-y-4 ${
                   pkg.featured
                     ? 'bg-[#201f20] border-[#dbfcff]/60'
                     : 'bg-[#201f20] border-[#353436]'
@@ -1758,7 +1758,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {activeTab === 'forms' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-5">
+          <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-5">
             <div>
               <h3 className="text-base font-bold text-white">Notification & Approval Workflow</h3>
               <p className="text-xs text-[#A1A1AA] mt-1">
@@ -1771,7 +1771,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block">Admin Notification Email</label>
                 <input
                   type="email"
-                  value={cms.formSettings.adminNotificationEmail}
+                  value={cms.formSettings?.adminNotificationEmail ?? ''}
                   onChange={(e) =>
                     cms.updateFormSettings({ adminNotificationEmail: e.target.value })
                   }
@@ -1780,7 +1780,7 @@ export default function SuperAdminCMSManager({
                 />
               </div>
 
-              <label className="flex items-center justify-between p-3 rounded-xl bg-[#131314] border border-[#353436] cursor-pointer">
+              <label className="flex items-center justify-between p-3 rounded-lg bg-[#131314] border border-[#353436] cursor-pointer">
                 <div>
                   <div className="text-white font-semibold">Client Auto-Reply Email</div>
                   <div className="text-[11px] text-zinc-400">
@@ -1789,14 +1789,14 @@ export default function SuperAdminCMSManager({
                 </div>
                 <input
                   type="checkbox"
-                  checked={cms.formSettings.sendUserAutoReply}
+                  checked={Boolean(cms.formSettings?.sendUserAutoReply)}
                   onChange={(e) =>
                     cms.updateFormSettings({ sendUserAutoReply: e.target.checked })
                   }
                 />
               </label>
 
-              <label className="flex items-center justify-between p-3 rounded-xl bg-[#131314] border border-[#353436] cursor-pointer">
+              <label className="flex items-center justify-between p-3 rounded-lg bg-[#131314] border border-[#353436] cursor-pointer">
                 <div>
                   <div className="text-white font-semibold">Admin Approval & Reply Workflow</div>
                   <div className="text-[11px] text-zinc-400">
@@ -1805,7 +1805,7 @@ export default function SuperAdminCMSManager({
                 </div>
                 <input
                   type="checkbox"
-                  checked={cms.formSettings.approvalWorkflowEnabled}
+                  checked={Boolean(cms.formSettings?.approvalWorkflowEnabled)}
                   onChange={(e) =>
                     cms.updateFormSettings({ approvalWorkflowEnabled: e.target.checked })
                   }
@@ -1814,7 +1814,7 @@ export default function SuperAdminCMSManager({
             </div>
           </div>
 
-          <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-5">
+          <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-5">
             <div>
               <h3 className="text-base font-bold text-white">Optional Google Forms Integration</h3>
               <p className="text-xs text-[#A1A1AA] mt-1">
@@ -1823,7 +1823,7 @@ export default function SuperAdminCMSManager({
             </div>
 
             <div className="space-y-4 text-xs font-mono">
-              <label className="flex items-center justify-between p-3 rounded-xl bg-[#131314] border border-[#353436] cursor-pointer">
+              <label className="flex items-center justify-between p-3 rounded-lg bg-[#131314] border border-[#353436] cursor-pointer">
                 <div>
                   <div className="text-white font-semibold">Enable Google Forms Tab on /contact</div>
                   <div className="text-[11px] text-zinc-400">
@@ -1832,7 +1832,7 @@ export default function SuperAdminCMSManager({
                 </div>
                 <input
                   type="checkbox"
-                  checked={cms.formSettings.googleFormsEnabled}
+                  checked={Boolean(cms.formSettings?.googleFormsEnabled)}
                   onChange={(e) =>
                     cms.updateFormSettings({ googleFormsEnabled: e.target.checked })
                   }
@@ -1843,7 +1843,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block">Google Forms Embed URL</label>
                 <input
                   type="url"
-                  value={cms.formSettings.googleFormsUrl}
+                  value={cms.formSettings?.googleFormsUrl ?? ''}
                   onChange={(e) =>
                     cms.updateFormSettings({ googleFormsUrl: e.target.value })
                   }
@@ -1877,7 +1877,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {pageModalOpen && editingPage && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl text-white font-mono">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl text-white font-mono">
             <div className="flex items-center justify-between border-b border-[#353436] pb-4">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-[#dbfcff]" />
@@ -1898,7 +1898,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Page Title *</label>
                 <input
                   type="text"
-                  value={editingPage.title}
+                  value={editingPage.title ?? ''}
                   onChange={(e) =>
                     setEditingPage({
                       ...editingPage,
@@ -1916,7 +1916,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Slug / URL Path *</label>
                   <input
                     type="text"
-                    value={editingPage.slug}
+                    value={editingPage.slug ?? ''}
                     onChange={(e) => setEditingPage({ ...editingPage, slug: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded-lg px-3 py-2 text-[#dbfcff] focus:outline-none focus:border-[#dbfcff]"
                     placeholder="/custom-path"
@@ -1926,7 +1926,7 @@ export default function SuperAdminCMSManager({
                 <div>
                   <label className="text-[#A1A1AA] block mb-1">Status Workflow *</label>
                   <select
-                    value={editingPage.status}
+                    value={editingPage.status ?? 'draft'}
                     onChange={(e) =>
                       setEditingPage({ ...editingPage, status: e.target.value as any })
                     }
@@ -1943,7 +1943,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Content Summary / Description</label>
                 <textarea
                   rows={2}
-                  value={editingPage.contentSummary}
+                  value={editingPage.contentSummary ?? ''}
                   onChange={(e) => setEditingPage({ ...editingPage, contentSummary: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded-lg px-3 py-2 text-white focus:outline-none focus:border-[#dbfcff]"
                   placeholder="Brief overview of the architectural page purpose..."
@@ -1951,7 +1951,7 @@ export default function SuperAdminCMSManager({
               </div>
 
               {/* SEO CONTROLS FIELDSET */}
-              <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-3">
+              <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-3">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#dbfcff]">
                   <Globe className="w-4 h-4" />
                   <span>SEO & Metadata Controls</span>
@@ -1963,7 +1963,7 @@ export default function SuperAdminCMSManager({
                   </label>
                   <input
                     type="text"
-                    value={editingPage.seo.metaTitle}
+                    value={editingPage.seo?.metaTitle ?? ''}
                     onChange={(e) =>
                       setEditingPage({
                         ...editingPage,
@@ -1981,7 +1981,7 @@ export default function SuperAdminCMSManager({
                   </label>
                   <textarea
                     rows={2}
-                    value={editingPage.seo.metaDescription}
+                    value={editingPage.seo?.metaDescription ?? ''}
                     onChange={(e) =>
                       setEditingPage({
                         ...editingPage,
@@ -1999,7 +1999,7 @@ export default function SuperAdminCMSManager({
                   </label>
                   <input
                     type="text"
-                    value={editingPage.seo.ogImage || ''}
+                    value={editingPage.seo?.ogImage || ''}
                     onChange={(e) =>
                       setEditingPage({
                         ...editingPage,
@@ -2017,7 +2017,7 @@ export default function SuperAdminCMSManager({
                   </label>
                   <input
                     type="text"
-                    value={editingPage.seo.keywords.join(', ')}
+                    value={(editingPage.seo?.keywords ?? []).join(', ')}
                     onChange={(e) =>
                       setEditingPage({
                         ...editingPage,
@@ -2073,7 +2073,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {blogModalOpen && editingBlog && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl text-white font-mono">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl text-white font-mono">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <h3 className="text-base font-bold font-display text-white">
                 {editingBlog.id ? 'Edit Blog Article' : 'Write New Article'}
@@ -2088,7 +2088,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Article Title *</label>
                 <input
                   type="text"
-                  value={editingBlog.title}
+                  value={editingBlog.title ?? ''}
                   onChange={(e) => setEditingBlog({ ...editingBlog, title: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 />
@@ -2099,7 +2099,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Category</label>
                   <input
                     type="text"
-                    value={editingBlog.category}
+                    value={editingBlog.category ?? ''}
                     onChange={(e) => setEditingBlog({ ...editingBlog, category: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                   />
@@ -2108,7 +2108,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Slug</label>
                   <input
                     type="text"
-                    value={editingBlog.slug}
+                    value={editingBlog.slug ?? ''}
                     onChange={(e) => setEditingBlog({ ...editingBlog, slug: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-[#dbfcff]"
                   />
@@ -2119,7 +2119,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Cover Image URL</label>
                 <input
                   type="text"
-                  value={editingBlog.image}
+                  value={editingBlog.image ?? ''}
                   onChange={(e) => setEditingBlog({ ...editingBlog, image: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 />
@@ -2129,7 +2129,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Excerpt</label>
                 <textarea
                   rows={2}
-                  value={editingBlog.excerpt}
+                  value={editingBlog.excerpt ?? ''}
                   onChange={(e) => setEditingBlog({ ...editingBlog, excerpt: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 />
@@ -2139,7 +2139,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Markdown Body Content</label>
                 <textarea
                   rows={6}
-                  value={editingBlog.content.join('\n')}
+                  value={(editingBlog.content ?? []).join('\n')}
                   onChange={(e) => setEditingBlog({ ...editingBlog, content: e.target.value.split('\n') })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white font-mono text-xs"
                 />
@@ -2178,7 +2178,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {serviceModalOpen && editingService && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl text-white font-mono">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl text-white font-mono">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <h3 className="text-base font-bold font-display text-white">
                 {editingService.id ? 'Edit Service Offering' : 'Add Service'}
@@ -2193,7 +2193,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Service Name *</label>
                 <input
                   type="text"
-                  value={editingService.name}
+                  value={editingService.name ?? ''}
                   onChange={(e) => setEditingService({ ...editingService, name: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 />
@@ -2204,7 +2204,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Badge Tag</label>
                   <input
                     type="text"
-                    value={editingService.heroBadge}
+                    value={editingService.heroBadge ?? ''}
                     onChange={(e) => setEditingService({ ...editingService, heroBadge: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-[#dbfcff]"
                   />
@@ -2213,7 +2213,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Starting Price</label>
                   <input
                     type="text"
-                    value={editingService.priceStartingFrom}
+                    value={editingService.priceStartingFrom ?? ''}
                     onChange={(e) => setEditingService({ ...editingService, priceStartingFrom: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                   />
@@ -2224,7 +2224,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Tagline</label>
                 <input
                   type="text"
-                  value={editingService.tagline}
+                  value={editingService.tagline ?? ''}
                   onChange={(e) => setEditingService({ ...editingService, tagline: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 />
@@ -2234,7 +2234,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Full Description</label>
                 <textarea
                   rows={3}
-                  value={editingService.description}
+                  value={editingService.description ?? ''}
                   onChange={(e) => setEditingService({ ...editingService, description: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 />
@@ -2273,7 +2273,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {testimonialModalOpen && editingTestimonial && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl text-white font-mono">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg w-full max-w-md p-5 space-y-4 shadow-2xl text-white font-mono">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <h3 className="text-base font-bold font-display text-white">
                 {editingTestimonial.id ? 'Edit Testimonial' : 'Add Testimonial'}
@@ -2288,7 +2288,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Client Full Name *</label>
                 <input
                   type="text"
-                  value={editingTestimonial.clientName}
+                  value={editingTestimonial.clientName ?? ''}
                   onChange={(e) => setEditingTestimonial({ ...editingTestimonial, clientName: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 />
@@ -2299,7 +2299,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Executive Role</label>
                   <input
                     type="text"
-                    value={editingTestimonial.role}
+                    value={editingTestimonial.role ?? ''}
                     onChange={(e) => setEditingTestimonial({ ...editingTestimonial, role: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                   />
@@ -2308,7 +2308,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Company / Atelier</label>
                   <input
                     type="text"
-                    value={editingTestimonial.company}
+                    value={editingTestimonial.company ?? ''}
                     onChange={(e) => setEditingTestimonial({ ...editingTestimonial, company: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                   />
@@ -2319,7 +2319,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Quote Text *</label>
                 <textarea
                   rows={3}
-                  value={editingTestimonial.quote}
+                  value={editingTestimonial.quote ?? ''}
                   onChange={(e) => setEditingTestimonial({ ...editingTestimonial, quote: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 />
@@ -2328,7 +2328,7 @@ export default function SuperAdminCMSManager({
               <div>
                 <label className="text-[#A1A1AA] block mb-1">Star Rating (1-5)</label>
                 <select
-                  value={editingTestimonial.rating}
+                  value={editingTestimonial.rating ?? 5}
                   onChange={(e) => setEditingTestimonial({ ...editingTestimonial, rating: Number(e.target.value) })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-amber-400 font-bold"
                 >
@@ -2371,7 +2371,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {socialModalOpen && editingSocial && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl text-white font-mono">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg w-full max-w-md p-5 space-y-4 shadow-2xl text-white font-mono">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <h3 className="text-base font-bold font-display text-white">
                 {editingSocial.id ? 'Edit Social Channel' : 'Add Social Network'}
@@ -2385,7 +2385,7 @@ export default function SuperAdminCMSManager({
               <div>
                 <label className="text-[#A1A1AA] block mb-1">Platform Network</label>
                 <select
-                  value={editingSocial.platform}
+                  value={editingSocial.platform ?? 'Instagram'}
                   onChange={(e) => setEditingSocial({ ...editingSocial, platform: e.target.value as any })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 >
@@ -2401,7 +2401,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Profile URL *</label>
                 <input
                   type="text"
-                  value={editingSocial.url}
+                  value={editingSocial.url ?? ''}
                   onChange={(e) => setEditingSocial({ ...editingSocial, url: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-[#dbfcff]"
                   placeholder="https://instagram.com/viztr_official"
@@ -2412,7 +2412,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Handle / Label</label>
                 <input
                   type="text"
-                  value={editingSocial.handle}
+                  value={editingSocial.handle ?? ''}
                   onChange={(e) => setEditingSocial({ ...editingSocial, handle: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                   placeholder="@viztr.studio"
@@ -2452,7 +2452,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {uploadMediaModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl text-white font-mono">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg w-full max-w-lg p-6 space-y-4 shadow-2xl text-white font-mono">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2">
                 <Upload className="w-5 h-5 text-[#dbfcff]" />
@@ -2466,8 +2466,8 @@ export default function SuperAdminCMSManager({
             </div>
 
             {/* Drag and drop target */}
-            <div className="p-8 border-2 border-dashed border-[#353436] hover:border-[#dbfcff] rounded-xl text-center space-y-3 bg-[#131314]/60 transition-colors cursor-pointer">
-              <div className="w-12 h-12 rounded-full bg-[#dbfcff]/10 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
+            <div className="p-8 border-2 border-dashed border-[#353436] hover:border-[#dbfcff] rounded-lg text-center space-y-3 bg-[#131314]/60 transition-colors cursor-pointer">
+              <div className="w-12 h-12 rounded-md bg-[#dbfcff]/10 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
                 <ImageIcon className="w-6 h-6" />
               </div>
               <div>
@@ -2520,7 +2520,7 @@ export default function SuperAdminCMSManager({
       {/* ========================================================================= */}
       {packageModalOpen && editingPackage && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl text-white font-mono">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl text-white font-mono">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <h3 className="text-base font-bold font-display text-white">
                 {editingPackage.id ? 'Edit Visualization Package' : 'Create Visualization Package'}
@@ -2536,7 +2536,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Package Name *</label>
                   <input
                     type="text"
-                    value={editingPackage.name}
+                    value={editingPackage.name ?? ''}
                     onChange={(e) => setEditingPackage({ ...editingPackage, name: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                   />
@@ -2545,7 +2545,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Slug</label>
                   <input
                     type="text"
-                    value={editingPackage.slug}
+                    value={editingPackage.slug ?? ''}
                     onChange={(e) => setEditingPackage({ ...editingPackage, slug: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-[#dbfcff]"
                   />
@@ -2557,7 +2557,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Target Audience</label>
                   <input
                     type="text"
-                    value={editingPackage.audience}
+                    value={editingPackage.audience ?? ''}
                     onChange={(e) =>
                       setEditingPackage({ ...editingPackage, audience: e.target.value })
                     }
@@ -2568,7 +2568,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Billing Cadence</label>
                   <input
                     type="text"
-                    value={editingPackage.billingCadence}
+                    value={editingPackage.billingCadence ?? ''}
                     onChange={(e) =>
                       setEditingPackage({ ...editingPackage, billingCadence: e.target.value })
                     }
@@ -2581,7 +2581,7 @@ export default function SuperAdminCMSManager({
                 <div>
                   <label className="text-[#A1A1AA] block mb-1">Division</label>
                   <select
-                    value={editingPackage.division}
+                    value={editingPackage.division ?? 'studio'}
                     onChange={(e) =>
                       setEditingPackage({
                         ...editingPackage,
@@ -2599,7 +2599,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Price</label>
                   <input
                     type="text"
-                    value={editingPackage.price}
+                    value={editingPackage.price ?? ''}
                     onChange={(e) => setEditingPackage({ ...editingPackage, price: e.target.value })}
                     className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                   />
@@ -2608,7 +2608,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">Turnaround</label>
                   <input
                     type="text"
-                    value={editingPackage.turnaround}
+                    value={editingPackage.turnaround ?? ''}
                     onChange={(e) =>
                       setEditingPackage({ ...editingPackage, turnaround: e.target.value })
                     }
@@ -2621,7 +2621,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Summary</label>
                 <textarea
                   rows={2}
-                  value={editingPackage.summary}
+                  value={editingPackage.summary ?? ''}
                   onChange={(e) => setEditingPackage({ ...editingPackage, summary: e.target.value })}
                   className="w-full bg-[#131314] border border-[#353436] rounded px-3 py-2 text-white"
                 />
@@ -2631,7 +2631,7 @@ export default function SuperAdminCMSManager({
                 <label className="text-[#A1A1AA] block mb-1">Deliverables (one per line)</label>
                 <textarea
                   rows={4}
-                  value={editingPackage.deliverables.join('\n')}
+                  value={(editingPackage.deliverables ?? []).join('\n')}
                   onChange={(e) =>
                     setEditingPackage({
                       ...editingPackage,
@@ -2650,7 +2650,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">CTA Label</label>
                   <input
                     type="text"
-                    value={editingPackage.ctaLabel}
+                    value={editingPackage.ctaLabel ?? ''}
                     onChange={(e) =>
                       setEditingPackage({ ...editingPackage, ctaLabel: e.target.value })
                     }
@@ -2661,7 +2661,7 @@ export default function SuperAdminCMSManager({
                   <label className="text-[#A1A1AA] block mb-1">CTA URL</label>
                   <input
                     type="text"
-                    value={editingPackage.ctaUrl}
+                    value={editingPackage.ctaUrl ?? ''}
                     onChange={(e) =>
                       setEditingPackage({ ...editingPackage, ctaUrl: e.target.value })
                     }
@@ -2674,7 +2674,7 @@ export default function SuperAdminCMSManager({
                 <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={editingPackage.featured}
+                    checked={Boolean(editingPackage.featured)}
                     onChange={(e) =>
                       setEditingPackage({ ...editingPackage, featured: e.target.checked })
                     }
@@ -2682,7 +2682,7 @@ export default function SuperAdminCMSManager({
                   <span>Featured Tier</span>
                 </label>
                 <select
-                  value={editingPackage.status}
+                  value={editingPackage.status ?? 'published'}
                   onChange={(e) =>
                     setEditingPackage({
                       ...editingPackage,

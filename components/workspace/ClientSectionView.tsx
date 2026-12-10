@@ -801,10 +801,10 @@ const TAB_FALLBACK_VIEWER: Record<string, { title: string; route: string; summar
       'Multi-node panoramic architectural tour with calibrated floorplan radar, hotspots, and day-to-dusk lighting.',
   },
   vizsplat: {
-    title: 'VizSplat Gaussian Splatting Viewer',
-    route: '/xr-world/vizsplat',
+    title: 'Pano2VR Spatial Tour Showcase',
+    route: '/virtual-tour/azure-sky-villa',
     summary:
-      'Photographic real-time neural radiance and Gaussian splat walkthrough powered by VizTR SuperSplat pipelines.',
+      'Direct high-resolution Pano2VR 360° and spatial walkthrough showcase.',
   },
 };
 

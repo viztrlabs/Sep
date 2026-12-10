@@ -78,17 +78,23 @@ export const SPATIAL_SERVICE_CATALOG: Record<SpatialServiceType, SpatialServiceD
   },
   vizsplat: {
     id: 'vizsplat',
-    label: 'VizSplat (3DGS)',
+    label: 'VizSplat (Gaussian Splatting)',
     shortLabel: 'VizSplat',
-    engineLabel: 'SparkJS 2.0 WebGL2',
-    acceptedFormats: '.splat, .spz, .ksplat, .ply capture + camera rail .json',
-    allowedExtensions: ['.splat', '.spz', '.ksplat', '.ply', '.json', '.jpg', '.jpeg', '.png', '.webp'],
+    engineLabel: 'Pano2VR / Hosted 3DGS',
+    acceptedFormats: 'Pano2VR HTML5 .zip/folder or Gaussian Splat (.sog, .spz, .ply, .splat, .ksplat)',
+    allowedExtensions: [
+      '.html', '.htm', '.xml', '.js', '.mjs', '.css', '.json', '.svg',
+      '.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif', '.ico',
+      '.mp4', '.webm', '.mp3', '.ogg', '.wav',
+      '.woff', '.woff2', '.ttf', '.otf', '.txt',
+      '.sog', '.spz', '.ply', '.splat', '.ksplat', '.glb', '.gltf', '.bin', '.ktx2', '.hdr', '.wasm',
+    ],
     supportsZipBundle: true,
-    supportsFolderUpload: false,
-    directDeliveryMode: 'standalone_route',
+    supportsFolderUpload: true,
+    directDeliveryMode: 'redirect_html',
     canonicalRouteTemplate: (slug) => `/xr-world/vizsplat/${encodeURIComponent(slug)}`,
     uploadGuide:
-      'Upload progressive .spz, .ksplat, .splat, or cleaned .ply Gaussian Splat radiance captures for native 60fps browser streaming.',
+      'Upload a Pano2VR HTML5 output package (with embedded 3DGS / .sog) or standalone Gaussian Splat assets (.sog, .spz, .ply, .splat, .ksplat) for direct hosted delivery.',
   },
   tabletop_ar: {
     id: 'tabletop_ar',
@@ -114,6 +120,106 @@ export const SPATIAL_SERVICE_ORDER: SpatialServiceType[] = [
   'tabletop_ar',
 ];
 
+export type SpatialBundleServiceKey =
+  | 'virtual_tour'
+  | 'virtual_reality'
+  | 'webxr'
+  | 'webar'
+  | 'vizsplat';
+
+export interface SpatialBundleServiceDefinition {
+  key: SpatialBundleServiceKey;
+  label: string;
+  shortLabel: string;
+  description: string;
+  mappedTrack: SpatialServiceType | null;
+  canonicalRoute: (slug: string) => string;
+}
+
+export const SPATIAL_BUNDLE_SERVICE_ORDER: SpatialBundleServiceKey[] = [
+  'virtual_tour',
+  'virtual_reality',
+  'webxr',
+  'webar',
+  'vizsplat',
+];
+
+export const SPATIAL_BUNDLE_SERVICES: Record<
+  SpatialBundleServiceKey,
+  SpatialBundleServiceDefinition
+> = {
+  virtual_tour: {
+    key: 'virtual_tour',
+    label: 'Virtual Tour',
+    shortLabel: 'Virtual Tour',
+    description: '360° Pano2VR interactive walkthrough & floorplan nodes',
+    mappedTrack: 'virtual_tour',
+    canonicalRoute: (slug) => `/virtual-tour/${encodeURIComponent(slug)}`,
+  },
+  virtual_reality: {
+    key: 'virtual_reality',
+    label: 'Virtual Reality',
+    shortLabel: 'Virtual Reality',
+    description: 'Headset-ready VR immersion (Meta Quest & Apple Vision Pro)',
+    mappedTrack: 'virtual_reality',
+    canonicalRoute: (slug) => `/xr-world/virtual-reality/${encodeURIComponent(slug)}`,
+  },
+  webxr: {
+    key: 'webxr',
+    label: 'WebXR',
+    shortLabel: 'WebXR',
+    description: 'Interactive WebXR 3D orbit & embedded GLB/GLTF models',
+    mappedTrack: 'webxr_3d',
+    canonicalRoute: (slug) => `/xr-world/webxr/${encodeURIComponent(slug)}`,
+  },
+  webar: {
+    key: 'webar',
+    label: 'WebAR',
+    shortLabel: 'WebAR',
+    description: 'Tabletop AR Quick Look (.usdz) & Android ARCore (.glb)',
+    mappedTrack: 'tabletop_ar',
+    canonicalRoute: (slug) => `/xr-world/webar/${encodeURIComponent(slug)}`,
+  },
+  vizsplat: {
+    key: 'vizsplat',
+    label: 'VizSplat',
+    shortLabel: 'VizSplat',
+    description: 'Hosted Pano2VR & Gaussian Splatting captures (.sog, .spz, .splat, .ply, .ksplat)',
+    mappedTrack: 'vizsplat',
+    canonicalRoute: (slug) => `/xr-world/vizsplat/${encodeURIComponent(slug)}`,
+  },
+};
+
+export const SPATIAL_BUNDLE_ALLOWED_EXTENSIONS: string[] = [
+  '.html', '.htm', '.xml', '.js', '.mjs', '.css', '.json', '.svg',
+  '.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif', '.ico',
+  '.mp4', '.webm', '.mp3', '.ogg', '.wav',
+  '.woff', '.woff2', '.ttf', '.otf', '.txt',
+  '.sog', '.glb', '.gltf', '.usdz', '.ply', '.splat', '.spz', '.ksplat', '.bin',
+  '.ktx2', '.hdr', '.exr', '.wasm',
+];
+
+export interface SpatialBundleMetadata {
+  id: string;
+  bundleName: string;
+  enabledServices: SpatialBundleServiceKey[];
+  bundleReleaseUrl: string;
+  mirrorEntryUrl?: string;
+  version: number;
+  storageProvider: SpatialStorageProviderId;
+  storagePrefix: string;
+  entryFile: string;
+  fileCount: number;
+  totalBytes: number;
+  checksumSha256: string;
+  releaseNotes?: string;
+  activatedBy: string;
+  activatedAt: string;
+  detectedModelFiles?: string[];
+  driveFileId?: string;
+  driveFileName?: string;
+}
+
 export interface Pano2VrParsedMetadata {
   xmlFound: boolean;
   entryFile: string;
@@ -135,6 +241,7 @@ export interface SpatialAssetMetadata {
   splatFormat?: string;
   primaryAssetFile?: string;
   physicalScale?: string;
+  detectedModelFiles?: string[];
   warnings?: string[];
 }
 
@@ -143,6 +250,9 @@ export interface ReleaseFileManifestItem {
   sizeBytes: number;
   contentType: string;
 }
+
+export type SpatialReleaseFileEntry = ReleaseFileManifestItem;
+export type SpatialReleaseMetadata = SpatialAssetMetadata;
 
 export interface SpatialRelease {
   id: string;
@@ -162,6 +272,12 @@ export interface SpatialRelease {
   promotedAt?: string;
   parsedMetadata: SpatialAssetMetadata;
   files: ReleaseFileManifestItem[];
+  bundleId?: string;
+  bundleName?: string;
+  bundleServices?: SpatialBundleServiceKey[];
+  isBundleRelease?: boolean;
+  driveFileId?: string;
+  driveFileName?: string;
 }
 
 export interface SpatialServiceTrack {
@@ -200,6 +316,8 @@ export interface SpatialProjectRecord {
   clientCompany: string;
   defaultStorageProvider: SpatialStorageProviderId;
   tracks: Record<SpatialServiceType, SpatialServiceTrack>;
+  activeBundle?: SpatialBundleMetadata | null;
+  bundleHistory?: SpatialBundleMetadata[];
   milestones: SpatialProjectMilestone[];
   auditLog: SpatialAuditEvent[];
   createdAt: string;

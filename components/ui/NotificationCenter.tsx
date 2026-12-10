@@ -54,7 +54,7 @@ export default function NotificationCenter() {
       <button
         id="notification-center-trigger"
         onClick={() => setIsOpen(!isOpen)}
-        className="relative p-2 rounded-full bg-[#131314] hover:bg-[#353436] border border-[#353436] text-[#A1A1AA] hover:text-white transition-colors cursor-pointer"
+        className="relative p-2 rounded-md bg-[#131314] hover:bg-[#353436] border border-[#353436] text-[#A1A1AA] hover:text-white transition-colors cursor-pointer"
         aria-label="Notification Center"
         title="Project Notifications & Alerts"
       >
@@ -65,7 +65,7 @@ export default function NotificationCenter() {
         )}
 
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#dbfcff] text-[9px] font-mono font-bold text-black ring-2 ring-[#131314]">
+          <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded bg-[#dbfcff] text-[9px] font-mono font-bold text-black ring-2 ring-[#131314]">
             {unreadCount}
           </span>
         )}
@@ -75,7 +75,7 @@ export default function NotificationCenter() {
       {isOpen && (
         <div
           id="notification-center-dropdown"
-          className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-[#201f20] border border-[#353436] shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          className="absolute right-0 mt-2 w-80 sm:w-96 rounded-lg bg-[#201f20] border border-[#353436] shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         >
           {/* HEADER */}
           <div className="p-3.5 border-b border-[#353436] flex items-center justify-between bg-[#201f20]">

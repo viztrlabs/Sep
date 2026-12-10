@@ -257,7 +257,7 @@ export default function LiveSiteEditor() {
 
   if (!page) {
     return (
-      <div className="rounded-xl bg-[#161A1E] border border-white/10 p-6 text-sm text-zinc-400">
+      <div className="rounded-lg bg-[#161A1E] border border-white/10 p-6 text-sm text-zinc-400">
         No site pages are available to edit yet.
       </div>
     );
@@ -266,7 +266,7 @@ export default function LiveSiteEditor() {
   return (
     <div className="space-y-4" id="live-site-editor">
       {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[#161A1E] border border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg bg-[#161A1E] border border-white/10">
         <div className="flex items-center gap-2.5">
           <MonitorPlay className="w-5 h-5 text-[#63D7E8]" />
           <div>
@@ -446,7 +446,7 @@ export default function LiveSiteEditor() {
           {workspaceTab === 'builder' && (
             <>
               {/* Add Element Palette */}
-              <div className="rounded-xl bg-[#161A1E] border border-white/10 p-3.5 space-y-2.5">
+              <div className="rounded-lg bg-[#161A1E] border border-white/10 p-3.5 space-y-2.5">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
                   Add Animated Element
                 </div>
@@ -474,7 +474,7 @@ export default function LiveSiteEditor() {
               </div>
 
               {/* Element Order Stack */}
-              <div className="rounded-xl bg-[#161A1E] border border-white/10 overflow-hidden">
+              <div className="rounded-lg bg-[#161A1E] border border-white/10 overflow-hidden">
                 <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between">
                   <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
                     Page Elements ({pageElements.length})
@@ -581,7 +581,7 @@ export default function LiveSiteEditor() {
 
               {/* Live Text, Typography, Hyperlink & Animation Inspector */}
               {selectedElement && (
-                <div className="rounded-xl bg-[#161A1E] border border-white/10 p-4 space-y-4">
+                <div className="rounded-lg bg-[#161A1E] border border-white/10 p-4 space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[#63D7E8]">
                       Live Text &amp; Element Inspector
@@ -602,7 +602,7 @@ export default function LiveSiteEditor() {
                     </label>
                     <textarea
                       rows={selectedElement.kind === 'text' ? 3 : 2}
-                      value={selectedElement.content}
+                      value={selectedElement.content ?? ''}
                       onChange={(e) =>
                         cms.updateBuilderElement(selectedElement.id, { content: e.target.value })
                       }
@@ -615,7 +615,7 @@ export default function LiveSiteEditor() {
                     <div className="space-y-1">
                       <label className="text-[11px] font-mono text-zinc-400">Font Type</label>
                       <select
-                        value={selectedElement.fontFamily}
+                        value={selectedElement.fontFamily ?? FONT_OPTIONS[0]}
                         onChange={(e) =>
                           cms.updateBuilderElement(selectedElement.id, {
                             fontFamily: e.target.value,
@@ -638,7 +638,7 @@ export default function LiveSiteEditor() {
                         type="range"
                         min={12}
                         max={64}
-                        value={selectedElement.fontSizePx}
+                        value={selectedElement.fontSizePx ?? 16}
                         onChange={(e) =>
                           cms.updateBuilderElement(selectedElement.id, {
                             fontSizePx: Number(e.target.value),
@@ -758,7 +758,7 @@ export default function LiveSiteEditor() {
                               cms.updateBuilderElement(selectedElement.id, { color: hex })
                             }
                             style={{ backgroundColor: hex }}
-                            className="w-5 h-5 rounded-full border border-white/25 cursor-pointer"
+                            className="w-5 h-5 rounded-md border border-white/25 cursor-pointer"
                             title={hex}
                           />
                         ))}
@@ -949,7 +949,7 @@ export default function LiveSiteEditor() {
 
           {workspaceTab === 'sections' && (
             <>
-              <div className="rounded-xl bg-[#161A1E] border border-white/10 divide-y divide-white/8 max-h-[380px] overflow-y-auto">
+              <div className="rounded-lg bg-[#161A1E] border border-white/10 divide-y divide-white/8 max-h-[380px] overflow-y-auto">
                 {page.sections.map((s, idx) => {
                   const listFields = s.fields.filter(
                     (field): field is SiteListField => field.kind === 'list'
@@ -1036,7 +1036,7 @@ export default function LiveSiteEditor() {
 
         {/* Right Split Preview */}
         {previewOn && (
-          <div className="rounded-xl bg-[#161A1E] border border-white/10 p-3 min-w-0">
+          <div className="rounded-lg bg-[#161A1E] border border-white/10 p-3 min-w-0">
             <div className="flex items-center justify-between px-2 pb-2.5 mb-2.5 border-b border-white/10 text-[11px] font-mono text-zinc-400">
               <span>
                 {previewSurface === 'canvas'
@@ -1062,7 +1062,7 @@ export default function LiveSiteEditor() {
             >
               {previewSurface === 'canvas' ? (
                 <div
-                  className="rounded-xl border p-6 sm:p-8 min-h-[540px] space-y-6 transition-colors duration-200"
+                  className="rounded-lg border p-6 sm:p-8 min-h-[540px] space-y-6 transition-colors duration-200"
                   style={{
                     backgroundColor: livePalette.background || '#101316',
                     borderColor: `${livePalette.primary || '#63D7E8'}35`,
@@ -1111,7 +1111,7 @@ export default function LiveSiteEditor() {
                   key={`${page.id}-${previewNonce}`}
                   src={`${page.route}?cms-preview=1`}
                   title="live-site-preview"
-                  className="w-full h-[70vh] rounded-xl border border-white/10 bg-black"
+                  className="w-full h-[70vh] rounded-lg border border-white/10 bg-black"
                 />
               )}
             </div>
@@ -1153,7 +1153,7 @@ function SectionFieldEditor({
 }) {
   const draftStore = useSiteContentDraftStore;
   return (
-    <div className="rounded-xl bg-[#161A1E] border border-white/10 p-4 space-y-3">
+    <div className="rounded-lg bg-[#161A1E] border border-white/10 p-4 space-y-3">
       <h3 className="text-xs font-bold text-[#63D7E8] uppercase tracking-widest flex items-center gap-1.5">
         <Type className="w-3.5 h-3.5" />
         {section.name} — Fields
@@ -1180,7 +1180,7 @@ function SectionFieldEditor({
             </span>
             {field.multiline || field.rich ? (
               <textarea
-                value={field.value}
+                value={field.value ?? ''}
                 rows={field.rich ? 5 : 3}
                 aria-label={field.label}
                 onChange={(e) =>
@@ -1191,7 +1191,7 @@ function SectionFieldEditor({
             ) : (
               <input
                 type="text"
-                value={field.value}
+                value={field.value ?? ''}
                 aria-label={field.label}
                 onChange={(e) =>
                   draftStore.getState().updateTextField(pageId, section.id, field.id, e.target.value)

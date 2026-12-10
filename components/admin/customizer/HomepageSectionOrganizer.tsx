@@ -98,7 +98,7 @@ export default function HomepageSectionOrganizer({
 
   return (
     <div
-      className={`rounded-2xl border border-white/10 bg-[#161A1E] ${
+      className={`rounded-lg border border-white/10 bg-[#161A1E] ${
         compact ? 'p-3.5 space-y-3' : 'p-5 space-y-4'
       }`}
       data-testid="homepage-section-organizer"
@@ -212,7 +212,7 @@ function DraggableSectionRow({
         zIndex: 30,
       }}
       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-      className={`rounded-xl border flex items-center justify-between gap-2.5 select-none transition-colors ${
+      className={`rounded-lg border flex items-center justify-between gap-2.5 select-none transition-colors ${
         compact ? 'px-2.5 py-2' : 'p-3'
       } ${
         section.isVisible
@@ -293,12 +293,12 @@ function DraggableSectionRow({
           }`}
         >
           <span
-            className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+            className={`relative inline-flex h-4 w-7 items-center rounded-md transition-colors ${
               section.isVisible ? 'bg-[#63D7E8]' : 'bg-zinc-700'
             }`}
           >
             <span
-              className={`inline-block h-3 w-3 transform rounded-full bg-[#101316] transition-transform ${
+              className={`inline-block h-3 w-3 transform rounded-sm bg-[#101316] transition-transform ${
                 section.isVisible ? 'translate-x-3.5' : 'translate-x-0.5'
               }`}
             />

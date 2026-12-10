@@ -5,5 +5,5 @@ export default function AdminDashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  return <div className="admin-precision">{children}</div>;
 }

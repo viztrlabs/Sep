@@ -25,13 +25,14 @@ import {
   type DataTableColumn,
 } from '@/components/ui';
 
-function getElapsedSeconds(session: VRSessionItem, nowMs: number): number {
+function getElapsedSeconds(session: VRSessionItem, nowMs: number | null): number {
   const startMs = Date.parse(session.startedAt);
   if (!Number.isFinite(startMs)) return 0;
   if (session.status === 'active') {
+    if (nowMs === null) return 0;
     return Math.max(0, Math.floor((nowMs - startMs) / 1000));
   }
-  const endMs = session.endedAt ? Date.parse(session.endedAt) : nowMs;
+  const endMs = session.endedAt ? Date.parse(session.endedAt) : (nowMs ?? startMs);
   if (!Number.isFinite(endMs)) return 0;
   return Math.max(0, Math.floor((endMs - startMs) / 1000));
 }
@@ -45,9 +46,12 @@ function formatDuration(totalSeconds: number): string {
   return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
 }
 
-function formatTimestamp(iso: string): string {
+function formatTimestamp(iso: string, mounted: boolean): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
+  if (!mounted) {
+    return `${d.toISOString().slice(11, 19)} UTC`;
+  }
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
@@ -64,12 +68,13 @@ export default function VRSessionMonitor() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'ended'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number | null>(null);
 
   const sessions = state.vrSessions;
   const hasActive = useMemo(() => sessions.some((s) => s.status === 'active'), [sessions]);
 
   useEffect(() => {
+    setNowMs(Date.now());
     if (!hasActive) return;
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -248,7 +253,7 @@ export default function VRSessionMonitor() {
             {formatDuration(getElapsedSeconds(row, nowMs))}
           </div>
           <div className="text-[11px] text-[var(--vz-text-tertiary)]">
-            Started {formatTimestamp(row.startedAt)}
+            Started {formatTimestamp(row.startedAt, nowMs !== null)}
           </div>
         </div>
       ),

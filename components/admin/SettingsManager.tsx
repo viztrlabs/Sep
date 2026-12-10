@@ -175,7 +175,7 @@ export default function SettingsManager({ onSaved }: SettingsManagerProps) {
   return (
     <div className="space-y-6">
       {/* BANNER */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-6 rounded-lg bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase tracking-wider">
             <KeyRound className="w-4 h-4" />
@@ -191,7 +191,7 @@ export default function SettingsManager({ onSaved }: SettingsManagerProps) {
         <button
           type="button"
           onClick={fetchSettings}
-          className="px-4 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
+          className="px-4 py-2 rounded-md bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
         >
           <Check className="w-4 h-4" />
           <span>Refresh</span>
@@ -221,7 +221,7 @@ export default function SettingsManager({ onSaved }: SettingsManagerProps) {
             return (
               <div
                 key={preset.key}
-                className="p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3"
+                className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-3"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -293,7 +293,7 @@ export default function SettingsManager({ onSaved }: SettingsManagerProps) {
 
 
       {/* CUSTOM KEY */}
-      <div className="p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+      <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Plus className="w-4 h-4 text-[#dbfcff]" />
@@ -356,7 +356,7 @@ export default function SettingsManager({ onSaved }: SettingsManagerProps) {
 
       {/* EXISTING SETTINGS LIST */}
       {settings.length > 0 && (
-        <div className="p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+        <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono font-bold uppercase text-[#71717A]">Configured Settings</span>
             <button
@@ -424,7 +424,7 @@ export default function SettingsManager({ onSaved }: SettingsManagerProps) {
       )}
 
       {/* HELP */}
-      <details className="group p-4 rounded-2xl bg-[#201f20] border border-[#353436]">
+      <details className="group p-4 rounded-lg bg-[#201f20] border border-[#353436]">
         <summary className="flex items-center gap-2 cursor-pointer list-none text-sm font-bold text-white font-display">
           <AlertCircle className="w-4 h-4 text-[#dbfcff]" />
           Security Notes

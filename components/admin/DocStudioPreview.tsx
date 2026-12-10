@@ -138,7 +138,7 @@ export default function DocStudioPreview() {
         </button>
       </div>
       
-      <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-xl p-4 overflow-auto max-h-[600px]">
+      <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-lg p-4 overflow-auto max-h-[600px]">
         <div
           ref={printRef}
           className={`bg-[#faf7f0] text-[#1a1712] rounded-lg p-8 mx-auto shadow-lg font-serif ${paperClass}`}

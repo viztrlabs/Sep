@@ -105,7 +105,7 @@ export const HermesButton: React.FC<HermesButtonProps> = ({ user }) => {
           setIsOpen(true);
           setIsMinimized(false);
         }}
-        className="fixed bottom-6 right-6 w-14 h-14 rounded-full bg-[#dbfcff] hover:bg-[#dbfcff]/90 shadow-lg hover:shadow-[#dbfcff]/30 transition-all duration-300 flex items-center justify-center z-50 group"
+        className="fixed bottom-6 right-6 w-12 h-12 rounded-md bg-[#dbfcff] hover:bg-[#dbfcff]/90 shadow-lg hover:shadow-[#dbfcff]/30 transition-all duration-300 flex items-center justify-center z-50 group cursor-pointer"
         title="Hermes AI Assistant"
       >
         <div className="relative">
@@ -127,11 +127,11 @@ export const HermesButton: React.FC<HermesButtonProps> = ({ user }) => {
         isMinimized ? 'w-14 h-14' : 'w-80 sm:w-96'
       }`}
     >
-      <div className="w-full h-full bg-[#201f20] border border-[#353436] rounded-xl shadow-2xl shadow-black/50 flex flex-col">
+      <div className="w-full h-full bg-[#201f20] border border-[#353436] rounded-lg shadow-2xl shadow-black/50 flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between p-3 border-b border-[#353436] bg-[#131314] rounded-t-xl">
+        <div className="flex items-center justify-between p-3 border-b border-[#353436] bg-[#131314] rounded-t-lg">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-md bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center">
               <Bot className="w-4 h-4 text-[#dbfcff]" />
             </div>
             <div>
@@ -207,13 +207,13 @@ export const HermesButton: React.FC<HermesButtonProps> = ({ user }) => {
                   onChange={(e) => setInputValue(e.target.value)}
                   onKeyDown={handleKeyDown}
                   placeholder={isApiAvailable ? "Ask Hermes..." : "Simulation mode - ask anything"}
-                  className="flex-1 px-2.5 py-1.5 bg-[#131314] border border-[#353436] rounded-lg text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
+                  className="flex-1 px-2.5 py-1.5 bg-[#131314] border border-[#353436] rounded-md text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
                   disabled={isSending}
                 />
                 <button
                   onClick={sendMessage}
                   disabled={!inputValue.trim() || isSending}
-                  className="p-1.5 rounded-lg bg-[#dbfcff] text-black hover:bg-[#dbfcff]/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="p-1.5 rounded-md bg-[#dbfcff] text-black hover:bg-[#dbfcff]/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                   title="Send"
                 >
                   <Send className="w-3.5 h-3.5" />

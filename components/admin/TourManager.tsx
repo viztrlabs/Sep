@@ -110,7 +110,7 @@ export default function TourManager() {
   };
 
   return (
-    <div className="rounded-2xl border border-[#353436] bg-[#201f20] p-4 space-y-4">
+    <div className="rounded-lg border border-[#353436] bg-[#201f20] p-4 space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-[#dbfcff]">Tour Manager</h3>
         <button

@@ -96,10 +96,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (!propertyId || !credentials) {
-      return NextResponse.json(
-        { success: false, error: 'GA4 credentials not configured' },
-        { status: 503 }
-      );
+      return NextResponse.json({
+        success: true,
+        configured: false,
+        acquisition: [],
+        period: { startDate: start, endDate: end },
+      });
     }
 
     const acquisitionData = await analytics.getAcquisitionData(propertyId, start, end, credentials);

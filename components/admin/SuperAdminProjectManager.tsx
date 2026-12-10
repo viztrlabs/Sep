@@ -105,7 +105,22 @@ export default function SuperAdminProjectManager({
   };
 
   const handleStartEdit = (p: ManagedProject) => {
-    setFormData({ ...p });
+    setFormData({
+      ...p,
+      id: p.id ?? '',
+      name: p.name ?? '',
+      clientName: p.clientName ?? '',
+      clientEmail: p.clientEmail ?? '',
+      clientCompany: p.clientCompany ?? '',
+      projectType: p.projectType ?? 'WebXR',
+      status: p.status ?? 'Work in Progress',
+      paymentStatus: p.paymentStatus ?? 'Deposit Received',
+      bookingAmount: p.bookingAmount ?? 0,
+      progress: p.progress ?? 0,
+      leadArchitect: p.leadArchitect ?? '',
+      image: p.image ?? '',
+      notes: p.notes ?? '',
+    });
     setIsEditing(true);
     setIsCreating(false);
   };
@@ -214,7 +229,7 @@ export default function SuperAdminProjectManager({
   return (
     <div className="space-y-6">
       {/* SUPER ADMIN MASTER BAR */}
-      <div className="p-5 rounded-2xl bg-gradient-to-r from-[#201f20] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-5 rounded-lg bg-gradient-to-r from-[#201f20] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase tracking-wider">
             <Shield className="w-4 h-4" />
@@ -232,7 +247,7 @@ export default function SuperAdminProjectManager({
           <button
             type="button"
             onClick={handleStartCreate}
-            className="px-4 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-[#dbfcff]/20 transition-all cursor-pointer"
+            className="px-4 py-2 rounded-md bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-[#dbfcff]/20 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>New Commission</span>
@@ -243,7 +258,7 @@ export default function SuperAdminProjectManager({
       {/* DUAL WORKSPACE: PROJECT LIST & MANAGEMENT INSPECTOR */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* LEFT COLUMN: ALL PROJECTS (5 cols) */}
-        <div className="lg:col-span-5 p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+        <div className="lg:col-span-5 p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[#A1A1AA]">
               Commissions Directory ({filteredProjects.length})
@@ -263,11 +278,11 @@ export default function SuperAdminProjectManager({
           </div>
 
           <div className="space-y-2 max-h-[580px] overflow-y-auto pr-1">
-            {filteredProjects.map((proj) => {
+            {filteredProjects.map((proj, projIdx) => {
               const isSelected = selectedProject?.id === proj.id;
               return (
                 <motion.div
-                  key={proj.id}
+                  key={proj.id || `proj-${projIdx}`}
                   whileHover={{ y: -3 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                   onClick={() => {
@@ -275,7 +290,7 @@ export default function SuperAdminProjectManager({
                     setIsEditing(false);
                     setIsCreating(false);
                   }}
-                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-3 hover:shadow-md ${
+                  className={`p-3 rounded-lg border text-left transition-colors cursor-pointer flex items-center justify-between gap-3 hover:shadow-md ${
                     isSelected
                       ? 'bg-[#131314] border-[#dbfcff] ring-1 ring-[#dbfcff]/40'
                       : 'bg-[#131314]/60 border-[#353436] hover:border-[#71717A]'
@@ -338,7 +353,7 @@ export default function SuperAdminProjectManager({
         <div className="lg:col-span-7 space-y-4">
           {isCreating || isEditing ? (
             /* EDIT / CREATE FORM */
-            <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-5">
+            <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-5">
               <div className="flex items-center justify-between border-b border-[#353436] pb-3">
                 <div className="flex items-center gap-2">
                   <Edit3 className="w-4 h-4 text-[#dbfcff]" />
@@ -364,7 +379,7 @@ export default function SuperAdminProjectManager({
                     <label className="text-[10px] text-[#A1A1AA] uppercase">Commission ID</label>
                     <input
                       type="text"
-                      value={formData.id}
+                      value={formData.id ?? ''}
                       onChange={(e) => setFormData({ ...formData, id: e.target.value })}
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                       required
@@ -374,7 +389,7 @@ export default function SuperAdminProjectManager({
                   <div className="space-y-1">
                     <label className="text-[10px] text-[#A1A1AA] uppercase">Project Type / Discipline</label>
                     <select
-                      value={formData.projectType}
+                      value={formData.projectType ?? 'WebXR'}
                       onChange={(e) => setFormData({ ...formData, projectType: e.target.value as any })}
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                     >
@@ -392,7 +407,7 @@ export default function SuperAdminProjectManager({
                   <label className="text-[10px] text-[#A1A1AA] uppercase">Project Name</label>
                   <input
                     type="text"
-                    value={formData.name}
+                    value={formData.name ?? ''}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     placeholder="e.g. The Apex Tower - Master Tower Facade & XR World"
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
@@ -405,7 +420,7 @@ export default function SuperAdminProjectManager({
                     <label className="text-[10px] text-[#A1A1AA] uppercase">Client Lead Name</label>
                     <input
                       type="text"
-                      value={formData.clientName}
+                      value={formData.clientName ?? ''}
                       onChange={(e) => setFormData({ ...formData, clientName: e.target.value })}
                       placeholder="e.g. Elena Rostova"
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
@@ -417,7 +432,7 @@ export default function SuperAdminProjectManager({
                     <label className="text-[10px] text-[#A1A1AA] uppercase">Company / Practice</label>
                     <input
                       type="text"
-                      value={formData.clientCompany}
+                      value={formData.clientCompany ?? ''}
                       onChange={(e) => setFormData({ ...formData, clientCompany: e.target.value })}
                       placeholder="e.g. Foster & Partners"
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
@@ -429,7 +444,7 @@ export default function SuperAdminProjectManager({
                     <label className="text-[10px] text-[#A1A1AA] uppercase">Client Email</label>
                     <input
                       type="email"
-                      value={formData.clientEmail}
+                      value={formData.clientEmail ?? ''}
                       onChange={(e) => setFormData({ ...formData, clientEmail: e.target.value })}
                       placeholder="client@fosterpartners.com"
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
@@ -441,7 +456,7 @@ export default function SuperAdminProjectManager({
                   <div className="space-y-1">
                     <label className="text-[10px] text-[#A1A1AA] uppercase">Status</label>
                     <select
-                      value={formData.status}
+                      value={formData.status ?? 'Work in Progress'}
                       onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                     >
@@ -456,7 +471,7 @@ export default function SuperAdminProjectManager({
                   <div className="space-y-1">
                     <label className="text-[10px] text-[#A1A1AA] uppercase">Payment Status</label>
                     <select
-                      value={formData.paymentStatus}
+                      value={formData.paymentStatus ?? 'Deposit Received'}
                       onChange={(e) => setFormData({ ...formData, paymentStatus: e.target.value as any })}
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                     >
@@ -472,7 +487,7 @@ export default function SuperAdminProjectManager({
                     <label className="text-[10px] text-[#A1A1AA] uppercase">Booking Amount ($)</label>
                     <input
                       type="number"
-                      value={formData.bookingAmount}
+                      value={formData.bookingAmount ?? 0}
                       onChange={(e) => setFormData({ ...formData, bookingAmount: Number(e.target.value) })}
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                     />
@@ -486,7 +501,7 @@ export default function SuperAdminProjectManager({
                       type="number"
                       min="0"
                       max="100"
-                      value={formData.progress}
+                      value={formData.progress ?? 0}
                       onChange={(e) => setFormData({ ...formData, progress: Number(e.target.value) })}
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                     />
@@ -496,7 +511,7 @@ export default function SuperAdminProjectManager({
                     <label className="text-[10px] text-[#A1A1AA] uppercase">Lead Architect / Supervisor</label>
                     <input
                       type="text"
-                      value={formData.leadArchitect}
+                      value={formData.leadArchitect ?? ''}
                       onChange={(e) => setFormData({ ...formData, leadArchitect: e.target.value })}
                       placeholder="e.g. Elena Rostova, Foster & Partners"
                       className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
@@ -508,7 +523,7 @@ export default function SuperAdminProjectManager({
                   <label className="text-[10px] text-[#A1A1AA] uppercase">Cover Image URL</label>
                   <input
                     type="url"
-                    value={formData.image}
+                    value={formData.image ?? ''}
                     onChange={(e) => setFormData({ ...formData, image: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   />
@@ -518,7 +533,7 @@ export default function SuperAdminProjectManager({
                   <label className="text-[10px] text-[#A1A1AA] uppercase">Production Notes & NDA Terms</label>
                   <textarea
                     rows={3}
-                    value={formData.notes}
+                    value={formData.notes ?? ''}
                     onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] resize-none"
                   />
@@ -531,13 +546,13 @@ export default function SuperAdminProjectManager({
                       setIsCreating(false);
                       setIsEditing(false);
                     }}
-                    className="px-4 py-2 rounded-xl bg-[#353436] hover:bg-[#3F3F46] text-white font-bold"
+                    className="px-4 py-2 rounded-lg bg-[#353436] hover:bg-[#3F3F46] text-white font-bold"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-bold shadow-lg shadow-[#dbfcff]/20 cursor-pointer"
+                    className="px-5 py-2 rounded-md bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-bold shadow-lg shadow-[#dbfcff]/20 cursor-pointer"
                   >
                     {isCreating ? 'Initialize Commission' : 'Save Changes'}
                   </button>
@@ -546,7 +561,7 @@ export default function SuperAdminProjectManager({
             </div>
           ) : selectedProject ? (
             /* PROJECT DETAILS VIEW WITH EDIT / DELETE / RAW JSON ACTIONS */
-            <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-6">
+            <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-6">
               {/* TOP ACTION HEADER */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#353436] pb-4">
                 <div>
@@ -617,33 +632,45 @@ export default function SuperAdminProjectManager({
 
               {/* STATS OVERVIEW GRID */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-                <div className="p-3 rounded-xl bg-[#131314] border border-[#353436]">
+                <div className="p-3 rounded-lg bg-[#131314] border border-[#353436]">
                   <div className="text-[10px] text-[#71717A]">STATUS</div>
                   <div className="text-white font-bold mt-0.5">{selectedProject.status}</div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#131314] border border-[#353436]">
+                <div className="p-3 rounded-lg bg-[#131314] border border-[#353436]">
                   <div className="text-[10px] text-[#71717A]">PAYMENT</div>
                   <div className="text-[#dbfcff] font-bold mt-0.5">{selectedProject.paymentStatus}</div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#131314] border border-[#353436]">
+                <div className="p-3 rounded-lg bg-[#131314] border border-[#353436]">
                   <div className="text-[10px] text-[#71717A]">HOURS LOGGED</div>
                   <div className="text-white font-bold mt-0.5">
                     {selectedProject.hoursMonitoring.hoursSpent} / {selectedProject.hoursMonitoring.estimatedHours}h
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#131314] border border-[#353436]">
+                <div className="p-3 rounded-lg bg-[#131314] border border-[#353436]">
                   <div className="text-[10px] text-[#71717A]">PIPELINE STAGE</div>
                   <div className="text-white font-bold mt-0.5">
-                    Stage {selectedProject.pipeline.currentStageIndex + 1} of {selectedProject.pipeline.stages.length}
+                    Stage{' '}
+                    {Math.max(
+                      1,
+                      (typeof selectedProject.pipeline?.currentStageIndex === 'number'
+                        ? selectedProject.pipeline.currentStageIndex
+                        : Math.max(
+                            0,
+                            (selectedProject.pipeline?.stages || []).findIndex(
+                              (s) => s.status === 'in_progress'
+                            )
+                          )) + 1
+                    )}{' '}
+                    of {selectedProject.pipeline?.stages?.length || 0}
                   </div>
                 </div>
               </div>
 
               {/* CLIENT & LEAD ARCHITECT INFO */}
-              <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-2 text-xs font-mono">
+              <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-2 text-xs font-mono">
                 <h4 className="text-[10px] uppercase font-bold text-[#A1A1AA]">
                   Client Stakeholders & Practice
                 </h4>
@@ -673,18 +700,18 @@ export default function SuperAdminProjectManager({
                 </div>
 
                 <div className="space-y-1.5">
-                  {selectedProject.pipeline.stages.map((st) => (
+                  {(selectedProject.pipeline?.stages || []).map((st: any, stageIdx: number) => (
                     <div
-                      key={st.stageNumber}
+                      key={st.id || `${selectedProject.id}-stage-${st.stageNumber ?? stageIdx}`}
                       className="p-2.5 rounded-lg bg-[#131314] border border-[#353436] flex items-center justify-between"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-[#353436] text-white text-[10px] font-bold flex items-center justify-center">
-                          {st.stageNumber}
+                        <span className="w-5 h-5 rounded-md bg-[#353436] text-white text-[10px] font-bold flex items-center justify-center">
+                          {st.stageNumber ?? stageIdx + 1}
                         </span>
                         <div>
-                          <div className="text-white font-bold">{st.title}</div>
-                          <div className="text-[10px] text-[#71717A]">{st.eta}</div>
+                          <div className="text-white font-bold">{st.title || st.name || `Stage ${stageIdx + 1}`}</div>
+                          <div className="text-[10px] text-[#71717A]">{st.eta || 'Scheduled'}</div>
                         </div>
                       </div>
                       <span
@@ -704,13 +731,13 @@ export default function SuperAdminProjectManager({
               </div>
             </div>
           ) : (
-            <div className="p-8 rounded-2xl bg-[#201f20] border border-[#353436] text-center text-[#71717A] space-y-3 font-mono">
+            <div className="p-8 rounded-lg bg-[#201f20] border border-[#353436] text-center text-[#71717A] space-y-3 font-mono">
               <Database className="w-8 h-8 mx-auto text-[#dbfcff]" />
               <p className="text-sm">Select a commission from the directory to inspect or edit telemetry.</p>
               <button
                 type="button"
                 onClick={handleStartCreate}
-                className="px-4 py-2 rounded-xl bg-[#dbfcff] text-black font-bold text-xs"
+                className="px-4 py-2 rounded-md bg-[#dbfcff] text-black font-bold text-xs"
               >
                 + Create Commission
               </button>
@@ -722,7 +749,7 @@ export default function SuperAdminProjectManager({
       {/* RAW JSON TELEMETRY MODAL */}
       {viewJsonModal && selectedProject && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl bg-[#201f20] border border-[#353436] rounded-2xl p-5 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
+          <div className="w-full max-w-2xl bg-[#201f20] border border-[#353436] rounded-lg p-5 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2 font-mono text-sm text-white font-bold">
                 <FileText className="w-4 h-4 text-[#dbfcff]" />
@@ -737,7 +764,7 @@ export default function SuperAdminProjectManager({
               </button>
             </div>
 
-            <pre className="flex-1 overflow-y-auto p-4 rounded-xl bg-[#131314] border border-[#353436] text-[11px] font-mono text-[#dbfcff] leading-relaxed select-all">
+            <pre className="flex-1 overflow-y-auto p-4 rounded-lg bg-[#131314] border border-[#353436] text-[11px] font-mono text-[#dbfcff] leading-relaxed select-all">
               {JSON.stringify(selectedProject, null, 2)}
             </pre>
 

@@ -104,7 +104,7 @@ export default function EditableMedia({
             <button
               type="button"
               onClick={openPicker}
-              className="absolute right-2 top-2 z-20 rounded-full border border-white/20 bg-black/70 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur transition hover:border-[#dbfcff] hover:bg-[#dbfcff] hover:text-black"
+              className="absolute right-2 top-2 z-20 rounded-md border border-white/20 bg-black/70 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur transition hover:border-[#dbfcff] hover:bg-[#dbfcff] hover:text-black"
             >
               Replace
             </button>

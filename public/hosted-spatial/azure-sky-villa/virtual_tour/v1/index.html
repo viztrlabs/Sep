@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Azure Sky Villa — Twilight Draft — Pano2VR Direct Product Page (v1)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0d0e10; color: #e5e2e3; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    #viewport { position: fixed; inset: 0; background: radial-gradient(circle at 50% 42%, #1d2b30 0%, #131314 68%, #09090a 100%); cursor: grab; display: flex; align-items: center; justify-content: center; }
+    #viewport:active { cursor: grabbing; }
+    .grid-sphere { position: absolute; inset: 0; background-image: linear-gradient(rgba(219,252,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(219,252,255,0.06) 1px, transparent 1px); background-size: 64px 64px; transform-origin: center; transition: transform 0.15s ease-out; }
+    .hud-top { position: fixed; top: 18px; left: 20px; right: 20px; display: flex; justify-content: space-between; align-items: center; z-index: 20; pointer-events: none; }
+    .hud-card { pointer-events: auto; background: rgba(19, 19, 20, 0.86); border: 1px solid #353436; padding: 10px 16px; border-radius: 10px; backdrop-filter: blur(12px); }
+    .hud-title { font-size: 15px; font-weight: 700; letter-spacing: 0.01em; color: #ffffff; }
+    .hud-meta { font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #a1a1aa; margin-top: 3px; }
+    .hud-meta strong { color: #dbfcff; }
+    .hud-btn { pointer-events: auto; background: #201f20; border: 1px solid #353436; color: #dbfcff; text-decoration: none; font-size: 12px; font-family: ui-monospace, monospace; padding: 9px 14px; border-radius: 8px; }
+    .hud-btn:hover { background: #dbfcff; color: #131314; }
+    .node-dock { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; z-index: 20; background: rgba(19,19,20,0.88); border: 1px solid #353436; padding: 8px; border-radius: 10px; }
+    .node-btn { background: #201f20; color: #e5e2e3; border: 1px solid #353436; padding: 7px 12px; border-radius: 7px; font-size: 12px; font-family: ui-monospace, monospace; cursor: pointer; }
+    .node-btn.active { background: #dbfcff; color: #131314; border-color: #dbfcff; font-weight: 700; }
+    .center-callout { position: relative; z-index: 10; text-align: center; max-width: 520px; padding: 28px; background: rgba(19,19,20,0.78); border: 1px solid #353436; border-radius: 14px; }
+    .center-callout h1 { font-size: 24px; font-weight: 700; margin-bottom: 8px; color: #ffffff; }
+    .center-callout p { font-size: 13px; color: #a1a1aa; line-height: 1.55; }
+    .telemetry { margin-top: 14px; font-size: 11px; font-family: ui-monospace, monospace; color: #dbfcff; }
+  </style>
+</head>
+<body>
+  <div id="viewport">
+    <div id="grid" class="grid-sphere"></div>
+    <div class="center-callout">
+      <h1 id="sceneTitle">Azure Sky Villa — Twilight Draft</h1>
+      <p>Direct Full-Screen Pano2VR HTML5 Product Delivery (Zero Iframe). Drag to pan the spherical stage or switch panorama nodes below. Upload any desktop Pano2VR .zip or folder export in the VizTR Dashboard to replace this release.</p>
+      <div class="telemetry" id="telemetry">Release v1 · Active Node: 01 Arrival Courtyard · Yaw 0.0° · Pitch 0.0°</div>
+    </div>
+  </div>
+  <div class="hud-top">
+    <div class="hud-card">
+      <div class="hud-title">Azure Sky Villa — Twilight Draft</div>
+      <div class="hud-meta">Direct Hosted Pano2VR · <strong>v1</strong> · Zero Iframe</div>
+    </div>
+    <a class="hud-btn" href="/admin/dashboard?section=spatial-pipeline">← VizTR Studio Dashboard</a>
+  </div>
+  <div class="node-dock" id="nodeDock"></div>
+  <script>
+    (function () {
+      var nodes = ["01 Arrival Courtyard","02 Double-Height Atrium","03 Infinity Terrace"];
+      var active = nodes[0] || "01 Arrival Courtyard";
+      var yaw = 0, pitch = 0, dragging = false, lx = 0, ly = 0;
+      var vp = document.getElementById("viewport");
+      var grid = document.getElementById("grid");
+      var tel = document.getElementById("telemetry");
+      var dock = document.getElementById("nodeDock");
+      function render() {
+        grid.style.transform = "translate(" + (yaw * 1.4) + "px, " + (pitch * 1.4) + "px)";
+        tel.textContent = "Release v1 · Active Node: " + active + " · Yaw " + yaw.toFixed(1) + "° · Pitch " + pitch.toFixed(1) + "°";
+      }
+      function renderDock() {
+        dock.innerHTML = "";
+        nodes.forEach(function (n) {
+          var btn = document.createElement("button");
+          btn.className = "node-btn" + (n === active ? " active" : "");
+          btn.textContent = n;
+          btn.onclick = function () { active = n; yaw = 0; pitch = 0; renderDock(); render(); };
+          dock.appendChild(btn);
+        });
+      }
+      vp.addEventListener("pointerdown", function (e) { dragging = true; lx = e.clientX; ly = e.clientY; });
+      window.addEventListener("pointerup", function () { dragging = false; });
+      window.addEventListener("pointermove", function (e) {
+        if (!dragging) return;
+        yaw += (e.clientX - lx) * 0.25;
+        pitch = Math.max(-45, Math.min(45, pitch + (e.clientY - ly) * 0.25));
+        lx = e.clientX; ly = e.clientY;
+        render();
+      });
+      renderDock();
+      render();
+    })();
+  </script>
+</body>
+</html>

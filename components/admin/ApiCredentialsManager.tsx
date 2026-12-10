@@ -56,7 +56,7 @@ export default function ApiCredentialsManager({ onSaved }: ApiCredentialsManager
   return (
     <div className="space-y-6">
       {/* BANNER */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-6 rounded-lg bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase tracking-wider">
             <KeyRound className="w-4 h-4" />
@@ -75,7 +75,7 @@ export default function ApiCredentialsManager({ onSaved }: ApiCredentialsManager
         <button
           type="button"
           onClick={copySnippet}
-          className="px-4 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
+          className="px-4 py-2 rounded-md bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
         >
           {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
           <span>{copied ? 'Copied' : 'Copy .env.local'}</span>
@@ -91,7 +91,7 @@ export default function ApiCredentialsManager({ onSaved }: ApiCredentialsManager
           return (
             <div
               key={field.key}
-              className="p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3"
+              className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-3"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -163,7 +163,7 @@ export default function ApiCredentialsManager({ onSaved }: ApiCredentialsManager
       </div>
 
       {/* EXPORTED SNIPPET PREVIEW */}
-      <div className="p-4 rounded-2xl bg-[#131314] border border-[#353436]">
+      <div className="p-4 rounded-lg bg-[#131314] border border-[#353436]">
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-mono font-bold text-[#A1A1AA] uppercase">
             .env.local snippet (paste into deployment)

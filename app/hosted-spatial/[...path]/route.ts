@@ -1,23 +1,22 @@
 export const dynamic = 'force-dynamic';
 
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  getLocalHostingRoot,
   inferSpatialMimeType,
+  resolveLocalSpatialFile,
   sanitizeObjectKey,
 } from '@/lib/storage/dual-storage';
 
 /**
  * Direct static hosting route for Pano2VR Web Output bundles and spatial assets
- * stored on the hosting server (`.data/spatial-hosting/...`).
+ * stored under `public/hosted-spatial/...` (with read fallback to legacy `.data/spatial-hosting/...`).
  *
- * Serves `index.html`, `pano.xml`, `pano2vr_player.js`, `skin.js`, and `tiles/...`
- * directly as top-level resources with zero iframes and strict path sanitization.
+ * Serves `index.html`, `pano.xml`, `pano2vr_player.js`, `skin.js`, `tiles/...`, and binary
+ * `models/...` (`.sog`, `.glb`, `.ply`, `.mp4`) directly with HTTP Range support and strict path confinement.
  */
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
   try {
@@ -32,31 +31,58 @@ export async function GET(
       return NextResponse.json({ error: 'Invalid asset path' }, { status: 400 });
     }
 
-    const root = getLocalHostingRoot();
-    const absolutePath = path.resolve(root, safeKey);
-    if (!absolutePath.startsWith(root + path.sep)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-
-    const stat = await fs.stat(absolutePath).catch(() => null);
-    if (!stat || !stat.isFile()) {
+    const resolved = await resolveLocalSpatialFile(safeKey);
+    if (!resolved) {
       return NextResponse.json({ error: 'Hosted spatial file not found' }, { status: 404 });
     }
 
-    const data = await fs.readFile(absolutePath);
+    const { absolutePath, sizeBytes } = resolved;
     const contentType = inferSpatialMimeType(absolutePath);
     const isHtml = contentType.startsWith('text/html');
+    const cacheControl = isHtml
+      ? 'public, max-age=60, stale-while-revalidate=300'
+      : 'public, max-age=31536000, immutable';
 
+    // Support HTTP Range requests for large binary assets (.mp4, .sog, .glb, .ply)
+    const rangeHeader = req.headers.get('range');
+    if (rangeHeader && rangeHeader.startsWith('bytes=') && sizeBytes > 0) {
+      const [rawStart, rawEnd] = rangeHeader.slice(6).split('-');
+      const start = rawStart ? Number.parseInt(rawStart, 10) : 0;
+      const end = rawEnd ? Math.min(sizeBytes - 1, Number.parseInt(rawEnd, 10)) : sizeBytes - 1;
+
+      if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && end < sizeBytes) {
+        const chunkLength = end - start + 1;
+        const handle = await fs.open(absolutePath, 'r');
+        try {
+          const buf = Buffer.allocUnsafe(chunkLength);
+          const { bytesRead } = await handle.read(buf, 0, chunkLength, start);
+          const slice = bytesRead === chunkLength ? buf : buf.subarray(0, bytesRead);
+          return new NextResponse(new Uint8Array(slice), {
+            status: 206,
+            headers: {
+              'Content-Type': contentType,
+              'Content-Length': String(slice.length),
+              'Content-Range': `bytes ${start}-${start + slice.length - 1}/${sizeBytes}`,
+              'Accept-Ranges': 'bytes',
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': cacheControl,
+            },
+          });
+        } finally {
+          await handle.close();
+        }
+      }
+    }
+
+    const data = await fs.readFile(absolutePath);
     return new NextResponse(new Uint8Array(data), {
       status: 200,
       headers: {
         'Content-Type': contentType,
         'Content-Length': String(data.length),
+        'Accept-Ranges': 'bytes',
         'X-Content-Type-Options': 'nosniff',
-        // Immutable cache for versioned tiles/JS/assets; short revalidation for entry HTML
-        'Cache-Control': isHtml
-          ? 'public, max-age=60, stale-while-revalidate=300'
-          : 'public, max-age=31536000, immutable',
+        'Cache-Control': cacheControl,
       },
     });
   } catch (err) {

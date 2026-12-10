@@ -45,7 +45,7 @@ export default function SuperAdminTelemetryCard() {
     <section
       data-testid="super-admin-telemetry-card"
       aria-label="Commission & Public Showcase Telemetry"
-      className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-5"
+      className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-5"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -56,7 +56,7 @@ export default function SuperAdminTelemetryCard() {
             XR World Public Views, Session Dwell &amp; Mobile QR Scans
           </h3>
           <p className="text-xs text-[#A1A1AA] mt-0.5">
-            Direct telemetry stream from /xr-world, /virtual-tour/[slug], and /xr-world/vizsplat/[slug].
+            Direct telemetry stream from /xr-world and /virtual-tour/[slug].
           </p>
         </div>
 
@@ -72,13 +72,13 @@ export default function SuperAdminTelemetryCard() {
       </div>
 
       {error ? (
-        <div className="rounded-xl bg-[#131314] border border-amber-500/30 p-4 text-xs font-mono text-amber-300">
+        <div className="rounded-lg bg-[#131314] border border-amber-500/30 p-4 text-xs font-mono text-amber-300">
           {error}
         </div>
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-1.5">
+            <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-mono text-[#A1A1AA] uppercase">
                 <span>Showcase Views</span>
                 <Eye className="w-4 h-4 text-[#63D7E8]" />
@@ -94,7 +94,7 @@ export default function SuperAdminTelemetryCard() {
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-1.5">
+            <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-mono text-[#A1A1AA] uppercase">
                 <span>Avg Session Duration</span>
                 <Clock className="w-4 h-4 text-emerald-400" />
@@ -110,7 +110,7 @@ export default function SuperAdminTelemetryCard() {
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-1.5">
+            <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-mono text-[#A1A1AA] uppercase">
                 <span>Mobile AR / VR QR Scans</span>
                 <QrCode className="w-4 h-4 text-purple-400" />
@@ -126,7 +126,7 @@ export default function SuperAdminTelemetryCard() {
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-1.5">
+            <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-mono text-[#A1A1AA] uppercase">
                 <span>Edge CDN &amp; CORS Policy</span>
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -140,7 +140,7 @@ export default function SuperAdminTelemetryCard() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#353436] bg-[#131314] overflow-hidden">
+          <div className="rounded-lg border border-[#353436] bg-[#131314] overflow-hidden">
             <div className="px-4 py-2.5 border-b border-[#353436] flex items-center justify-between text-xs font-mono">
               <span className="font-semibold text-white">Showcase Telemetry Breakdown</span>
               <span className="text-[#71717A] tabular-nums">
@@ -150,7 +150,7 @@ export default function SuperAdminTelemetryCard() {
 
             {!data || data.byShowcase.length === 0 ? (
               <div className="p-4 text-xs font-mono text-[#71717A]">
-                No public showcase views logged yet. Visit /xr-world, /virtual-tour/[slug], or /xr-world/vizsplat/[slug] to record live impressions.
+                No public showcase views logged yet. Visit /xr-world or /virtual-tour/[slug] to record live impressions.
               </div>
             ) : (
               <div className="overflow-x-auto">

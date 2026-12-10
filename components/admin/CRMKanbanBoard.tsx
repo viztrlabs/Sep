@@ -87,7 +87,7 @@ export default function CRMKanbanBoard() {
           return (
             <div
               key={stage.id}
-              className="flex-shrink-0 w-[240px] bg-[var(--bg-card)] border border-[var(--border)] rounded-xl p-3"
+              className="flex-shrink-0 w-[240px] bg-[var(--bg-card)] border border-[var(--border)] rounded-lg p-3"
             >
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--primary)]">

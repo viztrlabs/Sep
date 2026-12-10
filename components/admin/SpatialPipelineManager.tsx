@@ -11,6 +11,7 @@ import {
   Box,
   Check,
   CheckCircle2,
+  Cloud,
   Compass,
   Copy,
   Database,
@@ -26,17 +27,20 @@ import {
   Layers,
   Loader2,
   Lock,
+  Package,
   Plus,
   QrCode,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Trash2,
   UploadCloud,
   X,
 } from 'lucide-react';
 import {
+  SPATIAL_BUNDLE_SERVICES,
   SPATIAL_SERVICE_CATALOG,
   SPATIAL_SERVICE_ORDER,
   type SpatialProjectRecord,
@@ -45,9 +49,23 @@ import {
   type TrackVisibility,
 } from '@/lib/spatial/types';
 import { validateServiceBundle, type BundleValidationResult } from '@/lib/spatial/pano-xml';
+import { spatialFetchJson } from '@/lib/spatial/safe-fetch';
+import {
+  getCachedAccessToken,
+  googleSignIn,
+  initAuth,
+  logout as firebaseLogout,
+} from '@/lib/firebase';
+import type { GoogleDriveItem } from '@/lib/spatial/google-drive';
 import type { SpatialStorageProviderId, StorageProviderHealth } from '@/lib/storage/dual-storage';
+import SpatialBundlePanel from '@/components/admin/SpatialBundlePanel';
+import {
+  GoogleDriveBrowserModal,
+  GoogleDriveConnectionModal,
+  type GoogleDriveClientSession,
+} from '@/components/admin/GoogleDriveStorageModal';
 
-type WorkspaceTab = 'overview' | SpatialServiceType;
+type WorkspaceTab = 'overview' | 'spatial_bundle' | SpatialServiceType;
 
 interface StagedUploadBundle {
   mode: 'zip' | 'files';
@@ -104,7 +122,7 @@ const SERVICE_ICONS: Record<SpatialServiceType, React.ComponentType<{ className?
   virtual_tour: Compass,
   virtual_reality: Headset,
   webxr_3d: Box,
-  vizsplat: Layers,
+  vizsplat: Sparkles,
   tabletop_ar: Smartphone,
 };
 
@@ -124,6 +142,8 @@ function formatProviderLabel(id: SpatialStorageProviderId): string {
       return 'S3 / R2 CDN';
     case 'dual':
       return 'Dual Sync (Supabase + R2)';
+    case 'google_drive':
+      return 'Google Drive (Shared Fleet)';
     case 'local':
       return 'Hosting Server';
   }
@@ -160,11 +180,26 @@ export default function SpatialPipelineManager({
   const [newSlug, setNewSlug] = useState('');
   const [newClientName, setNewClientName] = useState('');
   const [newClientCompany, setNewClientCompany] = useState('');
-  const [newStorageDefault, setNewStorageDefault] = useState<SpatialStorageProviderId>('dual');
+  const [newStorageDefault, setNewStorageDefault] = useState<SpatialStorageProviderId>('local');
   const [creatingProject, setCreatingProject] = useState(false);
 
   // Delivery Guide toggle
   const [showGuide, setShowGuide] = useState(false);
+
+  // Google Drive (Shared Fleet) connection & picker state (OAuth access token strictly in memory)
+  const [showDriveConfigModal, setShowDriveConfigModal] = useState(false);
+  const [showDriveBrowserModal, setShowDriveBrowserModal] = useState(false);
+  const [driveBrowserFolderOverride, setDriveBrowserFolderOverride] = useState<string | undefined>(
+    undefined
+  );
+  const [driveAccessToken, setDriveAccessToken] = useState<string | null>(() =>
+    getCachedAccessToken()
+  );
+  const [driveUserEmail, setDriveUserEmail] = useState<string | null>(null);
+  const [driveUserName, setDriveUserName] = useState<string | null>(null);
+  const [driveSharedFolderId, setDriveSharedFolderId] = useState<string>('');
+  const [driveSigningIn, setDriveSigningIn] = useState(false);
+  const [selectedDriveItem, setSelectedDriveItem] = useState<GoogleDriveItem | null>(null);
 
   // Milestone tagging state
   const [milestoneLabel, setMilestoneLabel] = useState('');
@@ -179,7 +214,7 @@ export default function SpatialPipelineManager({
 
   // Upload & 3-phase pre-flight state
   const [staged, setStaged] = useState<StagedUploadBundle | null>(null);
-  const [uploadProvider, setUploadProvider] = useState<SpatialStorageProviderId>('dual');
+  const [uploadProvider, setUploadProvider] = useState<SpatialStorageProviderId>('local');
   const [releaseNotes, setReleaseNotes] = useState('');
   const [autoPromote, setAutoPromote] = useState(false);
   const [uploadPhase, setUploadPhase] = useState<
@@ -207,6 +242,13 @@ export default function SpatialPipelineManager({
   const zipInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const filesInputRef = useRef<HTMLInputElement>(null);
+  const setFolderInputRef = useCallback((el: HTMLInputElement | null) => {
+    folderInputRef.current = el;
+    if (el) {
+      el.setAttribute('webkitdirectory', '');
+      el.setAttribute('directory', '');
+    }
+  }, []);
 
   const notify = useCallback(
     (msg: string, type: 'success' | 'error' | 'info' = 'info') => {
@@ -220,16 +262,25 @@ export default function SpatialPipelineManager({
     setLoading(true);
     setErrorMessage(null);
     try {
-      const res = await fetch('/api/spatial/projects', { cache: 'no-store' });
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
-        throw new Error(data?.error || 'Unable to load spatial projects.');
+      const parsed = await spatialFetchJson<{
+        success?: boolean;
+        projects?: SpatialProjectRecord[];
+        storage?: StorageProviderHealth;
+        error?: string;
+      }>('/api/spatial/projects', () => ({ method: 'GET' }));
+      if (!parsed.ok || !parsed.data?.success) {
+        throw new Error(parsed.errorMessage || parsed.data?.error || 'Unable to load spatial projects.');
       }
+      const data = parsed.data;
       const list: SpatialProjectRecord[] = Array.isArray(data.projects) ? data.projects : [];
       setProjects(list);
       setStorageHealth(data.storage || null);
+      if (data.storage?.google_drive?.sharedFolderId) {
+        setDriveSharedFolderId(data.storage.google_drive.sharedFolderId);
+      }
       if (data.storage?.recommendedProvider) {
-        setUploadProvider((prev) => prev || data.storage.recommendedProvider);
+        setUploadProvider(data.storage.recommendedProvider);
+        setNewStorageDefault(data.storage.recommendedProvider);
       }
 
       // Check URL params for deep-linked project & track
@@ -241,7 +292,11 @@ export default function SpatialPipelineManager({
         urlTrack = sp.get('track') || '';
       }
 
-      if (urlTrack === 'overview' || (SPATIAL_SERVICE_ORDER as string[]).includes(urlTrack)) {
+      if (
+        urlTrack === 'overview' ||
+        urlTrack === 'spatial_bundle' ||
+        (SPATIAL_SERVICE_ORDER as string[]).includes(urlTrack)
+      ) {
         setActiveTab(urlTrack as WorkspaceTab);
       }
 
@@ -263,6 +318,73 @@ export default function SpatialPipelineManager({
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  // Sync in-memory Google Workspace OAuth session via existing Firebase Auth listener
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      (user, token) => {
+        setDriveAccessToken(token);
+        setDriveUserEmail(user.email || null);
+        setDriveUserName(user.displayName || null);
+      },
+      () => {
+        setDriveAccessToken(null);
+        setDriveUserEmail(null);
+        setDriveUserName(null);
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  const handleGoogleDriveSignIn = useCallback(async () => {
+    setDriveSigningIn(true);
+    try {
+      const result = await googleSignIn();
+      if (result) {
+        setDriveAccessToken(result.accessToken);
+        setDriveUserEmail(result.user.email || null);
+        setDriveUserName(result.user.displayName || null);
+        notify(`Connected Google Drive as ${result.user.email || result.user.displayName || 'Google Workspace'}.`, 'success');
+      }
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : 'Google Workspace sign-in was cancelled or failed.',
+        'error'
+      );
+    } finally {
+      setDriveSigningIn(false);
+    }
+  }, [notify]);
+
+  const handleGoogleDriveSignOut = useCallback(async () => {
+    await firebaseLogout();
+    setDriveAccessToken(null);
+    setDriveUserEmail(null);
+    setDriveUserName(null);
+    notify('Disconnected Google Workspace session.', 'info');
+  }, [notify]);
+
+  const driveSession: GoogleDriveClientSession = useMemo(
+    () => ({
+      accessToken: driveAccessToken,
+      userEmail: driveUserEmail,
+      userName: driveUserName,
+      serviceAccountConfigured: Boolean(storageHealth?.google_drive?.serviceAccountConfigured),
+      sharedFolderId: driveSharedFolderId || storageHealth?.google_drive?.sharedFolderId || '',
+    }),
+    [
+      driveAccessToken,
+      driveUserEmail,
+      driveUserName,
+      storageHealth?.google_drive?.serviceAccountConfigured,
+      storageHealth?.google_drive?.sharedFolderId,
+      driveSharedFolderId,
+    ]
+  );
+
+  const isDriveReady = Boolean(
+    driveSession.accessToken || driveSession.serviceAccountConfigured
+  );
 
   const selectedProject = useMemo(
     () => projects.find((p) => p.id === selectedProjectId) || projects[0] || null,
@@ -290,7 +412,8 @@ export default function SpatialPipelineManager({
     setHealthResult(null);
   }, [selectedProjectId, activeTab]);
 
-  const activeService: SpatialServiceType | null = activeTab === 'overview' ? null : activeTab;
+  const activeService: SpatialServiceType | null =
+    activeTab === 'overview' || activeTab === 'spatial_bundle' ? null : activeTab;
   const activeTrack =
     selectedProject && activeService ? selectedProject.tracks[activeService] : null;
   const activeSpec = activeService ? SPATIAL_SERVICE_CATALOG[activeService] : null;
@@ -985,7 +1108,7 @@ export default function SpatialPipelineManager({
 
   if (loading && projects.length === 0) {
     return (
-      <div className="min-h-[420px] flex items-center justify-center border border-[#353436] bg-[#201f20] rounded-xl">
+      <div className="min-h-[420px] flex items-center justify-center border border-[#353436] bg-[#201f20] rounded-lg">
         <div className="text-center space-y-3">
           <Loader2 className="w-7 h-7 animate-spin text-[#dbfcff] mx-auto" />
           <p className="text-xs font-mono text-[#A1A1AA]">
@@ -1062,7 +1185,7 @@ export default function SpatialPipelineManager({
 
       {/* Storage Infrastructure Strip */}
       {storageHealth && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#201f20] border border-[#353436] text-[11px] font-mono">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg bg-[#201f20] border border-[#353436] text-[11px] font-mono">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[#A1A1AA]">
             <span className="inline-flex items-center gap-1.5 text-white font-semibold">
               <HardDrive className="w-3.5 h-3.5 text-[#dbfcff]" />
@@ -1086,6 +1209,23 @@ export default function SpatialPipelineManager({
               Hosting Server:{' '}
               <strong className="text-[#dbfcff]">Active (/hosted-spatial)</strong>
             </span>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={() => setShowDriveConfigModal(true)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
+                isDriveReady
+                  ? 'bg-[#131314] border-[#63D7E8]/60 text-[#dbfcff] hover:border-[#63D7E8]'
+                  : 'bg-[#131314] border-[#353436] text-[#A1A1AA] hover:border-[#63D7E8] hover:text-white'
+              }`}
+              title="Configure Google Drive (Shared Fleet) storage connection"
+            >
+              <Cloud className="w-3 h-3 text-[#63D7E8]" />
+              <span>Google Drive:</span>
+              <strong className={isDriveReady ? 'text-[#63D7E8]' : 'text-[#dbfcff]'}>
+                {isDriveReady ? 'Ready' : 'Configure'}
+              </strong>
+            </button>
           </div>
           <span className="text-[#71717A]">
             HTTP 307 Direct Top-Level Redirect · 0 Iframes
@@ -1095,7 +1235,7 @@ export default function SpatialPipelineManager({
 
       {/* Collapsible Delivery Pipeline Handbook */}
       {showGuide && (
-        <div className="rounded-xl border border-[#353436] bg-[#201f20] p-5 space-y-4">
+        <div className="rounded-lg border border-[#353436] bg-[#201f20] p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-display font-bold text-white">
               End-to-End Studio Delivery Guide (Upload → Storage → Direct Public URL)
@@ -1147,7 +1287,7 @@ export default function SpatialPipelineManager({
       )}
 
       {errorMessage && (
-        <div className="p-4 rounded-xl border border-rose-500/40 bg-[#201f20] flex items-center justify-between gap-3">
+        <div className="p-4 rounded-lg border border-rose-500/40 bg-[#201f20] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-rose-300">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMessage}</span>
@@ -1164,12 +1304,12 @@ export default function SpatialPipelineManager({
 
       {selectedProject && (
         <>
-          {/* Unified 5-Service Track Switcher */}
+          {/* Unified Service Track & Spatial Bundle Switcher */}
           <div className="flex flex-wrap items-center gap-1.5 border-b border-[#353436] pb-3">
             <button
               type="button"
               onClick={() => setActiveTab('overview')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
                 activeTab === 'overview'
                   ? 'bg-[#dbfcff] text-[#131314] font-bold'
                   : 'bg-[#201f20] text-[#A1A1AA] border border-[#353436] hover:text-white'
@@ -1177,6 +1317,30 @@ export default function SpatialPipelineManager({
             >
               <Globe className="w-3.5 h-3.5" />
               Project Overview
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('spatial_bundle')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                activeTab === 'spatial_bundle'
+                  ? 'bg-[#63D7E8] text-[#131314] font-bold'
+                  : 'bg-[#201f20] text-[#dbfcff] border border-[#63D7E8]/40 hover:border-[#63D7E8]'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>Spatial Bundle</span>
+              {selectedProject.activeBundle && (
+                <span
+                  className={`text-[10px] tabular-nums ${
+                    activeTab === 'spatial_bundle'
+                      ? 'text-[#131314]/80'
+                      : 'text-[#63D7E8]'
+                  }`}
+                >
+                  v{selectedProject.activeBundle.version} · {selectedProject.activeBundle.enabledServices.length}
+                </span>
+              )}
             </button>
 
             {SPATIAL_SERVICE_ORDER.map((svc) => {
@@ -1191,7 +1355,7 @@ export default function SpatialPipelineManager({
                   key={svc}
                   type="button"
                   onClick={() => setActiveTab(svc)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
                     isSelected
                       ? 'bg-[#dbfcff] text-[#131314] font-bold'
                       : 'bg-[#201f20] text-[#A1A1AA] border border-[#353436] hover:text-white'
@@ -1216,13 +1380,37 @@ export default function SpatialPipelineManager({
           </div>
 
           {/* =============================================================== */}
+          {/* TAB 0: UNIFIED SPATIAL BUNDLE MULTI-SERVICE ACTIVATION          */}
+          {/* =============================================================== */}
+          {activeTab === 'spatial_bundle' && (
+            <SpatialBundlePanel
+              project={selectedProject}
+              storageHealth={storageHealth}
+              defaultProvider={uploadProvider}
+              onBundleActivated={upsertProjectInState}
+              onCopyUrl={handleCopyUrl}
+              onOpenQr={handleOpenQr}
+              copiedUrl={copiedUrl}
+              onNotify={notify}
+              driveSession={driveSession}
+              selectedDriveItem={selectedDriveItem}
+              onClearSelectedDriveItem={() => setSelectedDriveItem(null)}
+              onOpenDriveConfig={() => setShowDriveConfigModal(true)}
+              onOpenDriveBrowser={(folderId) => {
+                setDriveBrowserFolderOverride(folderId);
+                setShowDriveBrowserModal(true);
+              }}
+            />
+          )}
+
+          {/* =============================================================== */}
           {/* TAB A: UNIFIED MULTI-SERVICE PROJECT OVERVIEW, MILESTONES & LOG */}
           {/* =============================================================== */}
           {activeTab === 'overview' && (
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
               <div className="xl:col-span-2 space-y-6">
-                {/* 5-Service Matrix */}
-                <div className="rounded-xl border border-[#353436] bg-[#201f20] overflow-hidden">
+                {/* Multi-Service Matrix */}
+                <div className="rounded-lg border border-[#353436] bg-[#201f20] overflow-hidden">
                   <div className="px-5 py-4 border-b border-[#353436] flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-base font-display font-bold text-white">
@@ -1232,9 +1420,25 @@ export default function SpatialPipelineManager({
                         Client: {selectedProject.clientName} · {selectedProject.clientCompany} · Slug: /{selectedProject.slug}
                       </p>
                     </div>
-                    <span className="text-[11px] font-mono text-[#dbfcff]">
-                      5 Spatial Tracks Coexisting
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedProject.activeBundle ? (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('spatial_bundle')}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#131314] border border-[#63D7E8]/60 text-[11px] font-mono text-[#dbfcff] hover:border-[#dbfcff] cursor-pointer"
+                        >
+                          <Package className="w-3.5 h-3.5 text-[#63D7E8]" />
+                          <span>Bundle: {selectedProject.activeBundle.bundleName}</span>
+                          <span className="text-[#63D7E8]">
+                            (v{selectedProject.activeBundle.version})
+                          </span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-mono text-[#dbfcff]">
+                          Spatial Service Matrix
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="divide-y divide-[#353436]">
@@ -1242,7 +1446,11 @@ export default function SpatialPipelineManager({
                       const spec = SPATIAL_SERVICE_CATALOG[svc];
                       const track = selectedProject.tracks[svc];
                       const Icon = SERVICE_ICONS[svc];
-                      const liveRel = track?.releases.find((r) => r.id === track.publishedReleaseId);
+                      const liveRel =
+                        track?.enabled !== false
+                          ? track?.releases.find((r) => r.id === track.publishedReleaseId)
+                          : undefined;
+                      const isBundleLive = Boolean(liveRel?.isBundleRelease);
                       const canonicalUrl = spec.canonicalRouteTemplate(
                         track?.canonicalSlug || selectedProject.slug
                       );
@@ -1250,21 +1458,42 @@ export default function SpatialPipelineManager({
                       return (
                         <div
                           key={svc}
-                          className="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[#131314]/50 transition-colors"
+                          className={`px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors ${
+                            isBundleLive
+                              ? 'bg-[#131314]/45 hover:bg-[#131314]/70'
+                              : 'hover:bg-[#131314]/50'
+                          }`}
                         >
                           <div className="space-y-1 min-w-0">
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex flex-wrap items-center gap-2">
                               <Icon className="w-4 h-4 text-[#dbfcff] shrink-0" />
                               <span className="text-sm font-display font-semibold text-white">
                                 {spec.label}
                               </span>
+                              {isBundleLive && liveRel?.bundleName && (
+                                <span className="px-2 py-0.5 rounded-md bg-[#63D7E8]/15 border border-[#63D7E8]/50 text-[10px] font-mono font-bold text-[#dbfcff]">
+                                  Live (Bundle) · {liveRel.bundleName}
+                                </span>
+                              )}
                               <span className="text-[11px] font-mono text-[#71717A]">
                                 · {track?.visibility.replace('_', ' ') || 'public'}
                               </span>
                             </div>
                             <div className="text-[11px] font-mono text-[#A1A1AA] tabular-nums flex flex-wrap items-center gap-x-2">
-                              <span className={liveRel ? 'text-emerald-400 font-semibold' : 'text-[#71717A]'}>
-                                {liveRel ? `LIVE v${liveRel.version}` : 'No live release'}
+                              <span
+                                className={
+                                  liveRel
+                                    ? isBundleLive
+                                      ? 'text-[#63D7E8] font-semibold'
+                                      : 'text-emerald-400 font-semibold'
+                                    : 'text-[#71717A]'
+                                }
+                              >
+                                {liveRel
+                                  ? isBundleLive
+                                    ? `LIVE (BUNDLE) v${liveRel.version}`
+                                    : `LIVE v${liveRel.version}`
+                                  : 'Inactive'}
                               </span>
                               <span>·</span>
                               <span>{track?.releases.length || 0} version(s)</span>
@@ -1286,7 +1515,7 @@ export default function SpatialPipelineManager({
                             <button
                               type="button"
                               onClick={() => handleOpenQr(`${selectedProject.title} — ${spec.shortLabel}`, canonicalUrl)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-[11px] font-mono text-[#A1A1AA] hover:text-white cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-[11px] font-mono text-[#A1A1AA] hover:text-white cursor-pointer"
                               title="Show scannable canonical QR code"
                             >
                               <QrCode className="w-3 h-3 text-[#dbfcff]" />
@@ -1296,7 +1525,7 @@ export default function SpatialPipelineManager({
                             <button
                               type="button"
                               onClick={() => handleCopyUrl(canonicalUrl)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-[11px] font-mono text-[#A1A1AA] hover:text-white cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-[11px] font-mono text-[#A1A1AA] hover:text-white cursor-pointer"
                             >
                               {copiedUrl === canonicalUrl ? (
                                 <Check className="w-3 h-3 text-emerald-400" />
@@ -1310,11 +1539,13 @@ export default function SpatialPipelineManager({
                               href={
                                 svc === 'virtual_tour'
                                   ? `/api/spatial/launch/${encodeURIComponent(track?.canonicalSlug || selectedProject.slug)}`
-                                  : canonicalUrl
+                                  : svc === 'vizsplat'
+                                    ? `/api/spatial/launch/${encodeURIComponent(track?.canonicalSlug || selectedProject.slug)}?service=vizsplat`
+                                    : canonicalUrl
                               }
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#131314] border border-[#353436] hover:border-[#dbfcff] text-[11px] font-mono text-[#dbfcff]"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#131314] border border-[#353436] hover:border-[#dbfcff] text-[11px] font-mono text-[#dbfcff]"
                             >
                               Launch Direct
                               <ArrowUpRight className="w-3 h-3" />
@@ -1323,7 +1554,7 @@ export default function SpatialPipelineManager({
                             <button
                               type="button"
                               onClick={() => setActiveTab(svc)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#dbfcff] text-[#131314] text-[11px] font-mono font-bold cursor-pointer hover:opacity-90"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#dbfcff] text-[#131314] text-[11px] font-mono font-bold cursor-pointer hover:opacity-90"
                             >
                               Versions
                             </button>
@@ -1335,7 +1566,7 @@ export default function SpatialPipelineManager({
                 </div>
 
                 {/* Cross-Service Project Milestones (Snapshot Tagging) */}
-                <div className="rounded-xl border border-[#353436] bg-[#201f20] p-5 space-y-4">
+                <div className="rounded-lg border border-[#353436] bg-[#201f20] p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Bookmark className="w-4 h-4 text-[#dbfcff]" />
@@ -1409,7 +1640,7 @@ export default function SpatialPipelineManager({
               </div>
 
               {/* Project Release Audit Trail */}
-              <div className="rounded-xl border border-[#353436] bg-[#201f20] flex flex-col">
+              <div className="rounded-lg border border-[#353436] bg-[#201f20] flex flex-col">
                 <div className="px-5 py-4 border-b border-[#353436] flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <History className="w-4 h-4 text-[#dbfcff]" />
@@ -1464,10 +1695,12 @@ export default function SpatialPipelineManager({
                 const launchHref =
                   activeService === 'virtual_tour'
                     ? `/api/spatial/launch/${encodeURIComponent(activeTrack.canonicalSlug)}`
-                    : canonicalUrl;
+                    : activeService === 'vizsplat'
+                      ? `/api/spatial/launch/${encodeURIComponent(activeTrack.canonicalSlug)}?service=vizsplat`
+                      : canonicalUrl;
 
                 return (
-                  <div className="rounded-xl border border-[#353436] bg-[#201f20] px-5 py-4 space-y-4">
+                  <div className="rounded-lg border border-[#353436] bg-[#201f20] px-5 py-4 space-y-4">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
@@ -1489,7 +1722,7 @@ export default function SpatialPipelineManager({
                         <div className="text-xs font-mono text-[#A1A1AA] break-all">
                           Permanent Public URL:{' '}
                           <span className="text-[#dbfcff]">{canonicalUrl}</span>
-                          {liveRel && activeService === 'virtual_tour' && (
+                          {liveRel && (activeService === 'virtual_tour' || activeService === 'vizsplat') && (
                             <span className="text-[#71717A]">
                               {' '}
                               → HTTP 307 → {liveRel.publicEntryUrl}
@@ -1594,7 +1827,7 @@ export default function SpatialPipelineManager({
               {/* 2-Column Split: Uploader Left / Version History Right */}
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
                 {/* LEFT COLUMN: Upload & Pre-Flight Inspector */}
-                <div className="xl:col-span-5 rounded-xl border border-[#353436] bg-[#201f20] p-5 space-y-5">
+                <div className="xl:col-span-5 rounded-lg border border-[#353436] bg-[#201f20] p-5 space-y-5">
                   <div className="space-y-1">
                     <h3 className="text-sm font-display font-bold text-white flex items-center gap-2">
                       <UploadCloud className="w-4 h-4 text-[#dbfcff]" />
@@ -1617,7 +1850,7 @@ export default function SpatialPipelineManager({
                       setIsDragging(false);
                       void handleDropDataTransfer(e.dataTransfer, activeService);
                     }}
-                    className={`rounded-xl border border-dashed p-5 text-center space-y-3 transition-colors ${
+                    className={`rounded-lg border border-dashed p-5 text-center space-y-3 transition-colors ${
                       isDragging
                         ? 'border-[#dbfcff] bg-[#dbfcff]/10'
                         : 'border-[#353436] bg-[#131314]'
@@ -1683,10 +1916,9 @@ export default function SpatialPipelineManager({
                     }}
                   />
                   <input
-                    ref={folderInputRef}
+                    ref={setFolderInputRef}
                     type="file"
                     multiple
-                    {...({ webkitdirectory: 'true', directory: 'true' } as Record<string, string>)}
                     className="hidden"
                     onChange={(e) => {
                       if (e.target.files) inspectPickedFiles(e.target.files, activeService);
@@ -1715,13 +1947,37 @@ export default function SpatialPipelineManager({
                         onChange={(e) =>
                           setUploadProvider(e.target.value as SpatialStorageProviderId)
                         }
-                        className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs font-mono text-white focus:outline-none focus:border-[#dbfcff]"
+                        className="w-full px-3 py-2 rounded-md bg-[#131314] border border-[#353436] text-xs font-mono text-white focus:outline-none focus:border-[#63D7E8]"
                       >
+                        <option value="local">Hosting Server Direct Storage (/hosted-spatial)</option>
+                        <option value="google_drive">Google Drive (Shared Fleet)</option>
                         <option value="dual">Dual Sync (Supabase Storage + S3/R2 CDN)</option>
                         <option value="s3_r2">Cloudflare R2 / AWS S3 CDN</option>
                         <option value="supabase">Supabase Storage</option>
-                        <option value="local">Hosting Server Direct Storage (/hosted-spatial)</option>
                       </select>
+                      {uploadProvider === 'google_drive' && (
+                        <div className="pt-1.5 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('spatial_bundle');
+                              setDriveBrowserFolderOverride(undefined);
+                              setShowDriveBrowserModal(true);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#63D7E8] hover:bg-[#dbfcff] text-[#131314] text-[11px] font-mono font-bold cursor-pointer"
+                          >
+                            <FolderOpen className="w-3.5 h-3.5" />
+                            Browse Shared Drive Files
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowDriveConfigModal(true)}
+                            className="px-2.5 py-1.5 rounded-md bg-[#131314] border border-[#353436] hover:border-[#63D7E8] text-[11px] font-mono text-[#dbfcff] cursor-pointer"
+                          >
+                            Configure Drive
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-1">
@@ -1786,7 +2042,7 @@ export default function SpatialPipelineManager({
                                 Entry HTML File
                               </label>
                               <select
-                                value={staged.selectedEntryFile}
+                                value={staged.selectedEntryFile ?? ''}
                                 onChange={(e) =>
                                   setStaged((prev) =>
                                     prev ? { ...prev, selectedEntryFile: e.target.value } : prev
@@ -1948,7 +2204,7 @@ export default function SpatialPipelineManager({
                 </div>
 
                 {/* RIGHT COLUMN: Per-Service Version History Ledger */}
-                <div className="xl:col-span-7 rounded-xl border border-[#353436] bg-[#201f20] overflow-hidden flex flex-col">
+                <div className="xl:col-span-7 rounded-lg border border-[#353436] bg-[#201f20] overflow-hidden flex flex-col">
                   <div className="px-5 py-4 border-b border-[#353436] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Database className="w-4 h-4 text-[#dbfcff]" />
@@ -2036,6 +2292,11 @@ export default function SpatialPipelineManager({
                                   >
                                     {isLive ? '● LIVE' : rel.status === 'ready' ? 'STAGED' : 'ARCHIVED'}
                                   </span>
+                                  {rel.bundleName && (
+                                    <span className="px-2 py-0.5 rounded-md bg-[#63D7E8]/15 border border-[#63D7E8]/50 text-[10px] font-mono font-bold text-[#dbfcff]">
+                                      Bundle: {rel.bundleName}
+                                    </span>
+                                  )}
                                   <span className="text-[#71717A]">·</span>
                                   <span className="text-[#A1A1AA]">
                                     {formatProviderLabel(rel.storageProvider)}
@@ -2045,6 +2306,15 @@ export default function SpatialPipelineManager({
                                     {rel.fileCount} files · {formatBytes(rel.totalBytes)}
                                   </span>
                                 </div>
+
+                                {rel.bundleServices && rel.bundleServices.length > 0 && (
+                                  <div className="text-[11px] font-mono text-[#63D7E8]">
+                                    Active Services:{' '}
+                                    {rel.bundleServices
+                                      .map((k) => SPATIAL_BUNDLE_SERVICES[k]?.shortLabel || k)
+                                      .join(' · ')}
+                                  </div>
+                                )}
 
                                 <p className="text-xs text-[#e5e2e3] leading-relaxed">
                                   {rel.releaseNotes}
@@ -2205,7 +2475,7 @@ export default function SpatialPipelineManager({
                     Active Entry HTML File
                   </label>
                   <select
-                    value={inspectedRelease.entryFile}
+                    value={inspectedRelease.entryFile ?? ''}
                     onChange={(e) => handleUpdateEntryFile(inspectedRelease, e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs font-mono text-white"
                   >
@@ -2279,7 +2549,7 @@ export default function SpatialPipelineManager({
       {/* MODAL: CANONICAL QR CODE */}
       {qrModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-[#353436] bg-[#201f20] p-5 space-y-4 text-center">
+          <div className="w-full max-w-sm rounded-lg border border-[#353436] bg-[#201f20] p-5 space-y-4 text-center">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-mono font-bold text-white truncate">
                 {qrModal.title}
@@ -2324,7 +2594,7 @@ export default function SpatialPipelineManager({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <form
             onSubmit={handleCreateProject}
-            className="w-full max-w-lg rounded-xl border border-[#353436] bg-[#201f20] p-6 space-y-4"
+            className="w-full max-w-lg rounded-lg border border-[#353436] bg-[#201f20] p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -2404,10 +2674,11 @@ export default function SpatialPipelineManager({
                   }
                   className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-xs font-mono text-white"
                 >
+                  <option value="local">Hosting Server Direct Storage</option>
+                  <option value="google_drive">Google Drive (Shared Fleet)</option>
                   <option value="dual">Dual Sync (Supabase + S3/R2)</option>
                   <option value="s3_r2">S3 / Cloudflare R2 CDN</option>
                   <option value="supabase">Supabase Storage</option>
-                  <option value="local">Hosting Server Direct Storage</option>
                 </select>
               </div>
             </div>
@@ -2416,14 +2687,14 @@ export default function SpatialPipelineManager({
               <button
                 type="button"
                 onClick={() => setShowNewProject(false)}
-                className="px-3.5 py-2 rounded-lg border border-[#353436] text-xs font-mono text-[#A1A1AA] hover:text-white cursor-pointer"
+                className="px-3.5 py-2 rounded-md border border-[#353436] text-xs font-mono text-[#A1A1AA] hover:text-white cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={creatingProject || !newTitle.trim()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#dbfcff] text-[#131314] text-xs font-mono font-bold cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#dbfcff] text-[#131314] text-xs font-mono font-bold cursor-pointer disabled:opacity-50"
               >
                 {creatingProject && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Create Project
@@ -2432,6 +2703,51 @@ export default function SpatialPipelineManager({
           </form>
         </div>
       )}
+
+      {/* Google Drive (Shared Fleet) Connection & Folder Config Modal */}
+      <GoogleDriveConnectionModal
+        open={showDriveConfigModal}
+        onClose={() => setShowDriveConfigModal(false)}
+        session={driveSession}
+        signingIn={driveSigningIn}
+        onSignIn={handleGoogleDriveSignIn}
+        onSignOut={handleGoogleDriveSignOut}
+        onSharedFolderSaved={(folderId) => {
+          setDriveSharedFolderId(folderId);
+          setStorageHealth((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  google_drive: {
+                    ...prev.google_drive,
+                    sharedFolderId: folderId,
+                  },
+                }
+              : prev
+          );
+        }}
+        onOpenBrowser={() => {
+          setDriveBrowserFolderOverride(undefined);
+          setShowDriveBrowserModal(true);
+        }}
+        onNotify={notify}
+      />
+
+      {/* Shared Google Drive File & Folder Picker Modal */}
+      <GoogleDriveBrowserModal
+        open={showDriveBrowserModal}
+        onClose={() => setShowDriveBrowserModal(false)}
+        session={driveSession}
+        signingIn={driveSigningIn}
+        onSignIn={handleGoogleDriveSignIn}
+        onOpenConfig={() => setShowDriveConfigModal(true)}
+        initialFolderId={driveBrowserFolderOverride}
+        onSelectItem={(item) => {
+          setSelectedDriveItem(item);
+          setActiveTab('spatial_bundle');
+          notify(`Selected Google Drive item "${item.name}" for Spatial Bundle sync.`, 'info');
+        }}
+      />
     </div>
   );
 }

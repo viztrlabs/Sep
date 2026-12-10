@@ -11,11 +11,9 @@ export async function openEditorProject(
     throw new Error('A valid project ID is required to launch the editor.');
   }
 
-  let editorUrl = `/editor/${encodeURIComponent(id)}`;
+  let editorUrl = `/xr-world/virtual-tour/tour-builder?projectId=${encodeURIComponent(id)}`;
   if (serviceSlug === 'virtual-tour') {
     editorUrl = `/xr-world/virtual-tour/editor?projectId=${encodeURIComponent(id)}`;
-  } else if (serviceSlug === 'gaussian-splat') {
-    editorUrl = `/xr-world/vizsplat/editor?projectId=${encodeURIComponent(id)}`;
   }
 
   if (typeof window !== 'undefined') {

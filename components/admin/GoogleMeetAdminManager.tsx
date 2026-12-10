@@ -293,10 +293,10 @@ export default function GoogleMeetAdminManager({
   return (
     <div id="google-meet-admin-section" className="space-y-6">
       {/* SECTION HEADER & QUICK METRICS */}
-      <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-5 shadow-xl">
+      <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-5 shadow-xl">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#00897B]/10 border border-[#00897B]/30 flex items-center justify-center text-[#26A69A]">
+            <div className="w-10 h-10 rounded-lg bg-[#00897B]/10 border border-[#00897B]/30 flex items-center justify-center text-[#26A69A]">
               <Video className="w-5 h-5" />
             </div>
             <div>
@@ -305,7 +305,7 @@ export default function GoogleMeetAdminManager({
                   Google Meet Multi-Account Fleet & Live Review Engine
                 </h3>
                 {isSuperAdmin && (
-                  <span className="px-2 py-0.5 rounded-full bg-purple-950 text-purple-400 border border-purple-800 text-[10px] font-mono font-bold flex items-center gap-1">
+                  <span className="px-2 py-0.5 rounded-md bg-purple-950 text-purple-400 border border-purple-800 text-[10px] font-mono font-bold flex items-center gap-1">
                     <Shield className="w-3 h-3" />
                     Super Admin Controls Active
                   </span>
@@ -354,13 +354,13 @@ export default function GoogleMeetAdminManager({
 
         {/* METRICS ROW */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-3 border-t border-[#353436]">
-          <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+          <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
             <div className="text-[10px] font-mono text-[#71717A] uppercase">Total Connected Host Accounts</div>
             <div className="text-xl font-bold font-display text-white">{accounts.length} Email IDs</div>
             <div className="text-[10px] font-mono text-[#26A69A]">Active Multi-Fleet</div>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+          <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
             <div className="text-[10px] font-mono text-[#71717A] uppercase">Active Review Spaces</div>
             <div className="text-xl font-bold font-display text-[#dbfcff] flex items-center gap-2">
               <span>{rooms.length} Spaces</span>
@@ -369,7 +369,7 @@ export default function GoogleMeetAdminManager({
             <div className="text-[10px] font-mono text-[#A1A1AA]">Google Meet v2 API</div>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+          <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
             <div className="text-[10px] font-mono text-[#71717A] uppercase">Primary Executive Room</div>
             <div className="text-sm font-bold font-mono text-white truncate">
               {accounts.find((a) => a.isPrimary)?.email || 'None set'}
@@ -377,7 +377,7 @@ export default function GoogleMeetAdminManager({
             <div className="text-[10px] font-mono text-purple-400">Default Client Routing</div>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-1">
+          <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-1">
             <div className="text-[10px] font-mono text-[#71717A] uppercase">Security Policy</div>
             <div className="text-sm font-bold font-mono text-white flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-[#dbfcff]" />
@@ -389,7 +389,7 @@ export default function GoogleMeetAdminManager({
       </div>
 
       {/* ACCOUNT FLEET TABLE */}
-      <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4 shadow-xl">
+      <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-4 shadow-xl">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-mono font-bold text-white uppercase tracking-wider flex items-center gap-2">
@@ -419,7 +419,7 @@ export default function GoogleMeetAdminManager({
             <div
               key={account.id}
               onClick={() => setSelectedAccountId(account.id)}
-              className={`p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between space-y-3 ${
+              className={`p-4 rounded-lg border transition-all cursor-pointer flex flex-col justify-between space-y-3 ${
                 selectedAccountId === account.id
                   ? 'bg-[#131314] border-[#00897B] shadow-lg shadow-[#00897B]/10'
                   : 'bg-[#131314] border-[#353436] hover:border-[#dbfcff]/40'
@@ -428,7 +428,7 @@ export default function GoogleMeetAdminManager({
               <div className="space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 overflow-hidden">
-                    <div className="w-8 h-8 rounded-full bg-[#00897B]/20 border border-[#00897B]/40 flex items-center justify-center font-mono font-bold text-[#26A69A] text-xs shrink-0 overflow-hidden">
+                    <div className="w-8 h-8 rounded-md bg-[#00897B]/20 border border-[#00897B]/40 flex items-center justify-center font-mono font-bold text-[#26A69A] text-xs shrink-0 overflow-hidden">
                       {account.photoURL ? (
                         <Image
                           src={account.photoURL}
@@ -454,7 +454,7 @@ export default function GoogleMeetAdminManager({
                   </div>
 
                   {account.isPrimary ? (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800 text-[9px] font-mono font-bold flex items-center gap-1 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-400 border border-emerald-800 text-[9px] font-mono font-bold flex items-center gap-1 shrink-0">
                       <Star className="w-2.5 h-2.5 fill-current" />
                       Primary
                     </span>
@@ -520,7 +520,7 @@ export default function GoogleMeetAdminManager({
       </div>
 
       {/* ACTIVE SPACES & LAUNCH ROOMS */}
-      <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4 shadow-xl">
+      <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-4 shadow-xl">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-mono font-bold text-white uppercase tracking-wider flex items-center gap-2">
@@ -545,7 +545,7 @@ export default function GoogleMeetAdminManager({
           {rooms.map((room, idx) => (
             <div
               key={room.name || idx}
-              className={`p-4 rounded-xl border transition-all flex flex-col justify-between space-y-3 ${
+              className={`p-4 rounded-lg border transition-all flex flex-col justify-between space-y-3 ${
                 room.isLive
                   ? 'bg-[#131314] border-[#00897B] shadow-lg shadow-[#00897B]/10'
                   : 'bg-[#131314] border-[#353436] hover:border-[#00897B]/40'
@@ -568,7 +568,7 @@ export default function GoogleMeetAdminManager({
                   </div>
 
                   {room.isLive && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800 text-[9px] font-mono font-bold flex items-center gap-1 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-400 border border-emerald-800 text-[9px] font-mono font-bold flex items-center gap-1 shrink-0">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                       LIVE
                     </span>
@@ -628,7 +628,7 @@ export default function GoogleMeetAdminManager({
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="max-w-md w-full p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4 shadow-2xl text-xs font-mono"
+              className="max-w-md w-full p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-4 shadow-2xl text-xs font-mono"
             >
               <div className="flex items-center justify-between border-b border-[#353436] pb-3">
                 <div className="flex items-center gap-2 text-white font-bold text-sm font-display">
@@ -737,7 +737,7 @@ export default function GoogleMeetAdminManager({
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="max-w-md w-full p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4 shadow-2xl text-xs font-mono"
+              className="max-w-md w-full p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-4 shadow-2xl text-xs font-mono"
             >
               <div className="flex items-center justify-between border-b border-[#353436] pb-3">
                 <div className="flex items-center gap-2 text-white font-bold text-sm font-display">
@@ -833,7 +833,7 @@ export default function GoogleMeetAdminManager({
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="max-w-md w-full p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4 shadow-2xl text-xs font-mono"
+              className="max-w-md w-full p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-4 shadow-2xl text-xs font-mono"
             >
               <div className="flex items-center justify-between border-b border-[#353436] pb-3">
                 <div className="flex items-center gap-2 text-white font-bold text-sm font-display">
@@ -933,7 +933,7 @@ export default function GoogleMeetAdminManager({
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="max-w-sm w-full p-6 rounded-2xl bg-[#201f20] border border-rose-900/50 space-y-4 shadow-2xl text-xs font-mono"
+              className="max-w-sm w-full p-6 rounded-lg bg-[#201f20] border border-rose-900/50 space-y-4 shadow-2xl text-xs font-mono"
             >
               <div className="flex items-center gap-2 text-rose-400 font-bold text-sm font-display">
                 <AlertCircle className="w-5 h-5" />

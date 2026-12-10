@@ -204,7 +204,7 @@ export function FeatureFlagsDashboard({ initialFlags = {} }: FeatureFlagsDashboa
           return (
             <div
               key={key}
-              className={`group relative p-4 rounded-xl border transition ${
+              className={`group relative p-4 rounded-lg border transition ${
                 enabled
                   ? 'bg-[#dbfcff]/5 border-[#dbfcff]/30'
                   : 'bg-[#131314]/85 border-[#353436]'
@@ -280,7 +280,7 @@ export function FeatureFlagsDashboard({ initialFlags = {} }: FeatureFlagsDashboa
       </div>
 
       {/* A/B Testing Panel */}
-      <div className="mt-8 p-5 rounded-xl bg-[#131314]/85 border border-[#353436]">
+      <div className="mt-8 p-5 rounded-lg bg-[#131314]/85 border border-[#353436]">
         <div className="flex items-center gap-2 mb-4">
           <BarChart2 className="w-5 h-5 text-[#6366f1]" />
           <h3 className="font-mono font-bold text-white">A/B Testing Configuration</h3>
@@ -345,7 +345,7 @@ export function FeatureFlagsDashboard({ initialFlags = {} }: FeatureFlagsDashboa
       </div>
 
       {/* Performance Monitoring */}
-      <div className="mt-6 p-5 rounded-xl bg-[#131314]/85 border border-[#353436]">
+      <div className="mt-6 p-5 rounded-lg bg-[#131314]/85 border border-[#353436]">
         <div className="flex items-center gap-2 mb-4">
           <BarChart2 className="w-5 h-5 text-[#f59e0b]" />
           <h3 className="font-mono font-bold text-white">Performance Impact Monitoring</h3>
@@ -379,14 +379,14 @@ function Toggle({ checked, onChange, className = '' }: { checked: boolean; onCha
   return (
     <button
       onClick={onChange}
-      className={`relative inline-flex h-6 w-10 items-center rounded-full transition-colors ${
+      className={`relative inline-flex h-6 w-10 items-center rounded-md transition-colors ${
         checked ? 'bg-[#dbfcff]' : 'bg-[#353436]'
       } ${className}`}
       role="switch"
       aria-checked={checked}
     >
       <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+        className={`inline-block h-4 w-4 transform rounded-md bg-white transition-transform ${
           checked ? 'translate-x-5' : 'translate-x-1'
         }`}
       />

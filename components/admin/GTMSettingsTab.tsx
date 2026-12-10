@@ -18,6 +18,7 @@ import {
   Code2,
 } from 'lucide-react';
 import type { GTMSettings, GTMSettingsInput, GTMPageRule } from '@/lib/super-admin-store-types';
+import { useAppStore } from '@/lib/store';
 
 interface GTMSettingsTabProps {
   settings: GTMSettings | null;
@@ -51,12 +52,20 @@ export default function GTMSettingsTab({
   onSave,
   onRefresh,
 }: GTMSettingsTabProps) {
+  const { showToast } = useAppStore();
   const [containerId, setContainerId] = useState(settings?.containerId || 'GTM-WL2Z8H5C');
   const [isEnabled, setIsEnabled] = useState(settings?.isEnabled ?? true);
   const [defaultRule, setDefaultRule] = useState<'include_all' | 'exclude_all'>(
     settings?.defaultRule || 'include_all'
   );
-  const [pageRules, setPageRules] = useState<GTMPageRule[]>(settings?.pageRules || []);
+  const [pageRules, setPageRules] = useState<GTMPageRule[]>(
+    settings?.pageRules && settings.pageRules.length > 0
+      ? settings.pageRules
+      : DEFAULT_PAGES.map((p) => ({
+          ...p,
+          enabled: !p.path.startsWith('/admin') && !p.path.startsWith('/client-dashboard'),
+        }))
+  );
   const [customPath, setCustomPath] = useState('');
   const [customName, setCustomName] = useState('');
   const [copiedSnippet, setCopiedSnippet] = useState(false);
@@ -129,19 +138,30 @@ export default function GTMSettingsTab({
   };
 
   const handleSave = async () => {
+    const trimmedId = containerId.trim().toUpperCase();
+    if (!trimmedId) {
+      showToast('Please enter a valid GTM Container ID (e.g. GTM-WL2Z8H5C).', 'error');
+      return;
+    }
     setSaving(true);
     setSaveSuccess(false);
     try {
       await onSave({
-        containerId: containerId.trim(),
+        containerId: trimmedId,
         isEnabled,
         defaultRule,
         pageRules,
       });
+      setContainerId(trimmedId);
       setSaveSuccess(true);
+      const enabledCount = pageRules.filter((r) => r.enabled).length;
+      showToast(
+        `Saved GTM ${trimmedId} (${enabledCount}/${pageRules.length} routes active).`,
+        'success'
+      );
       setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to save GTM configuration.', 'error');
     } finally {
       setSaving(false);
     }
@@ -163,16 +183,16 @@ export default function GTMSettingsTab({
   return (
     <div className="space-y-6">
       {/* Top Banner / Status */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl bg-[var(--card-bg)] border border-[var(--border-color)]">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-lg bg-[var(--card-bg)] border border-[var(--border-color)]">
         <div className="flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400">
+          <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400">
             <Tag className="w-6 h-6" />
           </div>
           <div>
             <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
               Google Tag Manager (GTM)
               <span
-                className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${
+                className={`text-xs px-2.5 py-0.5 rounded-md font-medium ${
                   isEnabled
                     ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
                     : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
@@ -192,7 +212,7 @@ export default function GTMSettingsTab({
             type="button"
             onClick={handleSave}
             disabled={saving || loading}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-sm transition-all shadow-lg shadow-cyan-500/20 disabled:opacity-50"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-md bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-sm transition-all shadow-lg shadow-cyan-500/20 disabled:opacity-50"
           >
             {saving ? (
               <RotateCcw className="w-4 h-4 animate-spin" />
@@ -207,7 +227,7 @@ export default function GTMSettingsTab({
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm flex items-center gap-3">
+        <div className="p-4 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm flex items-center gap-3">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
           <span>{error}</span>
         </div>
@@ -216,7 +236,7 @@ export default function GTMSettingsTab({
       {/* Main Grid: Container Configuration & Script Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Card 1: Container Settings */}
-        <div className="p-6 rounded-2xl bg-[var(--card-bg)] border border-[var(--border-color)] space-y-5">
+        <div className="p-6 rounded-lg bg-[var(--card-bg)] border border-[var(--border-color)] space-y-5">
           <h3 className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
             <Sliders className="w-4 h-4 text-cyan-400" />
             Tag Manager Configuration
@@ -232,14 +252,14 @@ export default function GTMSettingsTab({
                 value={containerId}
                 onChange={(e) => setContainerId(e.target.value)}
                 placeholder="GTM-WL2Z8H5C"
-                className="w-full px-4 py-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--border-color)] text-[var(--text-primary)] text-sm focus:outline-none focus:border-cyan-500"
+                className="w-full px-4 py-2.5 rounded-md bg-[var(--input-bg)] border border-[var(--border-color)] text-[var(--text-primary)] text-sm focus:outline-none focus:border-cyan-500"
               />
               <p className="text-[11px] text-[var(--text-muted)] mt-1">
                 Your Google Tag Manager public container identifier.
               </p>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--subtle-bg)] border border-[var(--border-color)]">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-[var(--subtle-bg)] border border-[var(--border-color)]">
               <div>
                 <p className="text-sm font-medium text-[var(--text-primary)]">Master GTM Switch</p>
                 <p className="text-xs text-[var(--text-muted)]">
@@ -249,19 +269,19 @@ export default function GTMSettingsTab({
               <button
                 type="button"
                 onClick={() => setIsEnabled(!isEnabled)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                className={`relative inline-flex h-6 w-11 items-center rounded-md transition-colors ${
                   isEnabled ? 'bg-cyan-500' : 'bg-zinc-700'
                 }`}
               >
                 <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-black transition-transform ${
+                  className={`inline-block h-4 w-4 transform rounded-md bg-black transition-transform ${
                     isEnabled ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </button>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--subtle-bg)] border border-[var(--border-color)]">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-[var(--subtle-bg)] border border-[var(--border-color)]">
               <div>
                 <p className="text-sm font-medium text-[var(--text-primary)]">Default Route Behavior</p>
                 <p className="text-xs text-[var(--text-muted)]">
@@ -281,7 +301,7 @@ export default function GTMSettingsTab({
         </div>
 
         {/* Card 2: Script Snippet Preview */}
-        <div className="p-6 rounded-2xl bg-[var(--card-bg)] border border-[var(--border-color)] space-y-4">
+        <div className="p-6 rounded-lg bg-[var(--card-bg)] border border-[var(--border-color)] space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
               <Code2 className="w-4 h-4 text-cyan-400" />
@@ -301,11 +321,11 @@ export default function GTMSettingsTab({
             This snippet is automatically rendered immediately after the &lt;head&gt; tag on all pages configured as active below:
           </p>
 
-          <pre className="p-4 rounded-xl bg-black/60 border border-[var(--border-color)] text-xs font-mono text-zinc-300 overflow-x-auto leading-relaxed">
+          <pre className="p-4 rounded-lg bg-black/60 border border-[var(--border-color)] text-xs font-mono text-zinc-300 overflow-x-auto leading-relaxed">
             {scriptSnippet}
           </pre>
 
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300/90 text-xs flex items-start gap-2.5">
+          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300/90 text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-400" />
             <span>
               <strong>Note:</strong> VizTR dynamically evaluates the active route. When a page is turned OFF in the rules below, the GTM script is suppressed and no events are transmitted.
@@ -315,7 +335,7 @@ export default function GTMSettingsTab({
       </div>
 
       {/* Card 3: Per-Page Selection Rules */}
-      <div className="p-6 rounded-2xl bg-[var(--card-bg)] border border-[var(--border-color)] space-y-5">
+      <div className="p-6 rounded-lg bg-[var(--card-bg)] border border-[var(--border-color)] space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
@@ -346,7 +366,7 @@ export default function GTMSettingsTab({
         </div>
 
         {/* Page List Table */}
-        <div className="border border-[var(--border-color)] rounded-xl overflow-hidden">
+        <div className="border border-[var(--border-color)] rounded-lg overflow-hidden">
           <div className="divide-y divide-[var(--border-color)]">
             {pageRules.map((rule) => (
               <div
@@ -357,12 +377,12 @@ export default function GTMSettingsTab({
                   <button
                     type="button"
                     onClick={() => handleTogglePage(rule.path)}
-                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                    className={`relative inline-flex h-5 w-9 items-center rounded-md transition-colors ${
                       rule.enabled ? 'bg-emerald-500' : 'bg-zinc-700'
                     }`}
                   >
                     <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-black transition-transform ${
+                      className={`inline-block h-3.5 w-3.5 transform rounded-md bg-black transition-transform ${
                         rule.enabled ? 'translate-x-4' : 'translate-x-0.5'
                       }`}
                     />
@@ -406,7 +426,7 @@ export default function GTMSettingsTab({
         </div>
 
         {/* Add Custom Route Rule */}
-        <form onSubmit={handleAddCustomPage} className="p-4 rounded-xl bg-[var(--subtle-bg)] border border-[var(--border-color)] flex flex-col sm:flex-row items-center gap-3">
+        <form onSubmit={handleAddCustomPage} className="p-4 rounded-lg bg-[var(--subtle-bg)] border border-[var(--border-color)] flex flex-col sm:flex-row items-center gap-3">
           <div className="flex-1 w-full">
             <input
               type="text"

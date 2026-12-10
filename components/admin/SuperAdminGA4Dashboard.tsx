@@ -400,8 +400,8 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
 
   if (!propertyId) {
     return (
-      <div className="p-8 rounded-2xl bg-[#201f20] border border-[#353436] text-center space-y-8">
-        <div className="w-16 h-16 rounded-full bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
+      <div className="p-8 rounded-lg bg-[#201f20] border border-[#353436] text-center space-y-8">
+        <div className="w-16 h-16 rounded-md bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
           <BarChart3 className="w-8 h-8" />
         </div>
         <h3 className="text-lg font-bold font-display text-white margin-top-8">GA4 Not Configured</h3>
@@ -438,7 +438,7 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
               />
             </div>
             
-            <div className="flex items-center gap-1.5 bg-[#353436] border border-[#353436] rounded-full px-3">
+            <div className="flex items-center gap-1.5 bg-[#353436] border border-[#353436] rounded-md px-3">
               <span className="text-[10px] font-mono text-[#71717A]">{dateRangeLabel}</span>
               <ChevronDown className="w-3 h-3 text-[#71717A]" />
             </div>
@@ -549,7 +549,7 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
                     {trafficData.map((point, idx) => (
                       <div
                         key={point.date}
-                        className={`p-3 rounded-xl bg-[#201f20] border border-[#353436] ${idx % 2 === 0 ? 'border-zinc-800' : 'border-zinc-700'} relative overflow-hidden`}
+                        className={`p-3 rounded-lg bg-[#201f20] border border-[#353436] ${idx % 2 === 0 ? 'border-zinc-800' : 'border-zinc-700'} relative overflow-hidden`}
                         style={{ animationDelay: `${idx * 0.05}s` }}
                       >
                         <div className="flex items-baseline justify-between">
@@ -571,8 +571,8 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
                 </div>
               )}
               {!trafficData || trafficData.length === 0 && (
-                <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] text-center">
-                  <div className="w-12 h-12 rounded-full bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
+                <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] text-center">
+                  <div className="w-12 h-12 rounded-md bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
                     <Loader2 className="w-6 h-6" />
                   </div>
                   <p className="text-center text-[#71717A] margin-top-4">No traffic data available</p>
@@ -592,7 +592,7 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
                   {acquisitionData.map((src, idx) => (
                     <div
                       key={idx}
-                      className={`p-4 rounded-xl bg-[#201f20] border border-[#353436] ${idx % 2 === 0 ? 'border-zinc-800' : 'border-zinc-700'} relative overflow-hidden`}
+                      className={`p-4 rounded-lg bg-[#201f20] border border-[#353436] ${idx % 2 === 0 ? 'border-zinc-800' : 'border-zinc-700'} relative overflow-hidden`}
                     >
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded bg-[#353436] flex items-center justify-center flex-shrink-0">
@@ -607,8 +607,8 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
                     </div>
                   ))}
                   {!acquisitionData.length && (
-                    <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] text-center">
-                      <div className="w-12 h-12 rounded-full bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
+                    <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] text-center">
+                      <div className="w-12 h-12 rounded-md bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
                         <Search className="w-6 h-6" />
                       </div>
                       <p className="text-center text-[#71717A] margin-top-4">No acquisition data available</p>
@@ -629,7 +629,7 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
                   {audienceData.map((aud, idx) => (
                     <div
                       key={idx}
-                      className={`p-3 rounded-xl bg-[#201f20] border border-[#353436] ${idx % 2 === 0 ? 'border-zinc-800' : 'border-zinc-700'}`}
+                      className={`p-3 rounded-lg bg-[#201f20] border border-[#353436] ${idx % 2 === 0 ? 'border-zinc-800' : 'border-zinc-700'}`}
                     >
                       <div className="text-[10px] font-mono text-[#71717A] uppercase tracking-wider">{aud.deviceCategory || '—'}</div>
                       <div className="text-sm font-medium text-white">{aud.operatingSystem || '—'}</div>
@@ -643,8 +643,8 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
                     </div>
                   ))}
                   {!audienceData.length && (
-                    <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] text-center">
-                      <div className="w-12 h-12 rounded-full bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
+                    <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] text-center">
+                      <div className="w-12 h-12 rounded-md bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center mx-auto text-[#dbfcff]">
                         <UserCheck className="w-6 h-6" />
                       </div>
                       <p className="text-center text-[#71717A] margin-top-4">No audience data available</p>
@@ -724,42 +724,42 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
         {activeSection === 'conversions' && (
           <div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">Total Leads</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.conversions?.totalConversions || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">GA4-reported conversions</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">Contact Form</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.conversions?.conversionEvents?.find((e: ConversionEvent) => e.name === 'contact_form_submit')?.count || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">form submissions</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">WhatsApp Clicks</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.conversions?.conversionEvents?.find((e: ConversionEvent) => e.name === 'whatsapp_click')?.count || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">click events</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">Email Clicks</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.conversions?.conversionEvents?.find((e: ConversionEvent) => e.name === 'email_click')?.count || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">click events</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">Service Views</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.conversions?.conversionEvents?.find((e: ConversionEvent) => e.name === 'service_view')?.count || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">view events</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">Project Inquiries</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.conversions?.conversionEvents?.find((e: ConversionEvent) => e.name === 'project_inquiry')?.count || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">inquiry events</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">CTA Clicks</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.conversions?.conversionEvents?.find((e: ConversionEvent) => e.name === 'cta_click')?.count || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">click events</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">Client Dashboard</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.conversions?.conversionEvents?.find((e: ConversionEvent) => e.name === 'client_dashboard_access')?.count || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">access events</div>
@@ -767,22 +767,22 @@ export function SuperAdminGA4Dashboard({ initialSection = 'overview' }: SuperAdm
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mt-6">
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">Form Submissions</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.bizPerformance?.formSubmissions || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">Custom biz events</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">WhatsApp Clicks</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.bizPerformance?.whatsappClicks || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">Custom biz events</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">Email Clicks</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.bizPerformance?.emailClicks || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">Custom biz events</div>
               </div>
-              <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">CTA Clicks</div>
                 <div className="text-2xl font-bold font-display text-white">{conversionData?.bizPerformance?.ctaClicks || 0}</div>
                 <div className="text-[10px] font-mono text-zinc-500">Custom biz events</div>

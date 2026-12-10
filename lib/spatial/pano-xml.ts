@@ -1,4 +1,5 @@
 import {
+  SPATIAL_BUNDLE_ALLOWED_EXTENSIONS,
   SPATIAL_SERVICE_CATALOG,
   type Pano2VrParsedMetadata,
   type SpatialAssetMetadata,
@@ -286,13 +287,47 @@ export function validateServiceBundle(
       warnings.push('Missing .glb companion file — Android Scene Viewer & desktop preview need a .glb.');
     }
   } else if (serviceType === 'vizsplat') {
-    const splat = entries.find((e) => /\.(spz|ksplat|splat|ply)$/i.test(e.relativePath));
-    if (!splat) {
-      errors.push('VizSplat requires a .spz, .ksplat, .splat, or .ply Gaussian Splat file.');
+    const detected = detectPano2VrEntryFile(entries);
+    htmlCandidates = detected.htmlCandidates;
+    const splatFile = entries.find((e) => /\.(sog|spz|ply|splat|ksplat)$/i.test(e.relativePath));
+    const modelFiles = entries
+      .map((e) => e.relativePath)
+      .filter((p) => /\.(sog|spz|ply|splat|ksplat|glb|gltf)$/i.test(p));
+
+    if (
+      preferredEntryFile &&
+      entries.some((e) => e.relativePath === preferredEntryFile) &&
+      /\.(html|htm)$/i.test(preferredEntryFile)
+    ) {
+      entryFile = preferredEntryFile;
+    } else if (detected.entryFile) {
+      entryFile = detected.entryFile;
+    } else if (splatFile) {
+      entryFile = splatFile.relativePath;
     } else {
-      entryFile = splat.relativePath;
-      metadata.primaryAssetFile = splat.relativePath;
-      metadata.splatFormat = getExtension(splat.relativePath).replace('.', '').toUpperCase();
+      entryFile = entries[0]?.relativePath || null;
+    }
+
+    if (detected.entryFile) {
+      const parsedPano = parsePano2VrXml(
+        panoXmlContent,
+        entries,
+        entryFile || detected.entryFile,
+        htmlCandidates
+      );
+      metadata.pano2vr = parsedPano;
+    }
+
+    if (splatFile) {
+      metadata.splatFormat = getExtension(splatFile.relativePath).replace('.', '').toUpperCase();
+    }
+    metadata.primaryAssetFile = entryFile || undefined;
+    metadata.detectedModelFiles = modelFiles;
+
+    if (!detected.entryFile && !splatFile) {
+      errors.push(
+        'VizSplat requires either a Pano2VR HTML5 package (index.html) or a Gaussian Splat asset (.sog, .spz, .ply, .splat, .ksplat).'
+      );
     }
   } else {
     // virtual_reality & webxr_3d
@@ -303,6 +338,108 @@ export function validateServiceBundle(
       warnings.push('No .glb or .gltf primary geometry file detected in this bundle.');
     }
   }
+
+  return {
+    valid: errors.length === 0 && Boolean(entryFile),
+    errors,
+    warnings,
+    entries,
+    entryFile,
+    htmlCandidates,
+    totalBytes,
+    metadata,
+  };
+}
+
+/**
+ * Validates a unified Spatial Bundle (Pano2VR HTML5 export + optional bundled
+ * models/ .sog, .glb, .gltf, .usdz, .ply, .splat, .spz, .bin assets).
+ */
+export function validateUnifiedSpatialBundle(
+  rawEntries: BundleInputEntry[],
+  panoXmlContent?: string | null,
+  preferredEntryFile?: string
+): BundleValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  const { entries, rejected } = normalizeBundlePaths(rawEntries);
+  if (rejected.length > 0) {
+    errors.push(...rejected.slice(0, 5));
+  }
+
+  if (entries.length === 0) {
+    return {
+      valid: false,
+      errors: ['No valid files found in Spatial Bundle upload.'],
+      warnings,
+      entries: [],
+      entryFile: null,
+      htmlCandidates: [],
+      totalBytes: 0,
+      metadata: {},
+    };
+  }
+
+  if (entries.length > MAX_BUNDLE_FILES) {
+    errors.push(`Bundle contains ${entries.length.toLocaleString()} files, exceeding the ${MAX_BUNDLE_FILES.toLocaleString()}-file limit.`);
+  }
+
+  const totalBytes = entries.reduce((sum, e) => sum + e.sizeBytes, 0);
+  if (totalBytes > MAX_BUNDLE_BYTES) {
+    errors.push('Spatial Bundle exceeds the 2 GB upload limit.');
+  }
+
+  const disallowed = entries.filter((e) => {
+    const ext = getExtension(e.relativePath);
+    return !SPATIAL_BUNDLE_ALLOWED_EXTENSIONS.includes(ext);
+  });
+
+  if (disallowed.length > 0) {
+    const sample = disallowed
+      .slice(0, 4)
+      .map((d) => d.relativePath)
+      .join(', ');
+    errors.push(
+      `Disallowed file type(s) in Spatial Bundle: ${sample}${disallowed.length > 4 ? ` (+${disallowed.length - 4} more)` : ''}`
+    );
+  }
+
+  const detected = detectPano2VrEntryFile(entries);
+  const htmlCandidates = detected.htmlCandidates;
+  let entryFile: string | null = null;
+  if (
+    preferredEntryFile &&
+    entries.some((e) => e.relativePath === preferredEntryFile) &&
+    /\.(html|htm)$/i.test(preferredEntryFile)
+  ) {
+    entryFile = preferredEntryFile;
+  } else {
+    entryFile = detected.entryFile;
+  }
+
+  if (!entryFile) {
+    errors.push('Missing entry HTML file (expected index.html, pano.html, or tour.html at bundle root).');
+  }
+
+  const parsedPano = parsePano2VrXml(panoXmlContent, entries, entryFile || 'index.html', htmlCandidates);
+  if (!parsedPano.xmlFound) {
+    warnings.push('pano.xml not detected at bundle root — bundle will still launch directly via entry HTML.');
+  }
+
+  const modelFiles = entries
+    .map((e) => e.relativePath)
+    .filter((p) => /\.(sog|glb|gltf|usdz|ply|splat|spz|ksplat)$/i.test(p));
+  const splatFile = entries.find((e) => /\.(sog|spz|splat|ply|ksplat)$/i.test(e.relativePath));
+
+  const metadata: SpatialAssetMetadata = {
+    pano2vr: parsedPano,
+    hasUsdz: entries.some((e) => e.relativePath.toLowerCase().endsWith('.usdz')),
+    hasGlb: entries.some((e) => /\.(glb|gltf)$/i.test(e.relativePath)),
+    splatFormat: splatFile ? getExtension(splatFile.relativePath).replace('.', '').toUpperCase() : undefined,
+    primaryAssetFile: entryFile || undefined,
+    detectedModelFiles: modelFiles.slice(0, 24),
+  };
 
   return {
     valid: errors.length === 0 && Boolean(entryFile),

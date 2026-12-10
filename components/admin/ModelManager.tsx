@@ -133,7 +133,7 @@ export default function ModelManager() {
         uploadedAt: new Date().toISOString().split('T')[0]
       };
 
-      setModels([newModel, ...models]);
+      setModels((prev) => [newModel, ...prev]);
       setIsUploading(false);
       setNewTitle('');
       showToast(`Model "${newModel.title}" securely deployed to Cloudflare R2 bucket.`, 'success');
@@ -141,16 +141,13 @@ export default function ModelManager() {
   };
 
   const toggleSetting = (id: string, key: 'webxrEnabled' | 'arEnabled' | 'vrEnabled') => {
+    const target = models.find((m) => m.id === id);
     setModels((prev) =>
-      prev.map((m) => {
-        if (m.id === id) {
-          const updated = { ...m, [key]: !m[key] };
-          showToast(`Updated ${key} state for ${m.title}`, 'info');
-          return updated;
-        }
-        return m;
-      })
+      prev.map((m) => (m.id === id ? { ...m, [key]: !m[key] } : m))
     );
+    if (target) {
+      showToast(`Updated ${key} state for ${target.title}`, 'info');
+    }
   };
 
   const deleteModel = (id: string) => {
@@ -161,7 +158,7 @@ export default function ModelManager() {
   return (
     <div className="space-y-6">
       {/* HEADER & STORAGE METRICS */}
-      <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Box className="w-5 h-5 text-[#dbfcff]" />
@@ -175,7 +172,7 @@ export default function ModelManager() {
         </div>
 
         {/* Storage Bar */}
-        <div className="w-full md:w-64 space-y-1.5 p-3 rounded-xl bg-[#131314] border border-[#353436]">
+        <div className="w-full md:w-64 space-y-1.5 p-3 rounded-lg bg-[#131314] border border-[#353436]">
           <div className="flex items-center justify-between text-[11px] font-mono">
             <span className="text-[#A1A1AA] flex items-center gap-1">
               <HardDrive className="w-3 h-3 text-[#dbfcff]" /> R2 Spatial Storage
@@ -192,7 +189,7 @@ export default function ModelManager() {
       </div>
 
       {/* UPLOAD & ASSIGNMENT PANEL */}
-      <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+      <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
         <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
           <Upload className="w-4 h-4 text-[#dbfcff]" />
           <span>Upload GLB / GLTF Geometry Asset</span>
@@ -244,7 +241,7 @@ export default function ModelManager() {
               handleFileUpload(e.dataTransfer.files[0]);
             }
           }}
-          className={`border-2 border-dashed rounded-xl p-6 text-center transition-all cursor-pointer ${
+          className={`border-2 border-dashed rounded-lg p-6 text-center transition-all cursor-pointer ${
             dragOver
               ? 'border-[#dbfcff] bg-[#dbfcff]/10'
               : 'border-[#353436] bg-[#131314] hover:border-[#dbfcff]/50'
@@ -283,7 +280,7 @@ export default function ModelManager() {
       </div>
 
       {/* ACTIVE ASSETS TABLE */}
-      <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+      <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
         <h3 className="text-sm font-bold font-display text-white">
           Active Spatial Assets in Cloudflare R2 ({models.length})
         </h3>

@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -48,7 +48,6 @@ import {
   SlidersHorizontal,
   KeyRound,
   Zap,
-  Box as Cube,
   Download,
   Brain,
   BarChart3,
@@ -78,6 +77,11 @@ import InContextEditor from '@/components/admin/live-editor/in-context/InContext
 import ServicesManager from '@/components/admin/ServicesManager';
 import ModelManager from '@/components/admin/ModelManager';
 import SpatialPipelineManager from '@/components/admin/SpatialPipelineManager';
+import AdminSidebar from '@/components/admin/AdminSidebar';
+import {
+  AdminTabbedContainer,
+  InlineSupportTicketsPanel,
+} from '@/components/admin/AdminTabbedViews';
 
 import {
   DashboardOverview,
@@ -93,37 +97,35 @@ import {
 } from '@/components/admin/sections';
 
 // =====================================================================
-// LAZY-LOADED HEAVY COMPONENTS
+// ADMIN DASHBOARD SECTION MODULES (STATIC IMPORTS — ZERO CHUNK LOAD ERRORS)
 // =====================================================================
 
-const SuperAdminPanel = lazy(() => import('@/components/admin/SuperAdminPanel').then(m => ({ default: m.default })));
-const DocStudioCRMFull = lazy(() => import('@/components/admin/DocStudioCRM').then(m => ({ default: m.default })));
-const SuperAdminCMSManager = lazy(() => import('@/components/admin/SuperAdminCMSManager').then(m => ({ default: m.default })));
-const PagesMetadataTableView = lazy(() => import('@/components/admin/PagesMetadataTableView').then(m => ({ default: m.default })));
-const MasterCMSEngine = lazy(() => import('@/components/admin/MasterCMSEngine').then(m => ({ default: m.default })));
-const SuperAdminProjectManager = lazy(() => import('@/components/admin/SuperAdminProjectManager').then(m => ({ default: m.default })));
-const ProjectManagementSystem = lazy(() => import('@/components/admin/ProjectManagementSystem').then(m => ({ default: m.default })));
-const XRLinkGenerator = lazy(() => import('@/components/admin/XRLinkGenerator').then(m => ({ default: m.default })));
-const TourShowcaseFleet = lazy(() => import('@/components/admin/TourShowcaseFleet').then(m => ({ default: m.default })));
-const GaussianSplatFleet = lazy(() => import('@/components/admin/GaussianSplatFleet').then(m => ({ default: m.default })));
-const FileStorageManager = lazy(() => import('@/components/admin/FileStorageManager').then(m => ({ default: m.default })));
-const GoogleDriveAdminManager = lazy(() => import('@/components/admin/GoogleDriveAdminManager').then(m => ({ default: m.default })));
-const GoogleWorkspaceHub = lazy(() => import('@/components/workspace/GoogleWorkspaceHub').then(m => ({ default: m.default })));
-const GoogleMeetAdminManager = lazy(() => import('@/components/admin/GoogleMeetAdminManager').then(m => ({ default: m.default })));
-const PlayCanvasEngineDashboardTile = lazy(() => import('@/components/admin/PlayCanvasEngineDashboardTile').then(m => ({ default: m.default })));
-const ApiCredentialsManager = lazy(() => import('@/components/admin/ApiCredentialsManager').then(m => ({ default: m.default })));
-const AIDashboardPanel = lazy(() => import('@/components/admin/AIDashboardPanel').then(m => ({ default: m.default })));
-const ClientDiscoveryManager = lazy(() => import('@/components/admin/ClientDiscoveryManager').then(m => ({ default: m.default })));
-const BookingManager = lazy(() => import('@/components/admin/BookingManager').then(m => ({ default: m.default })));
-const ContactManager = lazy(() => import('@/components/admin/ContactManager').then(m => ({ default: m.default })));
-const MessagingSettings = lazy(() => import('@/components/admin/MessagingSettings').then(m => ({ default: m.default })));
-const KnowledgeManager = lazy(() => import('@/components/admin/KnowledgeManager').then(m => ({ default: m.default })));
-const SettingsManager = lazy(() => import('@/components/admin/SettingsManager').then(m => ({ default: m.default })));
-const LiveChatSettings = lazy(() => import('@/components/admin/LiveChatSettings').then(m => ({ default: m.default })));
-const VRSessionMonitor = lazy(() => import('@/components/admin/VRSessionMonitor').then(m => ({ default: m.default })));
-const SuperAdminGovernanceSuite = lazy(() =>
-  import('@/components/admin/SuperAdminGovernanceSuite').then((m) => ({ default: m.default }))
-);
+import SuperAdminPanel from '@/components/admin/SuperAdminPanel';
+import DocStudioCRMFull from '@/components/admin/DocStudioCRM';
+import SuperAdminCMSManager from '@/components/admin/SuperAdminCMSManager';
+import PagesMetadataTableView from '@/components/admin/PagesMetadataTableView';
+import MasterCMSEngine from '@/components/admin/MasterCMSEngine';
+import SuperAdminProjectManager from '@/components/admin/SuperAdminProjectManager';
+import ProjectManagementSystem from '@/components/admin/ProjectManagementSystem';
+import XRLinkGenerator from '@/components/admin/XRLinkGenerator';
+import TourShowcaseFleet from '@/components/admin/TourShowcaseFleet';
+import FileStorageManager from '@/components/admin/FileStorageManager';
+import GoogleDriveAdminManager from '@/components/admin/GoogleDriveAdminManager';
+import GoogleWorkspaceHub from '@/components/workspace/GoogleWorkspaceHub';
+import GoogleMeetAdminManager from '@/components/admin/GoogleMeetAdminManager';
+import ApiCredentialsManager from '@/components/admin/ApiCredentialsManager';
+import AIDashboardPanel from '@/components/admin/AIDashboardPanel';
+import ClientDiscoveryManager from '@/components/admin/ClientDiscoveryManager';
+import BookingManager from '@/components/admin/BookingManager';
+import ContactManager from '@/components/admin/ContactManager';
+import MessagingSettings from '@/components/admin/MessagingSettings';
+import KnowledgeManager from '@/components/admin/KnowledgeManager';
+import SettingsManager from '@/components/admin/SettingsManager';
+import LiveChatSettings from '@/components/admin/LiveChatSettings';
+import VRSessionMonitor from '@/components/admin/VRSessionMonitor';
+import SuperAdminGovernanceSuite, {
+  CanonicalRbacMatrixTable,
+} from '@/components/admin/SuperAdminGovernanceSuite';
 
 // =====================================================================
 // SECTION TYPE DEFINITIONS
@@ -175,110 +177,177 @@ type ActiveSection =
   | 'clients'
   | 'inquiries'
   | 'doc-studio-crm'
-  | 'splat-engine'
   | 'virtual-tour-config'
   | 'tour-showcase-fleet'
-  | 'playcanvas-engine'
   | 'ai-platform'
   | 'messaging-settings'
   | 'knowledge-manager'
   | string;
 
-const SIDEBAR_SECTIONS = [
-  {
-    title: 'Overview & Pipelines',
-    items: [
-      { id: 'dashboard', label: 'Platform Overview', icon: Activity },
-      { id: 'projects', label: 'Commissions & Pipelines', icon: Database },
-    ],
-  },
-  {
-    title: 'Super Admin Governance',
-    items: [
-      { id: 'governance-orgs', label: 'Organizations & RBAC', icon: Building },
-      { id: 'governance-audit', label: 'Security & Audit Log', icon: Shield },
-      { id: 'super-admin-panel', label: 'Master Super Admin Panel', icon: Shield },
-      { id: 'super-admin-users', label: 'Manage Admins & Users', icon: Users },
-      { id: 'super-admin-analytics', label: 'System Analytics', icon: TrendingUp },
-      { id: 'super-admin-revenue', label: 'Revenue & MRR Tracking', icon: DollarSign },
-      { id: 'super-admin-toggles', label: 'Feature Toggles Switchboard', icon: SlidersHorizontal },
-      { id: 'super-admin-health', label: 'Global Health & Error Logs', icon: Activity },
-      { id: 'vr-session-monitor', label: 'VR Session Monitor', icon: Headset },
-      { id: 'client-discovery', label: 'Client Discovery Form', icon: FileCheck },
-      { id: 'inquiries', label: 'Contact Submissions', icon: Mail },
-    ],
-  },
-  {
-    title: 'Core Systems Fleet',
-    items: [
-      { id: 'spatial-pipeline', label: 'Pano2VR & Spatial Releases', icon: Globe },
-      { id: 'project-management', label: 'Project Management', icon: FolderKanban },
-      { id: 'services-publishing', label: 'Services & Publishing', icon: Layers },
-      { id: 'xr-links', label: 'XR Link Generator', icon: Box },
-      { id: 'file-storage', label: 'Multi-Cloud File Storage', icon: HardDrive },
-      { id: 'asset-pipeline', label: 'Asset Pipeline', icon: Box },
-    ],
-  },
-  {
-    title: 'Super Admin CMS Suite',
-    items: [
-      { id: 'cms-manager', label: 'Master CMS Engine', icon: Shield },
-      { id: 'live-editor', label: 'Live Editor', icon: Eye },
-      { id: 'pages', label: 'Pages & Templates', icon: FileText, href: '/portfolio' },
-      { id: 'pages-seo', label: 'Pages Metadata & Bulk Status', icon: Table2 },
-      { id: 'blog', label: 'Blog Posts', icon: FileText, href: '/blog' },
-      { id: 'cms-services', label: 'Services CMS', icon: Layers },
-      { id: 'media', label: 'Media & Placeholders', icon: Globe },
-      { id: 'design-themes', label: 'Theme & Layout', icon: Palette },
-    ],
-  },
-  {
-    title: 'Doc Studio & CRM',
-    items: [
-      { id: 'doc-studio-crm', label: 'Doc Studio & CRM', icon: FileText, href: '/app/admin/workspace?tab=docs' },
-    ],
-  },
-  {
-    title: 'XR Real-Time Engine',
-    items: [
-      { id: 'vr-configurator', label: 'VR Tour Builder', icon: Headset, href: '/xr-world/virtual-tour/tour-builder' },
-      { id: 'tour-showcase-fleet', label: 'Tour Showcase Fleet', icon: Layers },
-      { id: 'ar', label: 'AR QuickLook Assets', icon: Box },
-      { id: 'splat-engine', label: 'Gaussian Splat Engine', icon: Cube, href: '/xr-world/vizsplat/editor' },
-      { id: 'virtual-tour-config', label: 'Direct Pano2VR Tour', icon: Globe, href: '/virtual-tour/azure-sky-villa' },
-    ],
-  },
-  {
-    title: 'Meetings & Bookings',
-    items: [
-      { id: 'google-meet', label: 'Google Meet Fleet', icon: Video, href: '/book-consultation' },
-      { id: 'bookings', label: 'All Bookings', icon: Calendar, href: '/book-consultation' },
-      { id: 'support', label: 'Support Tickets', icon: LifeBuoy, href: '/app/admin/support' },
-    ],
-  },
-  {
-    title: 'Cloud Infrastructure',
-    items: [
-      { id: 'google-workspace', label: 'Google Workspace Hub', icon: Globe, href: '/app/admin/workspace' },
-      { id: 'google-drive', label: 'Google Drive Fleet', icon: HardDrive, href: '/app/admin/workspace?tab=drive' },
-      { id: 'ai-credentials', label: 'AI & API Credentials', icon: KeyRound },
-      { id: 'messaging-settings', label: 'Messaging Settings', icon: MessageSquare },
-      { id: 'live-chat-settings', label: 'Live Chat & Telegram', icon: MessageSquare },
-      { id: 'knowledge-manager', label: 'Knowledge Manager', icon: Database },
-      { id: 'playcanvas-engine', label: 'PlayCanvas XR Engine', icon: Cube },
-      { id: 'settings', label: 'Platform Settings', icon: Settings },
-      { id: 'ai-platform', label: 'AI Platform', icon: Brain },
-      { id: 'super-analytics', label: 'Super Admin Analytics', icon: BarChart3, href: '/app/super-admin/analytics' },
-    ],
-  },
-  {
-    title: 'Google Analytics',
-    items: [
-      { id: 'ga4-analytics', label: 'Google Analytics 4', icon: TrendingUp },
-      { id: 'gtm-settings', label: 'Google Tag Manager', icon: Tag },
-    ],
-  },
-];
+interface NormalizedRoute {
+  section: ActiveSection;
+  tab?: string;
+}
+
+const DEFAULT_TABS_BY_SECTION: Record<string, string> = {
+  commissions: 'pipelines',
+  discovery: 'discovery',
+  bookings: 'meet',
+  'spatial-pipeline': 'releases',
+  'ar-links': 'ar',
+  'pages-cms': 'pages',
+  'content-cms': 'blog',
+  'media-theme': 'media',
+  'audit-health': 'audit',
+  analytics: 'analytics',
+  'platform-config': 'credentials',
+};
+
+function normalizeSectionAndTab(
+  rawSection: string | null | undefined,
+  rawTab?: string | null | undefined
+): NormalizedRoute {
+  const key = String(rawSection ?? '').trim().toLowerCase();
+  const explicitTab = String(rawTab ?? '').trim().toLowerCase() || undefined;
+
+  if (!key || key === 'overview' || key === 'dashboard') {
+    return { section: 'overview' };
+  }
+  if (key === 'commissions' || key === 'project-management' || key === 'admins') {
+    return { section: 'commissions', tab: explicitTab || 'pipelines' };
+  }
+  if (key === 'projects' || key === 'super-admin-crud') {
+    return { section: 'commissions', tab: explicitTab || 'supabase' };
+  }
+  if (key === 'sessions' || key === 'vr-session-monitor') {
+    return { section: 'sessions' };
+  }
+  if (key === 'organizations' || key === 'governance-orgs') {
+    return { section: 'organizations' };
+  }
+  if (key === 'discovery' || key === 'client-discovery') {
+    return { section: 'discovery', tab: explicitTab || 'discovery' };
+  }
+  if (key === 'inquiries') {
+    return { section: 'discovery', tab: explicitTab || 'contact' };
+  }
+  if (key === 'bookings') {
+    return { section: 'bookings', tab: explicitTab || 'bookings' };
+  }
+  if (key === 'google-meet') {
+    return { section: 'bookings', tab: explicitTab || 'meet' };
+  }
+  if (key === 'support') {
+    return { section: 'bookings', tab: explicitTab || 'support' };
+  }
+  if (key === 'spatial-pipeline' || key === 'virtual-tour-config') {
+    return { section: 'spatial-pipeline', tab: explicitTab || 'releases' };
+  }
+  if (key === 'tour-fleet' || key === 'tour-showcase-fleet') {
+    return { section: 'spatial-pipeline', tab: explicitTab || 'showcase' };
+  }
+  if (key === 'ar-links' || key === 'ar' || key === 'models' || key === 'vr-configurator') {
+    return { section: 'ar-links', tab: explicitTab || 'ar' };
+  }
+  if (key === 'xr-links') {
+    return { section: 'ar-links', tab: explicitTab || 'xr-links' };
+  }
+  if (key === 'playcanvas-engine') {
+    return { section: 'ar-links', tab: 'xr-links' };
+  }
+  if (key === 'splat-engine') {
+    return { section: 'spatial-pipeline', tab: 'releases' };
+  }
+  if (key === 'cms' || key === 'cms-manager') {
+    return { section: 'cms' };
+  }
+  if (key === 'live-editor') {
+    return { section: 'live-editor' };
+  }
+  if (
+    key === 'pages-cms' ||
+    key === 'pages' ||
+    key === 'navigation' ||
+    key === 'testimonials' ||
+    key === 'social'
+  ) {
+    return { section: 'pages-cms', tab: explicitTab || 'pages' };
+  }
+  if (key === 'pages-seo' || key === 'seo') {
+    return { section: 'pages-cms', tab: explicitTab || 'seo' };
+  }
+  if (key === 'content-cms' || key === 'blog') {
+    return { section: 'content-cms', tab: explicitTab || 'blog' };
+  }
+  if (key === 'cms-services') {
+    return { section: 'content-cms', tab: explicitTab || 'services-cms' };
+  }
+  if (key === 'services-publishing') {
+    return { section: 'content-cms', tab: explicitTab || 'services-publishing' };
+  }
+  if (key === 'media-theme' || key === 'media') {
+    return { section: 'media-theme', tab: explicitTab || 'media' };
+  }
+  if (key === 'asset-pipeline') {
+    return { section: 'media-theme', tab: explicitTab || 'asset-pipeline' };
+  }
+  if (key === 'file-storage') {
+    return { section: 'media-theme', tab: explicitTab || 'storage' };
+  }
+  if (key === 'design-themes') {
+    return { section: 'media-theme', tab: explicitTab || 'theme' };
+  }
+  if (
+    key === 'rbac' ||
+    key === 'super-admin-users' ||
+    key === 'super-admin-panel' ||
+    key === 'users' ||
+    key === 'clients' ||
+    key === 'permissions-matrix'
+  ) {
+    return { section: 'rbac' };
+  }
+  if (key === 'features' || key === 'super-admin-toggles') {
+    return { section: 'features' };
+  }
+  if (key === 'audit-health' || key === 'audit' || key === 'governance-audit') {
+    return { section: 'audit-health', tab: explicitTab || 'audit' };
+  }
+  if (key === 'super-admin-health') {
+    return { section: 'audit-health', tab: explicitTab || 'health' };
+  }
+  if (key === 'analytics' || key === 'super-admin-analytics' || key === 'super-analytics') {
+    return { section: 'analytics', tab: explicitTab || 'analytics' };
+  }
+  if (key === 'super-admin-revenue' || key === 'revenue') {
+    return { section: 'analytics', tab: explicitTab || 'revenue' };
+  }
+  if (key === 'ga4' || key === 'ga4-analytics' || key === 'ga4-credentials') {
+    return { section: 'analytics', tab: explicitTab || 'ga4' };
+  }
+  if (key === 'gtm' || key === 'gtm-settings') {
+    return { section: 'analytics', tab: explicitTab || 'gtm' };
+  }
+  if (key === 'platform-config' || key === 'ai-credentials') {
+    return { section: 'platform-config', tab: explicitTab || 'credentials' };
+  }
+  if (key === 'ai-platform') {
+    return { section: 'platform-config', tab: explicitTab || 'ai-platform' };
+  }
+  if (key === 'knowledge-manager') {
+    return { section: 'platform-config', tab: explicitTab || 'knowledge' };
+  }
+  if (key === 'messaging-settings') {
+    return { section: 'platform-config', tab: explicitTab || 'messaging' };
+  }
+  if (key === 'live-chat-settings') {
+    return { section: 'platform-config', tab: explicitTab || 'live-chat' };
+  }
+  if (key === 'settings') {
+    return { section: 'platform-config', tab: explicitTab || 'settings' };
+  }
+  return { section: key, tab: explicitTab };
+}
 
 function SectionFallback() {
   return (
@@ -329,7 +398,7 @@ class SectionErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="p-6 rounded-xl bg-[#201f20] border border-[#353436] text-center space-y-3">
+        <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] text-center space-y-3">
           <div className="text-sm font-display font-bold text-white">
             {this.state.isChunkError
               ? 'Module bundle updated — reload required'
@@ -342,14 +411,14 @@ class SectionErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => this.setState({ hasError: false, isChunkError: false, message: '' })}
-              className="px-3.5 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-xs font-mono text-white hover:border-[#dbfcff] cursor-pointer"
+              className="px-3.5 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-xs font-mono text-white hover:border-[#dbfcff] cursor-pointer"
             >
               Retry Section
             </button>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-3.5 py-1.5 rounded-lg bg-[#dbfcff] text-[#131314] text-xs font-mono font-bold cursor-pointer"
+              className="px-3.5 py-1.5 rounded-md bg-[#dbfcff] text-[#131314] text-xs font-mono font-bold cursor-pointer"
             >
               Reload Dashboard
             </button>
@@ -368,10 +437,11 @@ class SectionErrorBoundary extends React.Component<
 function AdminTopBar({ 
   searchQuery, 
   setSearchQuery, 
-  leftPanelOpen, 
-  setLeftPanelOpen, 
-  rightPanelOpen, 
-  setRightPanelOpen,
+  isFilterDrawerOpen, 
+  setIsFilterDrawerOpen, 
+  isHoursDrawerOpen, 
+  setIsHoursDrawerOpen,
+  activeFilterCount,
   setMobileSidebarOpen,
   showToast,
   user,
@@ -380,10 +450,11 @@ function AdminTopBar({
 }: {
   searchQuery: string;
   setSearchQuery: (q: string) => void;
-  leftPanelOpen: boolean;
-  setLeftPanelOpen: (v: boolean) => void;
-  rightPanelOpen: boolean;
-  setRightPanelOpen: (v: boolean) => void;
+  isFilterDrawerOpen: boolean;
+  setIsFilterDrawerOpen: (v: boolean) => void;
+  isHoursDrawerOpen: boolean;
+  setIsHoursDrawerOpen: (v: boolean) => void;
+  activeFilterCount: number;
   setMobileSidebarOpen: (v: boolean) => void;
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   user: any;
@@ -394,8 +465,10 @@ function AdminTopBar({
     <header className="h-16 border-b border-[#353436] bg-[#201f20] px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-40 w-full">
       <div className="flex items-center gap-3">
         <button
+          type="button"
           onClick={() => setMobileSidebarOpen(true)}
-          className="md:hidden p-2 rounded-lg bg-[#131314] border border-[#353436] text-white"
+          className="md:hidden p-2 rounded-md bg-[#131314] border border-[#353436] text-white"
+          aria-label="Open navigation sidebar"
         >
           <Menu className="w-4 h-4" />
         </button>
@@ -415,7 +488,7 @@ function AdminTopBar({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search projects, client tokens, assets, hour logs..."
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-xs font-mono text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
+            className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-xs font-mono text-white placeholder-[#71717A] focus:outline-none focus:border-[#dbfcff]"
           />
         </div>
       </div>
@@ -424,7 +497,7 @@ function AdminTopBar({
           role="status"
           aria-live="polite"
           data-testid="admin-save-indicator"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-mono border transition-colors whitespace-nowrap shrink-0 ${
             saved
               ? 'bg-[#131314] text-emerald-400 border-emerald-500/30'
               : 'bg-[#131314] text-amber-300 border-amber-500/30'
@@ -445,46 +518,55 @@ function AdminTopBar({
         </div>
         <button
           type="button"
-          onClick={() => setLeftPanelOpen(!leftPanelOpen)}
-          className={`px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors flex items-center gap-1.5 cursor-pointer ${
-            leftPanelOpen
-              ? 'bg-[#dbfcff]/20 text-[#dbfcff] border-[#dbfcff]/40'
+          data-testid="toggle-filter-drawer"
+          aria-expanded={isFilterDrawerOpen}
+          onClick={() => setIsFilterDrawerOpen(!isFilterDrawerOpen)}
+          className={`px-2.5 py-1.5 rounded-md text-xs font-mono border transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+            isFilterDrawerOpen
+              ? 'bg-[#63D7E8]/15 text-[#dbfcff] border-[#63D7E8]/40'
               : 'bg-[#131314] text-[#A1A1AA] border-[#353436] hover:text-white'
           }`}
-          title="Toggle Left Filter Panel"
+          title="Toggle Pipeline Filter Drawer"
         >
           <Filter className="w-3.5 h-3.5" />
           <span className="hidden lg:inline">Filters</span>
+          {activeFilterCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-[#dbfcff] text-[#131314] text-[10px] font-bold tabular-nums">
+              {activeFilterCount}
+            </span>
+          )}
         </button>
         <button
           type="button"
-          onClick={() => setRightPanelOpen(!rightPanelOpen)}
-          className={`px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors flex items-center gap-1.5 cursor-pointer ${
-            rightPanelOpen
-              ? 'bg-[#dbfcff]/20 text-[#dbfcff] border-[#dbfcff]/40'
+          data-testid="toggle-hours-drawer"
+          aria-expanded={isHoursDrawerOpen}
+          onClick={() => setIsHoursDrawerOpen(!isHoursDrawerOpen)}
+          className={`px-2.5 py-1.5 rounded-md text-xs font-mono border transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+            isHoursDrawerOpen
+              ? 'bg-[#63D7E8]/15 text-[#dbfcff] border-[#63D7E8]/40'
               : 'bg-[#131314] text-[#A1A1AA] border-[#353436] hover:text-white'
           }`}
-          title="Toggle Right Hours & Pipeline Inspector"
+          title="Toggle Hours & Pipeline Telemetry Drawer"
         >
           <Clock className="w-3.5 h-3.5" />
-          <span className="hidden lg:inline">Hours & Pipeline</span>
+          <span className="hidden lg:inline">Hours &amp; Pipeline</span>
         </button>
         <button
           onClick={() => showToast('Cluster healthy: 0 critical pipeline alerts.', 'info')}
-          className="p-2 rounded-lg bg-[#131314] border border-[#353436] text-[#A1A1AA] hover:text-white relative cursor-pointer"
+          className="p-2 rounded-md bg-[#131314] border border-[#353436] text-[#A1A1AA] hover:text-white relative cursor-pointer"
           title={activityCount > 0 ? `${activityCount} live activity updates` : 'Notifications'}
         >
           <Bell className="w-4 h-4" />
           {activityCount > 0 ? (
-            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#dbfcff] text-black text-[9px] font-mono font-bold flex items-center justify-center">
+            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded bg-[#dbfcff] text-black text-[9px] font-mono font-bold flex items-center justify-center">
               {activityCount > 99 ? '99+' : activityCount}
             </span>
           ) : (
-            <span className="w-2 h-2 rounded-full bg-[#dbfcff] absolute top-1.5 right-1.5" />
+            <span className="w-1.5 h-1.5 rounded-sm bg-[#dbfcff] absolute top-1.5 right-1.5" />
           )}
         </button>
         <div className="flex items-center gap-2 pl-2 border-l border-[#353436]">
-          <div className="w-8 h-8 rounded-full bg-[#dbfcff]/20 border border-[#dbfcff]/40 flex items-center justify-center text-xs font-mono font-bold text-[#dbfcff]">SA</div>
+          <div className="w-8 h-8 rounded-md bg-[#63D7E8]/15 border border-[#63D7E8]/40 flex items-center justify-center text-xs font-mono font-bold text-[#dbfcff]">SA</div>
           <div className="hidden xl:block text-left">
             <div className="text-xs font-mono font-bold text-white">SuperAdmin Master</div>
             <div className="text-[10px] font-mono text-[#dbfcff]">Full Authority</div>
@@ -492,7 +574,7 @@ function AdminTopBar({
         </div>
         <Link
           href="/client-dashboard"
-          className="px-3 py-1.5 rounded-lg bg-[#353436] hover:bg-[#dbfcff] hover:text-black border border-[#353436] text-xs font-mono font-bold text-white transition-all"
+          className="px-3 py-1.5 rounded-md bg-[#353436] hover:bg-[#dbfcff] hover:text-black border border-[#353436] text-xs font-mono font-bold text-white transition-all whitespace-nowrap shrink-0"
           title="Switch to Client Portal View"
         >
           Client View &rarr;
@@ -502,114 +584,7 @@ function AdminTopBar({
   );
 }
 
-// =====================================================================
-// ADMIN SIDEBAR COMPONENT
-// =====================================================================
-
-function AdminSidebar({
-  activeSection,
-  setActiveSection,
-  mobileSidebarOpen,
-  setMobileSidebarOpen,
-  collapsed,
-  setCollapsed,
-}: {
-  activeSection: ActiveSection;
-  setActiveSection: (s: ActiveSection) => void;
-  mobileSidebarOpen: boolean;
-  setMobileSidebarOpen: (v: boolean) => void;
-  collapsed: boolean;
-  setCollapsed: (v: boolean) => void;
-}) {
-  const router = useRouter();
-  return (
-    <>
-      <aside
-        className={`flex flex-col justify-between overflow-y-auto shrink-0 transition-all z-30 duration-300 ${
-          mobileSidebarOpen
-            ? 'fixed inset-y-16 left-0 shadow-2xl z-50 w-[240px]'
-            : collapsed
-            ? 'w-[64px] hidden md:flex'
-            : 'w-[240px] hidden md:flex'
-        }`}
-      >
-        <div className="p-3.5 space-y-5">
-          {/* Collapse toggle button */}
-          <button
-            type="button"
-            className="w-full flex items-center justify-between p-2 rounded-lg bg-[#131314] border border-[#353436] cursor-pointer hover:bg-[#353436] transition-colors"
-            onClick={() => setCollapsed(!collapsed)}
-          >
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA]">
-              {collapsed ? 'Expand' : 'Collapse'}
-            </span>
-            <ChevronRight className={`w-4 h-4 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`} />
-          </button>
-
-          {SIDEBAR_SECTIONS.map((section) => (
-            <div key={section.title} className="space-y-1">
-              <h4 className="text-[11px] font-mono font-semibold text-[#71717A] px-2 whitespace-nowrap">
-                {section.title}
-              </h4>
-              <div className="space-y-0.5">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeSection === item.id;
-                  const targetHref = (item as { href?: string }).href;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        if (targetHref) {
-                          router.push(targetHref);
-                        } else {
-                          setActiveSection(item.id);
-                        }
-                        setMobileSidebarOpen(false);
-                      }}
-                      className={`flex items-center justify-between gap-2 rounded-lg text-xs font-mono transition-colors text-left cursor-pointer w-full px-2.5 py-1.5 whitespace-nowrap ${
-                        isActive
-                          ? 'bg-[#131314] text-[#dbfcff] font-semibold border border-[#dbfcff]/30'
-                          : 'text-[#A1A1AA] hover:text-white hover:bg-[#131314]/60 border border-transparent'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-6 flex items-center justify-center shrink-0">
-                          <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#dbfcff]' : 'text-[#71717A]'}`} />
-                        </span>
-                        <span className={collapsed ? 'hidden' : 'truncate'}>
-                          {item.label}
-                        </span>
-                      </span>
-                      {targetHref && !collapsed && (
-                        <ExternalLink className="w-3 h-3 text-[#71717A] shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="p-3 border-t border-[#353436] text-[11px] font-mono text-[#A1A1AA] flex items-center justify-between whitespace-nowrap">
-          <Link href="/app/admin/workspace" className="hover:text-[#dbfcff] transition-colors truncate">
-            Workspace Hub
-          </Link>
-          <span className="text-[#71717A]">RBAC Active</span>
-        </div>
-      </aside>
-      
-      {/* Mobile sidebar overlay */}
-      {mobileSidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/80 z-40 md:hidden"
-          onClick={() => setMobileSidebarOpen(false)}
-        />
-      )}
-    </>
-  );
-}
+// AdminSidebar is imported from '@/components/admin/AdminSidebar'
 
 // =====================================================================
 // ADMIN LAYOUT BOUNDARY: RAW ROW -> ManagedProject MAPPER
@@ -728,13 +703,21 @@ function mapApiProjectToManagedProject(row: Record<string, any>): ManagedProject
 // =====================================================================
 
 export default function AdminDashboardClient() {
-  const [activeSection, setActiveSection] = useState<ActiveSection>('dashboard');
+  const searchParams = useSearchParams();
+  const initialRoute = normalizeSectionAndTab(
+    searchParams?.get('view') || searchParams?.get('section'),
+    searchParams?.get('tab')
+  );
+  const [activeSection, setActiveSection] = useState<ActiveSection>(initialRoute.section);
+  const [activeTab, setActiveTab] = useState<string>(
+    initialRoute.tab || DEFAULT_TABS_BY_SECTION[initialRoute.section] || ''
+  );
   const [activeRoleView, setActiveRoleView] = useState<'super_admin' | 'admin' | 'user' | 'client'>('super_admin');
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(true);
-  const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(true);
+  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState<boolean>(false);
+  const [isHoursDrawerOpen, setIsHoursDrawerOpen] = useState<boolean>(false);
   const [saved, setSaved] = useState<boolean>(true);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -756,6 +739,19 @@ export default function AdminDashboardClient() {
       }
     };
   }, []);
+
+  // Close open slide-over drawers on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFilterDrawerOpen(false);
+        setIsHoursDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const [filterCriteria, setFilterCriteria] = useState<{
     searchQuery: string;
     projectType: ProjectType | 'all';
@@ -774,14 +770,47 @@ export default function AdminDashboardClient() {
 
   const { user, showToast } = useAppStore();
 
+  const handleSelectSection = useCallback((section: ActiveSection, tab?: string) => {
+    const normalized = normalizeSectionAndTab(section, tab);
+    const resolvedTab =
+      normalized.tab || DEFAULT_TABS_BY_SECTION[normalized.section] || '';
+    setActiveSection(normalized.section);
+    setActiveTab(resolvedTab);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('view');
+      url.searchParams.delete('section');
+      url.searchParams.delete('tab');
+      if (normalized.section === 'spatial-pipeline') {
+        url.searchParams.set('section', 'spatial-pipeline');
+        if (resolvedTab && resolvedTab !== 'releases') {
+          url.searchParams.set('tab', resolvedTab);
+        }
+      } else {
+        url.searchParams.set('view', normalized.section);
+        if (resolvedTab) {
+          url.searchParams.set('tab', resolvedTab);
+        }
+      }
+      window.history.replaceState(null, '', url.toString());
+    }
+  }, []);
+
+  const handleSelectTab = useCallback(
+    (tabKey: string) => {
+      setActiveTab(tabKey);
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', tabKey);
+        window.history.replaceState(null, '', url.toString());
+      }
+    },
+    []
+  );
+
   useDashboardAnalytics({ role: 'super_admin', activeSection });
 
   // --- Phase 2 Task 2: Supabase Realtime wiring (admin scope) ---
-  // The shared data provider lives in this layout, so the subscription lives
-  // here. The shared hook writes raw rows into the store first; this callback
-  // then (a) overwrites raw `projects` rows with the normalized ManagedProject
-  // via `upsertProject`, and (b) fires toasts/counters. No polling — the hook's
-  // channels cover every operational table.
   useAdminRealtime((table, payload) => {
     if (table === 'projects' && payload?.eventType !== 'DELETE' && payload?.new?.id) {
       useAppStore.getState().upsertProject(mapApiProjectToManagedProject(payload.new));
@@ -792,20 +821,15 @@ export default function AdminDashboardClient() {
     }
   });
 
-  // Canonical realtime slices. projectsList is derived from the store's
-  // projects slice through the boundary mapper (no casts), so admin sections
-  // render live, fully-shaped ManagedProjects without refresh. The remaining
-  // slices are consumed via sectionProps below (activityFeed also feeds the
-  // top-bar live counter).
   const rawProjects = useAppStore((s) => s.projects);
-  const projectsList: ManagedProject[] =
-    rawProjects.length > 0
-      ? rawProjects.map(mapApiProjectToManagedProject)
-      : INITIAL_MANAGED_PROJECTS;
-  // NOTE: experiences/assets/deliverables have no unscoped (admin-global)
-  // hydration endpoint — /api/experiences, /api/assets and /api/deliverables
-  // all require a projectId — so these slices are realtime-only until an
-  // admin-global endpoint exists.
+  const projectsList: ManagedProject[] = useMemo(
+    () =>
+      rawProjects.length > 0
+        ? rawProjects.map(mapApiProjectToManagedProject)
+        : INITIAL_MANAGED_PROJECTS,
+    [rawProjects]
+  );
+
   const experiences = useAppStore((s) => s.experiences);
   const assets = useAppStore((s) => s.assets);
   const deliverables = useAppStore((s) => s.deliverables);
@@ -818,16 +842,25 @@ export default function AdminDashboardClient() {
     projectsList[0] ||
     INITIAL_MANAGED_PROJECTS[0];
 
-  // Sync activeSection from ?section=... query param (deep-link support)
+  // Sync activeSection & activeTab reactively from Next.js searchParams (handles <Link href="/admin/dashboard?view=..."> & back/forward)
+  const searchParamSection = searchParams?.get('view') || searchParams?.get('section') || '';
+  const searchParamTab = searchParams?.get('tab') || '';
+  useEffect(() => {
+    const next = normalizeSectionAndTab(searchParamSection, searchParamTab);
+    setActiveSection(next.section);
+    setActiveTab(next.tab || DEFAULT_TABS_BY_SECTION[next.section] || '');
+  }, [searchParamSection, searchParamTab]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const sp = new URLSearchParams(window.location.search);
-    const section = sp.get('section');
-    if (!section) return;
-    const known = SIDEBAR_SECTIONS.some((g) => g.items.some((i) => i.id === section));
-    if (known) {
-      setActiveSection(section as ActiveSection);
-    }
+    const syncFromPopState = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const next = normalizeSectionAndTab(sp.get('view') || sp.get('section'), sp.get('tab'));
+      setActiveSection(next.section);
+      setActiveTab(next.tab || DEFAULT_TABS_BY_SECTION[next.section] || '');
+    };
+    window.addEventListener('popstate', syncFromPopState);
+    return () => window.removeEventListener('popstate', syncFromPopState);
   }, []);
 
   // One-time hydration: the existing /api/admin/* fetches populate the
@@ -927,7 +960,8 @@ export default function AdminDashboardClient() {
     );
   };
 
-  const handleResetFilters = () => {
+  const handleResetFilters = useCallback(() => {
+    setSearchQuery('');
     setFilterCriteria({
       searchQuery: '',
       projectType: 'all',
@@ -937,20 +971,97 @@ export default function AdminDashboardClient() {
       budgetTier: 'all',
     });
     showToast('Filters reset.', 'info');
-  };
+  }, [showToast]);
 
-  const totalRevenue = projectsList.reduce((acc, p) => acc + p.bookingAmount, 0);
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (String(filterCriteria.searchQuery ?? '').trim()) count++;
+    if (filterCriteria.projectType !== 'all') count++;
+    if (filterCriteria.status !== 'all') count++;
+    if (filterCriteria.paymentStatus !== 'all') count++;
+    if (filterCriteria.category !== 'all') count++;
+    if (filterCriteria.budgetTier !== 'all') count++;
+    return count;
+  }, [filterCriteria]);
+
+  const filteredProjects = useMemo(() => {
+    const q = String(filterCriteria.searchQuery ?? '').trim().toLowerCase();
+    return projectsList.filter((p) => {
+      if (q) {
+        const matchesSearch =
+          String(p?.name ?? '').toLowerCase().includes(q) ||
+          String(p?.clientName ?? '').toLowerCase().includes(q) ||
+          String(p?.clientCompany ?? '').toLowerCase().includes(q) ||
+          String(p?.id ?? '').toLowerCase().includes(q) ||
+          String(p?.leadArchitect ?? '').toLowerCase().includes(q) ||
+          String(p?.category ?? '').toLowerCase().includes(q);
+        if (!matchesSearch) return false;
+      }
+
+      if (
+        filterCriteria.projectType !== 'all' &&
+        String(p?.projectType ?? '').toLowerCase() !==
+          String(filterCriteria.projectType ?? '').toLowerCase()
+      ) {
+        return false;
+      }
+
+      if (
+        filterCriteria.status !== 'all' &&
+        String(p?.status ?? '').toLowerCase() !== String(filterCriteria.status ?? '').toLowerCase()
+      ) {
+        return false;
+      }
+
+      if (
+        filterCriteria.paymentStatus !== 'all' &&
+        String(p?.paymentStatus ?? '').toLowerCase() !==
+          String(filterCriteria.paymentStatus ?? '').toLowerCase()
+      ) {
+        return false;
+      }
+
+      if (
+        filterCriteria.category !== 'all' &&
+        String(p?.category ?? '').toLowerCase() !==
+          String(filterCriteria.category ?? '').toLowerCase()
+      ) {
+        return false;
+      }
+
+      const amount = Number(p?.bookingAmount) || 0;
+      if (filterCriteria.budgetTier === 'under50k' && amount >= 50000) return false;
+      if (filterCriteria.budgetTier === '50kTo100k' && (amount < 50000 || amount > 100000)) {
+        return false;
+      }
+      if (filterCriteria.budgetTier === 'over100k' && amount <= 100000) return false;
+
+      return true;
+    });
+  }, [projectsList, filterCriteria]);
+
   const totalHoursLogged = projectsList.reduce((acc, p) => acc + p.hoursMonitoring.hoursSpent, 0);
   const totalEstimatedHours = projectsList.reduce((acc, p) => acc + p.hoursMonitoring.estimatedHours, 0);
   const wipCount = projectsList.filter((p) => p.status === 'Work in Progress').length;
   const completeCount = projectsList.filter((p) => p.status === 'Complete').length;
-  const activeProjectsCount = projectsList.filter((p) => p.status === 'Work in Progress' || p.status === 'Client Review').length;
+
+  const handleInspectProject = useCallback((id: string) => {
+    setSelectedProjectId(id);
+    setIsHoursDrawerOpen(true);
+  }, []);
 
   const sectionProps = {
     projectsList,
+    filteredProjects,
+    activeFilterCount,
+    searchQuery,
     selectedProjectId,
     setSelectedProjectId,
-    setActiveSection,
+    onInspectProject: handleInspectProject,
+    onOpenHoursDrawer: () => setIsHoursDrawerOpen(true),
+    activeTab,
+    onSelectTab: handleSelectTab,
+    setActiveSection: handleSelectSection,
     onAddProject: handleAddProject,
     onUpdateProject: handleUpdateProject,
     onDeleteProject: handleDeleteProject,
@@ -962,9 +1073,6 @@ export default function AdminDashboardClient() {
     activeRoleView,
     setActiveRoleView,
     showToast,
-    // Live store slices available to every section render path (Task 3
-    // consumers read experiences/assets/deliverables from here; activityFeed
-    // additionally feeds the top-bar live counter above).
     experiences,
     assets,
     deliverables,
@@ -973,61 +1081,48 @@ export default function AdminDashboardClient() {
   };
 
   if (activeSection === 'live-editor') {
-    return <InContextEditor onExit={() => setActiveSection('cms-manager')} />;
+    return <InContextEditor onExit={() => handleSelectSection('cms')} />;
   }
 
   return (
-    <div className="min-h-screen bg-[#131314] text-[#e5e2e3] flex flex-col w-full">
+    <div className="admin-precision min-h-screen bg-[#131314] text-[#e5e2e3] flex flex-col w-full">
       <AdminTopBar
         searchQuery={searchQuery}
         setSearchQuery={(q) => {
           setSearchQuery(q);
           setFilterCriteria((prev) => ({ ...prev, searchQuery: q }));
         }}
-        leftPanelOpen={leftPanelOpen}
-        setLeftPanelOpen={setLeftPanelOpen}
-        rightPanelOpen={rightPanelOpen}
-        setRightPanelOpen={setRightPanelOpen}
+        isFilterDrawerOpen={isFilterDrawerOpen}
+        setIsFilterDrawerOpen={setIsFilterDrawerOpen}
+        isHoursDrawerOpen={isHoursDrawerOpen}
+        setIsHoursDrawerOpen={setIsHoursDrawerOpen}
+        activeFilterCount={activeFilterCount}
         setMobileSidebarOpen={setMobileSidebarOpen}
         showToast={showToast}
         user={user}
         activityCount={activityFeed.length}
         saved={saved}
       />
-      <div className="flex-1 flex overflow-hidden w-full max-w-[2400px] mx-auto">
+      <div className="flex-1 flex overflow-hidden w-full max-w-[2400px] mx-auto relative">
         <AdminSidebar
           activeSection={activeSection}
-          setActiveSection={setActiveSection}
+          onSelectSection={handleSelectSection}
           mobileSidebarOpen={mobileSidebarOpen}
           setMobileSidebarOpen={setMobileSidebarOpen}
           collapsed={sidebarCollapsed}
           setCollapsed={setSidebarCollapsed}
         />
-        <CollapsibleLeftFilterPanel
-          isOpen={leftPanelOpen}
-          onToggle={() => setLeftPanelOpen(!leftPanelOpen)}
-          projects={projectsList}
-          selectedProjectId={selectedProjectId}
-          onSelectProject={(id) => {
-            setSelectedProjectId(id);
-            setActiveSection('projects');
-          }}
-          filters={filterCriteria}
-          onFilterChange={setFilterCriteria}
-          onResetFilters={handleResetFilters}
-          userRole="SUPER_ADMIN"
-        />
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 min-w-0">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 min-w-0 w-full">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={activeSection}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.2, ease: 'easeInOut' }}
+              transition={{ duration: 0.16, ease: 'easeInOut' }}
               className="space-y-8"
             >
-              <SectionErrorBoundary resetKey={activeSection}>
+              <SectionErrorBoundary resetKey={`${activeSection}:${activeTab}`}>
                 <Suspense fallback={<SectionFallback />}>
                   {renderSection(activeSection, sectionProps)}
                 </Suspense>
@@ -1035,12 +1130,32 @@ export default function AdminDashboardClient() {
             </motion.div>
           </AnimatePresence>
         </main>
-        {/* Selected project resolves after store hydration; until then the
-            inspector has nothing to show (it requires a project). */}
+        {/* Non-shifting Slide-Over Pipeline Filter Drawer (closed by default) */}
+        <CollapsibleLeftFilterPanel
+          variant="overlay"
+          isOpen={isFilterDrawerOpen}
+          onToggle={() => setIsFilterDrawerOpen((prev) => !prev)}
+          projects={projectsList}
+          selectedProjectId={selectedProjectId}
+          onSelectProject={(id) => {
+            setSelectedProjectId(id);
+            setIsFilterDrawerOpen(false);
+            handleSelectSection('commissions');
+          }}
+          filters={filterCriteria}
+          onFilterChange={(next) => {
+            setFilterCriteria(next);
+            setSearchQuery(next.searchQuery);
+          }}
+          onResetFilters={handleResetFilters}
+          userRole="SUPER_ADMIN"
+        />
+        {/* Non-shifting Slide-Over Hours & Pipeline Telemetry Drawer (closed by default) */}
         {selectedProject && (
           <CollapsibleRightInspectorPanel
-            isOpen={rightPanelOpen}
-            onToggle={() => setRightPanelOpen(!rightPanelOpen)}
+            variant="overlay"
+            isOpen={isHoursDrawerOpen}
+            onToggle={() => setIsHoursDrawerOpen((prev) => !prev)}
             project={selectedProject}
             onLogHours={handleLogHours}
             userRole="SUPER_ADMIN"
@@ -1065,9 +1180,16 @@ export default function AdminDashboardClient() {
 
 function renderSection(section: ActiveSection, props: {
   projectsList: ManagedProject[];
+  filteredProjects: ManagedProject[];
+  activeFilterCount: number;
+  searchQuery: string;
   selectedProjectId: string;
   setSelectedProjectId: (id: string) => void;
-  setActiveSection: (s: ActiveSection) => void;
+  onInspectProject: (id: string) => void;
+  onOpenHoursDrawer: () => void;
+  activeTab: string;
+  onSelectTab: (tab: string) => void;
+  setActiveSection: (s: ActiveSection, tab?: string) => void;
   onAddProject: (p: ManagedProject) => void;
   onUpdateProject: (p: ManagedProject) => void;
   onDeleteProject: (id: string) => void;
@@ -1086,59 +1208,406 @@ function renderSection(section: ActiveSection, props: {
   feedbackItems: Array<Record<string, any>>;
 }) {
   switch (section) {
+    // ===============================================================
+    // GROUP 1: EXECUTIVE & PIPELINE
+    // ===============================================================
+    case 'overview':
     case 'dashboard':
       return (
         <Suspense fallback={<SectionFallback />}>
-          <DashboardOverview />
+          <DashboardOverview
+            projects={props.filteredProjects}
+            totalProjectsCount={props.projectsList.length}
+            hasActiveFilters={props.activeFilterCount > 0}
+            onResetFilters={props.handleResetFilters}
+            selectedProjectId={props.selectedProjectId}
+            onSelectProject={props.onInspectProject}
+            onUpdateProject={props.onUpdateProject}
+            onNavigateView={props.setActiveSection}
+            onOpenHoursDrawer={props.onOpenHoursDrawer}
+          />
         </Suspense>
       );
+
+    case 'commissions':
+    case 'project-management':
+    case 'projects':
+    case 'super-admin-crud':
+    case 'admins': {
+      const tab = props.activeTab === 'supabase' ? 'supabase' : 'pipelines';
+      return (
+        <AdminTabbedContainer
+          eyebrow="Executive & Pipeline"
+          title="Commissions & Projects"
+          subtitle="Manage studio production pipelines, budgets, milestone hours, and live Supabase project records in one unified workspace."
+          tabs={[
+            { key: 'pipelines', label: 'Commissions & Pipelines', icon: Database },
+            { key: 'supabase', label: 'Supabase Schema', icon: FolderKanban },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'supabase' ? (
+              <SuperAdminProjectManager
+                projects={props.filteredProjects}
+                onAddProject={props.onAddProject}
+                onUpdateProject={props.onUpdateProject}
+                onDeleteProject={props.onDeleteProject}
+              />
+            ) : (
+              <ProjectManagementSystem
+                projects={props.filteredProjects}
+                onAddProject={props.onAddProject}
+                onUpdateProject={props.onUpdateProject}
+                onDeleteProject={props.onDeleteProject}
+              />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
+      );
+    }
+
+    case 'sessions':
+    case 'vr-session-monitor':
+      return (
+        <Suspense fallback={<SectionFallback />}>
+          <div className="space-y-6">
+            <SuperAdminGovernanceSuite
+              initialTab="sessions"
+              externalSearch={props.searchQuery}
+            />
+            <VRSessionMonitor />
+          </div>
+        </Suspense>
+      );
+
+    // ===============================================================
+    // GROUP 2: STUDIO OPERATIONS & CRM
+    // ===============================================================
+
+    case 'organizations':
     case 'governance-orgs':
       return (
         <Suspense fallback={<SectionFallback />}>
-          <SuperAdminGovernanceSuite initialTab="organizations" />
+          <SuperAdminGovernanceSuite
+            initialTab="organizations"
+            externalSearch={props.searchQuery}
+          />
         </Suspense>
       );
-    case 'governance-audit':
+
+    case 'discovery':
+    case 'client-discovery':
+    case 'inquiries': {
+      const tab = props.activeTab === 'contact' ? 'contact' : 'discovery';
+      return (
+        <AdminTabbedContainer
+          eyebrow="Studio Operations & CRM"
+          title="Inbound Quotes & Discovery"
+          subtitle="Review architectural discovery briefs, inbound client questionnaires, and public contact form submissions."
+          tabs={[
+            { key: 'discovery', label: 'Client Discovery Form', icon: FileCheck },
+            { key: 'contact', label: 'Contact Submissions', icon: Mail },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+          quickActions={[
+            { label: 'Public Quote Intake', href: '/request-quote', external: true },
+          ]}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'contact' ? <ContactManager /> : <ClientDiscoveryManager />}
+          </Suspense>
+        </AdminTabbedContainer>
+      );
+    }
+
+    case 'bookings':
+    case 'google-meet':
+    case 'support': {
+      const tab =
+        props.activeTab === 'bookings' || props.activeTab === 'support'
+          ? props.activeTab
+          : 'meet';
+      return (
+        <AdminTabbedContainer
+          eyebrow="Studio Operations & CRM"
+          title="Meetings, Bookings & Support"
+          subtitle="Coordinate Google Meet review rooms, studio consultation bookings, and active client portal support tickets."
+          tabs={[
+            { key: 'meet', label: 'Google Meet Fleet', icon: Video },
+            { key: 'bookings', label: 'All Bookings', icon: Calendar },
+            { key: 'support', label: 'Support Tickets', icon: LifeBuoy },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+          quickActions={[
+            { label: 'Public Scheduler', href: '/book-consultation', external: true },
+            { label: 'Support Console', href: '/app/admin/support' },
+          ]}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'bookings' ? (
+              <BookingManager />
+            ) : tab === 'support' ? (
+              <InlineSupportTicketsPanel />
+            ) : (
+              <GoogleMeetAdminManager isSuperAdmin={true} />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
+      );
+    }
+
+    case 'doc-studio-crm':
       return (
         <Suspense fallback={<SectionFallback />}>
-          <SuperAdminGovernanceSuite initialTab="audit" />
+          <DocStudioCRMFull />
         </Suspense>
       );
+
+    // ===============================================================
+    // GROUP 3: SPATIAL & XR PRODUCTION
+    // ===============================================================
+    case 'spatial-pipeline':
+    case 'virtual-tour-config':
+    case 'tour-fleet':
+    case 'tour-showcase-fleet': {
+      const tab = props.activeTab === 'showcase' ? 'showcase' : 'releases';
+      return (
+        <AdminTabbedContainer
+          eyebrow="Spatial & XR Production"
+          title="Spatial Releases (Pano2VR)"
+          subtitle="Upload and promote versioned Pano2VR spatial bundles, manage the hosted tour showcase fleet, or launch direct zero-iframe tours."
+          tabs={[
+            { key: 'releases', label: 'Spatial Releases', icon: Globe },
+            { key: 'showcase', label: 'Showcase Fleet', icon: Layers },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+          quickActions={[
+            {
+              label: 'Launch Direct Pano2VR Tour',
+              href: '/virtual-tour/azure-sky-villa',
+              external: true,
+            },
+          ]}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'showcase' ? (
+              <TourShowcaseFleet />
+            ) : (
+              <SpatialPipelineManager onToast={props.showToast} />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
+      );
+    }
+
+    case 'ar-links':
+    case 'ar':
+    case 'xr-links':
+    case 'vr-configurator':
+    case 'models': {
+      const tab = props.activeTab === 'xr-links' ? 'xr-links' : 'ar';
+      return (
+        <AdminTabbedContainer
+          eyebrow="Spatial & XR Production"
+          title="AR QuickLook & XR Links"
+          subtitle="Manage paired .usdz/.glb QuickLook assets and generate signed client XR access links."
+          tabs={[
+            { key: 'ar', label: 'AR QuickLook Assets', icon: Box },
+            { key: 'xr-links', label: 'XR Link Generator', icon: QrCode },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+          quickActions={[
+            { label: 'VR Tour Builder', href: '/xr-world/virtual-tour/tour-builder' },
+            { label: 'Pano2VR Showcase', href: '/virtual-tour/azure-sky-villa', external: true },
+          ]}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'xr-links' ? (
+              <XRLinkGenerator projects={props.filteredProjects} />
+            ) : (
+              <ModelManager />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
+      );
+    }
+
+    // ===============================================================
+    // GROUP 4: CONTENT & EXPERIENCE (CMS)
+    // ===============================================================
+    case 'cms':
+    case 'cms-manager':
+      return (
+        <div className="space-y-5">
+          <div className="rounded-lg bg-[#201f20] border border-[#353436] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-[#63D7E8] font-semibold">
+                Content &amp; Experience (CMS)
+              </div>
+              <h2 className="text-lg sm:text-xl font-display font-bold text-white">
+                Master CMS &amp; Live Editor
+              </h2>
+              <p className="text-xs text-[#A1A1AA]">
+                Orchestrate editorial blocks, publishing workflows, or jump directly into full-screen in-context visual editing.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => props.setActiveSection('live-editor')}
+              className="px-3.5 py-2 rounded-md bg-[#63D7E8]/15 border border-[#63D7E8]/40 hover:bg-[#63D7E8]/25 text-xs font-mono font-semibold text-[#dbfcff] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap self-start sm:self-auto"
+            >
+              <Eye className="w-3.5 h-3.5 text-[#63D7E8]" />
+              <span>Launch Live Editor</span>
+            </button>
+          </div>
+          <Suspense fallback={<SectionFallback />}>
+            <MasterCMSEngine onOpenLiveEditor={() => props.setActiveSection('live-editor')} />
+          </Suspense>
+        </div>
+      );
+
+    case 'pages-cms':
+    case 'pages':
+    case 'pages-seo':
+    case 'seo':
+    case 'navigation':
+    case 'testimonials':
+    case 'social': {
+      const tab = props.activeTab === 'seo' ? 'seo' : 'pages';
+      return (
+        <AdminTabbedContainer
+          eyebrow="Content & Experience (CMS)"
+          title="Pages, Templates & SEO"
+          subtitle="Manage landing page templates, portfolio layouts, and bulk SEO metadata across all public routes."
+          tabs={[
+            { key: 'pages', label: 'Pages & Templates', icon: FileText },
+            { key: 'seo', label: 'Pages Metadata & Bulk Status', icon: Table2 },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+          quickActions={[
+            { label: 'View Portfolio', href: '/portfolio', external: true },
+            { label: 'Live Editor', onClick: () => props.setActiveSection('live-editor') },
+          ]}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'seo' ? (
+              <PagesMetadataTableView />
+            ) : (
+              <SuperAdminCMSManager key="cms-pages" initialTab="pages" />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
+      );
+    }
+
+    case 'content-cms':
+    case 'blog':
+    case 'cms-services':
+    case 'services-publishing': {
+      const tab =
+        props.activeTab === 'services-cms' || props.activeTab === 'services-publishing'
+          ? props.activeTab
+          : 'blog';
+      return (
+        <AdminTabbedContainer
+          eyebrow="Content & Experience (CMS)"
+          title="Blog & Services CMS"
+          subtitle="Publish architectural journal articles, maintain service catalog copy, and toggle client-visible deliverables."
+          tabs={[
+            { key: 'blog', label: 'Blog Posts', icon: FileText },
+            { key: 'services-cms', label: 'Services CMS', icon: Layers },
+            { key: 'services-publishing', label: 'Services & Publishing', icon: Sliders },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+          quickActions={[
+            { label: 'Open Public Blog', href: '/blog', external: true },
+          ]}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'services-cms' ? (
+              <SuperAdminCMSManager key="cms-services" initialTab="services" />
+            ) : tab === 'services-publishing' ? (
+              <ServicesManager />
+            ) : (
+              <SuperAdminCMSManager key="cms-blog" initialTab="blog" />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
+      );
+    }
+
+    case 'media-theme':
+    case 'media':
+    case 'asset-pipeline':
+    case 'file-storage':
+    case 'design-themes': {
+      const tab =
+        props.activeTab === 'asset-pipeline' ||
+        props.activeTab === 'storage' ||
+        props.activeTab === 'theme'
+          ? props.activeTab
+          : 'media';
+      return (
+        <AdminTabbedContainer
+          eyebrow="Content & Experience (CMS)"
+          title="Media, Storage & Theme"
+          subtitle="Manage placeholder media libraries, Draco/KTX2 3D compression pipelines, multi-cloud buckets, and Obsidian theme tokens."
+          tabs={[
+            { key: 'media', label: 'Media & Placeholders', icon: Globe },
+            { key: 'asset-pipeline', label: 'Asset Pipeline', icon: Box },
+            { key: 'storage', label: 'Multi-Cloud Storage', icon: HardDrive },
+            { key: 'theme', label: 'Theme & Layout', icon: Palette },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'asset-pipeline' ? (
+              <ModelManager />
+            ) : tab === 'storage' ? (
+              <FileStorageManager projects={props.filteredProjects} />
+            ) : tab === 'theme' ? (
+              <SuperAdminCMSManager key="cms-theme" initialTab="theme-layout" />
+            ) : (
+              <SuperAdminCMSManager key="cms-media" initialTab="media" />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
+      );
+    }
+
+    // ===============================================================
+    // GROUP 5: GOVERNANCE, CLOUD & INFRASTRUCTURE
+    // ===============================================================
+    case 'rbac':
     case 'super-admin-panel':
     case 'super-admin-users':
     case 'users':
     case 'clients':
+    case 'permissions-matrix':
       return (
         <Suspense fallback={<SectionFallback />}>
-          <SuperAdminPanel
-            currentRoleView={props.activeRoleView}
-            onSwitchRoleView={props.setActiveRoleView}
-            initialTab="users"
-          />
+          <div className="space-y-6">
+            <CanonicalRbacMatrixTable />
+            <SuperAdminPanel
+              currentRoleView={props.activeRoleView}
+              onSwitchRoleView={props.setActiveRoleView}
+              initialTab="users"
+              externalSearch={props.searchQuery}
+            />
+          </div>
         </Suspense>
       );
-    case 'super-admin-analytics':
-    case 'analytics':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <SuperAdminPanel
-            currentRoleView={props.activeRoleView}
-            onSwitchRoleView={props.setActiveRoleView}
-            initialTab="analytics"
-          />
-        </Suspense>
-      );
-    case 'super-admin-revenue':
-    case 'revenue':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <SuperAdminPanel
-            currentRoleView={props.activeRoleView}
-            onSwitchRoleView={props.setActiveRoleView}
-            initialTab="revenue"
-          />
-        </Suspense>
-      );
+
+    case 'features':
     case 'super-admin-toggles':
       return (
         <Suspense fallback={<SectionFallback />}>
@@ -1146,236 +1615,175 @@ function renderSection(section: ActiveSection, props: {
             currentRoleView={props.activeRoleView}
             onSwitchRoleView={props.setActiveRoleView}
             initialTab="feature-toggles"
+            externalSearch={props.searchQuery}
           />
         </Suspense>
       );
-    case 'super-admin-health':
+
+    case 'audit-health':
+    case 'audit':
+    case 'governance-audit':
+    case 'super-admin-health': {
+      const tab = props.activeTab === 'health' ? 'health' : 'audit';
       return (
-        <Suspense fallback={<SectionFallback />}>
-          <SuperAdminPanel
-            currentRoleView={props.activeRoleView}
-            onSwitchRoleView={props.setActiveRoleView}
-            initialTab="system-health"
-          />
-        </Suspense>
+        <AdminTabbedContainer
+          eyebrow="Governance, Cloud & Infrastructure"
+          title="Security, Audit & Health"
+          subtitle="Inspect immutable security audit trails, role changes, global infrastructure uptime, and runtime error logs."
+          tabs={[
+            { key: 'audit', label: 'Security & Audit Log', icon: Shield },
+            { key: 'health', label: 'Global Health & Error Logs', icon: Activity },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'health' ? (
+              <SuperAdminPanel
+                key="panel-health"
+                currentRoleView={props.activeRoleView}
+                onSwitchRoleView={props.setActiveRoleView}
+                initialTab="system-health"
+                externalSearch={props.searchQuery}
+              />
+            ) : (
+              <SuperAdminGovernanceSuite
+                initialTab="audit"
+                externalSearch={props.searchQuery}
+              />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
       );
-    case 'gtm-settings':
+    }
+
+    case 'analytics':
+    case 'super-admin-analytics':
+    case 'super-analytics':
+    case 'super-admin-revenue':
+    case 'revenue':
+    case 'ga4':
+    case 'ga4-analytics':
+    case 'ga4-credentials':
+    case 'gtm':
+    case 'gtm-settings': {
+      const tab =
+        props.activeTab === 'revenue' ||
+        props.activeTab === 'ga4' ||
+        props.activeTab === 'gtm'
+          ? props.activeTab
+          : 'analytics';
       return (
-        <Suspense fallback={<SectionFallback />}>
-          <SuperAdminPanel
-            currentRoleView={props.activeRoleView}
-            onSwitchRoleView={props.setActiveRoleView}
-            initialTab="gtm-settings"
-          />
-        </Suspense>
+        <AdminTabbedContainer
+          eyebrow="Governance, Cloud & Infrastructure"
+          title="Analytics, Revenue & GA4/GTM"
+          subtitle="Unified executive telemetry covering system & super-admin analytics, recurring revenue/MRR, Google Analytics 4, and Tag Manager."
+          tabs={[
+            { key: 'analytics', label: 'System & Super Admin Analytics', icon: BarChart3 },
+            { key: 'revenue', label: 'Revenue & MRR', icon: DollarSign },
+            { key: 'ga4', label: 'Google Analytics 4', icon: TrendingUp },
+            { key: 'gtm', label: 'Google Tag Manager', icon: Tag },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+          quickActions={[
+            { label: 'Dedicated Analytics View', href: '/app/super-admin/analytics' },
+          ]}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'revenue' ? (
+              <SuperAdminPanel
+                key="panel-revenue"
+                currentRoleView={props.activeRoleView}
+                onSwitchRoleView={props.setActiveRoleView}
+                initialTab="revenue"
+                externalSearch={props.searchQuery}
+              />
+            ) : tab === 'ga4' ? (
+              <SuperAdminGA4Analytics />
+            ) : tab === 'gtm' ? (
+              <SuperAdminPanel
+                key="panel-gtm"
+                currentRoleView={props.activeRoleView}
+                onSwitchRoleView={props.setActiveRoleView}
+                initialTab="gtm-settings"
+                externalSearch={props.searchQuery}
+              />
+            ) : (
+              <SuperAdminPanel
+                key="panel-analytics"
+                currentRoleView={props.activeRoleView}
+                onSwitchRoleView={props.setActiveRoleView}
+                initialTab="analytics"
+                externalSearch={props.searchQuery}
+              />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
       );
-    case 'vr-session-monitor':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <div className="space-y-6">
-            <SuperAdminGovernanceSuite initialTab="sessions" />
-            <VRSessionMonitor />
-          </div>
-        </Suspense>
-      );
-    case 'inquiries':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <ContactManager />
-        </Suspense>
-      );
-    case 'project-management':
-    case 'projects':
-    case 'admins':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <ProjectManagementSystem
-            projects={props.projectsList}
-            onAddProject={props.onAddProject}
-            onUpdateProject={props.onUpdateProject}
-            onDeleteProject={props.onDeleteProject}
-          />
-        </Suspense>
-      );
-    case 'xr-links':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <XRLinkGenerator projects={props.projectsList} />
-        </Suspense>
-      );
-    case 'spatial-pipeline':
-      return <SpatialPipelineManager onToast={props.showToast} />;
-    case 'virtual-tour-config':
-      return <SpatialPipelineManager onToast={props.showToast} />;
-    case 'tour-showcase-fleet':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <TourShowcaseFleet />
-        </Suspense>
-      );
-    case 'splat-engine':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <GaussianSplatFleet />
-        </Suspense>
-      );
-    case 'file-storage':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <FileStorageManager projects={props.projectsList} />
-        </Suspense>
-      );
-    case 'super-admin-crud':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <SuperAdminProjectManager
-            projects={props.projectsList}
-            onAddProject={props.onAddProject}
-            onUpdateProject={props.onUpdateProject}
-            onDeleteProject={props.onDeleteProject}
-          />
-        </Suspense>
-      );
-    case 'cms-manager':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <MasterCMSEngine onOpenLiveEditor={() => props.setActiveSection('live-editor')} />
-        </Suspense>
-      );
-    case 'pages-seo':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <PagesMetadataTableView />
-        </Suspense>
-      );
-    case 'pages':
-    case 'blog':
-    case 'cms-services':
-    case 'media':
-    case 'design-themes':
-    case 'seo':
-    case 'testimonials':
-    case 'navigation':
-    case 'social':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <SuperAdminCMSManager />
-        </Suspense>
-      );
+    }
+
     case 'google-workspace':
       return (
         <Suspense fallback={<SectionFallback />}>
           <GoogleWorkspaceHub />
         </Suspense>
       );
+
     case 'google-drive':
       return (
         <Suspense fallback={<SectionFallback />}>
           <GoogleDriveAdminManager />
         </Suspense>
       );
-    case 'bookings':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <BookingManager />
-        </Suspense>
-      );
-    case 'google-meet':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <GoogleMeetAdminManager isSuperAdmin={true} />
-        </Suspense>
-      );
-    case 'doc-studio-crm':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <DocStudioCRMFull />
-        </Suspense>
-      );
-    case 'playcanvas-engine':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <PlayCanvasEngineDashboardTile />
-        </Suspense>
-      );
+
+    case 'platform-config':
+    case 'ai-credentials':
     case 'ai-platform':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <AIDashboardPanel />
-        </Suspense>
-      );
-    case 'messaging-settings':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <MessagingSettings />
-        </Suspense>
-      );
-    case 'live-chat-settings':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <LiveChatSettings />
-        </Suspense>
-      );
     case 'knowledge-manager':
+    case 'messaging-settings':
+    case 'live-chat-settings':
+    case 'settings': {
+      const validTabs = ['credentials', 'ai-platform', 'knowledge', 'messaging', 'live-chat', 'settings'];
+      const tab = validTabs.includes(props.activeTab) ? props.activeTab : 'credentials';
       return (
-        <Suspense fallback={<SectionFallback />}>
-          <KnowledgeManager />
-        </Suspense>
+        <AdminTabbedContainer
+          eyebrow="Governance, Cloud & Infrastructure"
+          title="AI, Credentials & Settings"
+          subtitle="Configure AI providers & API credentials, knowledge bases, omnichannel messaging, live chat/Telegram, and global platform settings."
+          tabs={[
+            { key: 'credentials', label: 'AI & API Credentials', icon: KeyRound },
+            { key: 'ai-platform', label: 'AI Platform', icon: Brain },
+            { key: 'knowledge', label: 'Knowledge Manager', icon: Database },
+            { key: 'messaging', label: 'Messaging', icon: MessageSquare },
+            { key: 'live-chat', label: 'Live Chat & Telegram', icon: MessageSquare },
+            { key: 'settings', label: 'Platform Settings', icon: Settings },
+          ]}
+          activeTab={tab}
+          onTabChange={props.onSelectTab}
+          quickActions={[
+            { label: 'Google Drive Fleet', href: '/app/admin/workspace?tab=drive' },
+          ]}
+        >
+          <Suspense fallback={<SectionFallback />}>
+            {tab === 'ai-platform' ? (
+              <AIDashboardPanel />
+            ) : tab === 'knowledge' ? (
+              <KnowledgeManager />
+            ) : tab === 'messaging' ? (
+              <MessagingSettings />
+            ) : tab === 'live-chat' ? (
+              <LiveChatSettings />
+            ) : tab === 'settings' ? (
+              <SettingsManager />
+            ) : (
+              <ApiCredentialsManager />
+            )}
+          </Suspense>
+        </AdminTabbedContainer>
       );
-    case 'settings':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <SettingsManager />
-        </Suspense>
-      );
-    case 'client-discovery':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <ClientDiscoveryManager />
-        </Suspense>
-      );
-    case 'asset-pipeline':
-      return (
-        <div className="space-y-6">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase">
-              <Box className="w-4 h-4" />
-              <span>ASSET PIPELINE</span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold font-display text-white">
-              3D Asset Loading & Compression Pipeline
-            </h2>
-            <p className="text-xs text-[#A1A1AA]">
-              Auto-detects GLB/GLTF formats with Draco geometry compression, KTX2 texture transcoding, and Meshopt mesh optimization.
-            </p>
-          </div>
-          <ModelManager />
-        </div>
-      );
-    case 'vr-configurator':
-    case 'ar':
-    case 'models':
-      return (
-        <div className="space-y-6">
-          <div className="space-y-1">
-            <h2 className="text-2xl font-bold font-display text-white">Spatial 3D & WebXR Asset Manager</h2>
-            <p className="text-xs text-[#A1A1AA]">Upload GLB/GLTF geometry, inspect Draco polygon compression, and toggle WebXR surface anchoring.</p>
-          </div>
-          <ModelManager />
-        </div>
-      );
-    case 'services-publishing':
-      return (
-        <div className="space-y-6">
-          <div className="space-y-1">
-            <h2 className="text-2xl font-bold font-display text-white">Services & Publishing</h2>
-            <p className="text-xs text-[#A1A1AA]">
-              Enable or pause purchased services per project and control which experiences are visible to the client.
-            </p>
-          </div>
-          <ServicesManager />
-        </div>
-      );
+    }
+
     case 'super-admin-governance':
       return (
         <Suspense fallback={<SectionFallback />}>
@@ -1412,31 +1820,20 @@ function renderSection(section: ActiveSection, props: {
           <CloudInfrastructure />
         </Suspense>
       );
-    case 'super-analytics':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <SuperAdminPanel
-            currentRoleView={props.activeRoleView}
-            onSwitchRoleView={props.setActiveRoleView}
-          />
-        </Suspense>
-      );
-    case 'ai-credentials':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <ApiCredentialsManager />
-        </Suspense>
-      );
-    case 'ga4-analytics':
-      return (
-        <Suspense fallback={<SectionFallback />}>
-          <SuperAdminGA4Analytics />
-        </Suspense>
-      );
     default:
       return (
         <Suspense fallback={<SectionFallback />}>
-          <DashboardOverview />
+          <DashboardOverview
+            projects={props.filteredProjects}
+            totalProjectsCount={props.projectsList.length}
+            hasActiveFilters={props.activeFilterCount > 0}
+            onResetFilters={props.handleResetFilters}
+            selectedProjectId={props.selectedProjectId}
+            onSelectProject={props.onInspectProject}
+            onUpdateProject={props.onUpdateProject}
+            onNavigateView={props.setActiveSection}
+            onOpenHoursDrawer={props.onOpenHoursDrawer}
+          />
         </Suspense>
       );
   }

@@ -299,7 +299,7 @@ export default function PagesMetadataTableView() {
   return (
     <div className="space-y-5" id="cms-pages-metadata-view">
       {/* Toolbar: Search, Filter Tabs, Bulk Actions, Sync */}
-      <div className="rounded-2xl border border-white/10 bg-[#0d1424]/90 p-4 sm:p-5 space-y-4">
+      <div className="rounded-lg border border-white/10 bg-[#0d1424]/90 p-4 sm:p-5 space-y-4">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
             {/* Search Input */}
@@ -311,7 +311,7 @@ export default function PagesMetadataTableView() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search title, slug, meta, or OG image..."
                 aria-label="Search CMS pages"
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-sm text-[#F3F0E9] placeholder-[#6C7680] focus:outline-none focus:border-[#63D7E8]"
+                className="w-full pl-10 pr-3.5 py-2.5 rounded-lg bg-[#090d16] border border-white/10 text-sm text-[#F3F0E9] placeholder-[#6C7680] focus:outline-none focus:border-[#63D7E8]"
               />
             </div>
 
@@ -319,7 +319,7 @@ export default function PagesMetadataTableView() {
             <div
               role="tablist"
               aria-label="Filter pages by publication status"
-              className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#090d16] border border-white/10 w-fit"
+              className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#090d16] border border-white/10 w-fit"
             >
               {(
                 [
@@ -356,7 +356,7 @@ export default function PagesMetadataTableView() {
               type="button"
               disabled={selectedIds.length === 0}
               onClick={() => handleBulkStatus('published')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>
@@ -368,7 +368,7 @@ export default function PagesMetadataTableView() {
               type="button"
               disabled={selectedIds.length === 0}
               onClick={() => handleBulkStatus('draft')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-amber-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-amber-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <FileEdit className="w-3.5 h-3.5" />
               <span>
@@ -380,7 +380,7 @@ export default function PagesMetadataTableView() {
               <button
                 type="button"
                 onClick={() => setSelectedIds([])}
-                className="px-3 py-2 rounded-xl border border-white/10 bg-[#090d16] hover:border-white/25 text-xs text-[#929BA4] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3 py-2 rounded-md border border-white/10 bg-[#090d16] hover:border-white/25 text-xs text-[#929BA4] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Clear
               </button>
@@ -390,7 +390,7 @@ export default function PagesMetadataTableView() {
               type="button"
               disabled={syncing}
               onClick={handleSyncToServer}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#63D7E8] hover:bg-[#82E2F0] disabled:opacity-60 text-[#090d16] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#63D7E8] hover:bg-[#82E2F0] disabled:opacity-60 text-[#090d16] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {syncing ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -404,7 +404,7 @@ export default function PagesMetadataTableView() {
       </div>
 
       {/* Main Pages SEO & Status Table */}
-      <div className="rounded-2xl border border-white/10 bg-[#0d1424]/90 overflow-hidden">
+      <div className="rounded-lg border border-white/10 bg-[#0d1424]/90 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -452,7 +452,7 @@ export default function PagesMetadataTableView() {
                       <div className="w-28 aspect-[16/9] rounded-lg bg-white/10 animate-pulse" />
                     </td>
                     <td className="px-3">
-                      <div className="h-16 w-56 rounded-xl bg-white/10 animate-pulse" />
+                      <div className="h-16 w-56 rounded-lg bg-white/10 animate-pulse" />
                     </td>
                     <td className="px-3">
                       <div className="h-7 w-24 rounded-lg bg-white/10 animate-pulse" />
@@ -478,7 +478,7 @@ export default function PagesMetadataTableView() {
                           setSearchQuery('');
                           setStatusFilter('all');
                         }}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#63D7E8] text-[#090d16] text-xs font-bold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#63D7E8] text-[#090d16] text-xs font-bold cursor-pointer"
                       >
                         Reset Filters
                       </button>
@@ -602,7 +602,7 @@ export default function PagesMetadataTableView() {
                       <td className="py-3.5 px-3 align-top max-w-[300px]">
                         <div
                           data-seo-preview={page.id}
-                          className="rounded-xl border border-white/10 bg-[#090d16]/85 p-3 space-y-2.5"
+                          className="rounded-lg border border-white/10 bg-[#090d16]/85 p-3 space-y-2.5"
                         >
                           <div className="space-y-0.5">
                             <div className="text-[10px] font-mono text-emerald-400/90 truncate">
@@ -716,7 +716,7 @@ export default function PagesMetadataTableView() {
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={saveQuickEdit}
-            className="w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0d1424] text-[#F3F0E9] shadow-2xl overflow-hidden"
+            className="w-full max-w-2xl rounded-lg border border-white/15 bg-[#0d1424] text-[#F3F0E9] shadow-2xl overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4">
               <div>
@@ -757,7 +757,7 @@ export default function PagesMetadataTableView() {
                   type="text"
                   value={draftMetaTitle}
                   onChange={(e) => setDraftMetaTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-sm text-white focus:outline-none focus:border-[#63D7E8]"
+                  className="w-full px-3.5 py-2.5 rounded-md bg-[#090d16] border border-white/10 text-sm text-white focus:outline-none focus:border-[#63D7E8]"
                 />
               </div>
 
@@ -782,7 +782,7 @@ export default function PagesMetadataTableView() {
                   rows={3}
                   value={draftMetaDescription}
                   onChange={(e) => setDraftMetaDescription(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-sm text-white focus:outline-none focus:border-[#63D7E8]"
+                  className="w-full px-3.5 py-2.5 rounded-md bg-[#090d16] border border-white/10 text-sm text-white focus:outline-none focus:border-[#63D7E8]"
                 />
               </div>
 
@@ -806,7 +806,7 @@ export default function PagesMetadataTableView() {
                       value={draftOgImage}
                       onChange={(e) => setDraftOgImage(e.target.value)}
                       placeholder="/images/viztr/hero-pavilion.jpg"
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#090d16] border border-white/10 text-xs font-mono text-[#63D7E8] focus:outline-none focus:border-[#63D7E8]"
+                      className="w-full px-3.5 py-2 rounded-lg bg-[#090d16] border border-white/10 text-xs font-mono text-[#63D7E8] focus:outline-none focus:border-[#63D7E8]"
                     />
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_OG_PRESETS.map((preset) => (
@@ -832,7 +832,7 @@ export default function PagesMetadataTableView() {
                 <span className="text-xs font-medium text-[#D5DDE3] block">
                   Publication Status
                 </span>
-                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#090d16] border border-white/10">
+                <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#090d16] border border-white/10">
                   {(['published', 'draft'] as const).map((st) => (
                     <button
                       key={st}
@@ -857,13 +857,13 @@ export default function PagesMetadataTableView() {
               <button
                 type="button"
                 onClick={() => setEditingPageId(null)}
-                className="px-4 py-2 rounded-xl border border-white/10 bg-[#0d1424] text-xs font-semibold text-[#D5DDE3] hover:text-white cursor-pointer"
+                className="px-4 py-2 rounded-md border border-white/10 bg-[#0d1424] text-xs font-semibold text-[#D5DDE3] hover:text-white cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-[#63D7E8] hover:bg-[#82E2F0] text-[#090d16] text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-md bg-[#63D7E8] hover:bg-[#82E2F0] text-[#090d16] text-xs font-bold cursor-pointer"
               >
                 Save Metadata
               </button>

@@ -463,7 +463,7 @@ completedAt: new Date('2024-12-19'),
               <div className="form-group">
                 <label>Assigned To</label>
                 <select
-                  value={selectedRevision.assignedTo}
+                  value={selectedRevision.assignedTo ?? ''}
                   onChange={(e) => updateRevision(selectedRevision.id, { assignedTo: e.target.value })}
                 >
                   {teamMembers.map(member => (
@@ -476,7 +476,7 @@ completedAt: new Date('2024-12-19'),
                 <label>Due Date</label>
                 <input
                   type="date"
-                  value={selectedRevision.dueDate?.toISOString().split('T')[0]}
+                  value={selectedRevision.dueDate?.toISOString().split('T')[0] ?? ''}
                   onChange={(e) => updateRevision(selectedRevision.id, { 
                     dueDate: new Date(e.target.value) 
                   })}
@@ -487,7 +487,7 @@ completedAt: new Date('2024-12-19'),
             <div className="form-group full-width">
               <label>Description</label>
               <textarea
-                value={selectedRevision.description}
+                value={selectedRevision.description ?? ''}
                 onChange={(e) => updateRevision(selectedRevision.id, { description: e.target.value })}
                 placeholder="Describe the revision requirements..."
                 rows={4}
@@ -528,7 +528,7 @@ completedAt: new Date('2024-12-19'),
               <label>Estimated Hours</label>
               <input
                 type="number"
-                value={selectedRevision.budget?.estimatedHours}
+                value={selectedRevision.budget?.estimatedHours ?? 0}
                 onChange={(e) => updateRevision(selectedRevision.id, { 
                   budget: { 
                     ...selectedRevision.budget, 

@@ -54,7 +54,7 @@ export default function NotificationSettings({ compact = false, className = '' }
 
   if (!isMounted) {
     return (
-      <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] animate-pulse h-48" />
+      <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] animate-pulse h-48" />
     );
   }
 
@@ -88,12 +88,12 @@ export default function NotificationSettings({ compact = false, className = '' }
   return (
     <div
       id="desktop-notifications-settings"
-      className={`rounded-2xl bg-[#201f20] border border-[#353436] overflow-hidden transition-all ${className}`}
+      className={`rounded-lg bg-[#201f20] border border-[#353436] overflow-hidden transition-all ${className}`}
     >
       {/* HEADER */}
       <div className="p-5 border-b border-[#353436] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#201f20]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#131314] border border-[#353436] flex items-center justify-center text-[#dbfcff]">
+          <div className="w-10 h-10 rounded-md bg-[#131314] border border-[#353436] flex items-center justify-center text-[#dbfcff]">
             {desktopNotificationsEnabled ? <BellRing className="w-5 h-5" /> : <BellOff className="w-5 h-5 text-[#71717A]" />}
           </div>
           <div>
@@ -114,19 +114,19 @@ export default function NotificationSettings({ compact = false, className = '' }
         {/* BROWSER PERMISSION STATUS BADGE */}
         <div className="flex items-center gap-2">
           {notificationPermission === 'granted' && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-800 text-emerald-400 text-[11px] font-mono">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/80 border border-emerald-800 text-emerald-400 text-[11px] font-mono">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Browser Access Active</span>
             </span>
           )}
           {notificationPermission === 'denied' && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-950/80 border border-rose-800 text-rose-400 text-[11px] font-mono">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-950/80 border border-rose-800 text-rose-400 text-[11px] font-mono">
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>Blocked by Browser</span>
             </span>
           )}
           {notificationPermission === 'default' && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-950/80 border border-amber-800 text-amber-400 text-[11px] font-mono">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-950/80 border border-amber-800 text-amber-400 text-[11px] font-mono">
               <Info className="w-3.5 h-3.5" />
               <span>Permission Required</span>
             </span>
@@ -137,7 +137,7 @@ export default function NotificationSettings({ compact = false, className = '' }
       {/* BODY / TOGGLE CONTROLS */}
       <div className="p-5 space-y-5">
         {/* MAIN MASTER TOGGLE */}
-        <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] flex items-center justify-between gap-4">
+        <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] flex items-center justify-between gap-4">
           <div className="space-y-0.5">
             <div className="text-xs font-mono font-bold text-white flex items-center gap-2">
               <Bell className="w-4 h-4 text-[#dbfcff]" />
@@ -151,14 +151,14 @@ export default function NotificationSettings({ compact = false, className = '' }
           <button
             onClick={() => toggleDesktopNotifications()}
             type="button"
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-md border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
               desktopNotificationsEnabled ? 'bg-[#dbfcff]' : 'bg-[#353436]'
             }`}
             role="switch"
             aria-checked={desktopNotificationsEnabled}
           >
             <span
-              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow ring-0 transition duration-200 ease-in-out ${
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-sm bg-black shadow ring-0 transition duration-200 ease-in-out ${
                 desktopNotificationsEnabled ? 'translate-x-5' : 'translate-x-0'
               }`}
             />
@@ -170,7 +170,7 @@ export default function NotificationSettings({ compact = false, className = '' }
           {/* Status changes */}
           <div
             onClick={() => setNotifyStatusChanges(!notifyStatusChanges)}
-            className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 ${
+            className={`p-3.5 rounded-lg border transition-all cursor-pointer flex items-start gap-3 ${
               notifyStatusChanges
                 ? 'bg-[#201f20] border-[#dbfcff]/60 text-white'
                 : 'bg-[#131314] border-[#353436] text-[#71717A]'
@@ -196,7 +196,7 @@ export default function NotificationSettings({ compact = false, className = '' }
           {/* Milestone Deliverables Ready */}
           <div
             onClick={() => setNotifyMilestoneReady(!notifyMilestoneReady)}
-            className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 ${
+            className={`p-3.5 rounded-lg border transition-all cursor-pointer flex items-start gap-3 ${
               notifyMilestoneReady
                 ? 'bg-[#201f20] border-[#dbfcff]/60 text-white'
                 : 'bg-[#131314] border-[#353436] text-[#71717A]'
@@ -221,12 +221,12 @@ export default function NotificationSettings({ compact = false, className = '' }
         </div>
 
         {/* SOUND CHIME TOGGLE */}
-        <div className="p-3.5 rounded-xl bg-[#131314] border border-[#353436] flex items-center justify-between gap-4">
+        <div className="p-3.5 rounded-lg bg-[#131314] border border-[#353436] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               onClick={handleSoundTest}
               title="Click to preview chime"
-              className="p-2 rounded-lg bg-[#201f20] hover:bg-[#353436] border border-[#353436] text-[#dbfcff] transition-colors cursor-pointer"
+              className="p-2 rounded-md bg-[#201f20] hover:bg-[#353436] border border-[#353436] text-[#dbfcff] transition-colors cursor-pointer"
             >
               {soundAlertsEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-[#71717A]" />}
             </button>
@@ -244,14 +244,14 @@ export default function NotificationSettings({ compact = false, className = '' }
           <button
             onClick={() => setSoundAlerts(!soundAlertsEnabled)}
             type="button"
-            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-md border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
               soundAlertsEnabled ? 'bg-[#dbfcff]' : 'bg-[#353436]'
             }`}
             role="switch"
             aria-checked={soundAlertsEnabled}
           >
             <span
-              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-black shadow ring-0 transition duration-200 ease-in-out ${
+              className={`pointer-events-none inline-block h-4 w-4 transform rounded-sm bg-black shadow ring-0 transition duration-200 ease-in-out ${
                 soundAlertsEnabled ? 'translate-x-4' : 'translate-x-0'
               }`}
             />
@@ -259,7 +259,7 @@ export default function NotificationSettings({ compact = false, className = '' }
         </div>
 
         {/* TEST NOTIFICATION ACTIONS */}
-        <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-3">
+        <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#A1A1AA] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-[#dbfcff]" />
@@ -271,7 +271,7 @@ export default function NotificationSettings({ compact = false, className = '' }
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               onClick={handleTestStatusChange}
-              className="px-3 py-2 rounded-lg bg-[#201f20] hover:bg-[#353436] border border-[#353436] hover:border-[#dbfcff]/40 text-xs font-mono text-white flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="px-3 py-2 rounded-md bg-[#201f20] hover:bg-[#353436] border border-[#353436] hover:border-[#dbfcff]/40 text-xs font-mono text-white flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <GitCommit className="w-3.5 h-3.5 text-[#dbfcff]" />
               <span>Test Status Change Alert</span>
@@ -279,7 +279,7 @@ export default function NotificationSettings({ compact = false, className = '' }
 
             <button
               onClick={handleTestMilestoneReady}
-              className="px-3 py-2 rounded-lg bg-[#201f20] hover:bg-[#353436] border border-[#353436] hover:border-[#dbfcff]/40 text-xs font-mono text-white flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="px-3 py-2 rounded-md bg-[#201f20] hover:bg-[#353436] border border-[#353436] hover:border-[#dbfcff]/40 text-xs font-mono text-white flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <FileCheck2 className="w-3.5 h-3.5 text-[#dbfcff]" />
               <span>Test Deliverable Ready Alert</span>
@@ -289,7 +289,7 @@ export default function NotificationSettings({ compact = false, className = '' }
 
         {/* BROWSER TROUBLESHOOTING TIP (if permission default or denied) */}
         {notificationPermission === 'denied' && (
-          <div className="p-3.5 rounded-xl bg-rose-950/20 border border-rose-900/60 text-xs font-mono text-rose-300 flex items-start gap-2.5">
+          <div className="p-3.5 rounded-lg bg-rose-950/20 border border-rose-900/60 text-xs font-mono text-rose-300 flex items-start gap-2.5">
             <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <div className="font-bold text-white">Browser Permission Blocked</div>

@@ -35,13 +35,13 @@ type Health = {
 };
 
 const INPUT = 'w-full px-3 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs font-mono text-white placeholder-[#71717A] focus:outline-none focus:border-[#3ECF8E]';
-const CARD = 'p-4 rounded-2xl bg-[#18181B] border border-[#27272A] space-y-3';
+const CARD = 'p-4 rounded-lg bg-[#18181B] border border-[#27272A] space-y-3';
 const PRIMARY = 'flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#3ECF8E] hover:bg-[#34b27b] text-black font-mono font-bold text-xs disabled:opacity-50';
 const SECONDARY = 'flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs font-mono text-[#A1A1AA] hover:text-white hover:border-[#3F3F46] disabled:opacity-50';
 
 function StatusTile({ label, value, detail, ok }: { label: string; value: string; detail?: string; ok: boolean }) {
   return (
-    <div className="p-3 rounded-xl bg-[#09090B] border border-[#27272A] space-y-1">
+    <div className="p-3 rounded-lg bg-[#09090B] border border-[#27272A] space-y-1">
       <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA]">
         {ok ? <CheckCircle2 className="w-3.5 h-3.5 text-[#3ECF8E]" /> : <XCircle className="w-3.5 h-3.5 text-red-400" />}
         {label}
@@ -208,7 +208,7 @@ export default function LiveChatSettings() {
     <div className="space-y-6 max-w-5xl mx-auto pb-10">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="p-2 rounded-xl bg-[#3ECF8E]/10 border border-[#3ECF8E]/20">
+          <div className="p-2 rounded-lg bg-[#3ECF8E]/10 border border-[#3ECF8E]/20">
             <MessageSquare className="w-5 h-5 text-[#3ECF8E]" />
           </div>
           <div>
@@ -304,11 +304,11 @@ export default function LiveChatSettings() {
               key={key}
               type="button"
               onClick={() => setDraft(key, drafts[key] === 'true' ? 'false' : 'true')}
-              className="flex items-center justify-between p-3 rounded-xl bg-[#09090B] border border-[#27272A] text-left"
+              className="flex items-center justify-between p-3 rounded-md bg-[#09090B] border border-[#27272A] text-left"
             >
               <span className="flex items-center gap-2 text-xs font-mono text-zinc-200"><Icon className="w-3.5 h-3.5 text-[#3ECF8E]" />{label}</span>
-              <span className={`w-9 h-5 rounded-full p-0.5 transition-colors ${drafts[key] === 'true' ? 'bg-[#3ECF8E]' : 'bg-[#3F3F46]'}`}>
-                <span className={`block w-4 h-4 rounded-full bg-black transition-transform ${drafts[key] === 'true' ? 'translate-x-4' : ''}`} />
+              <span className={`w-9 h-5 rounded-md p-0.5 transition-colors ${drafts[key] === 'true' ? 'bg-[#3ECF8E]' : 'bg-[#3F3F46]'}`}>
+                <span className={`block w-4 h-4 rounded-sm bg-black transition-transform ${drafts[key] === 'true' ? 'translate-x-4' : ''}`} />
               </span>
             </button>
           ))}

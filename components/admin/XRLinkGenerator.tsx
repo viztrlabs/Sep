@@ -34,8 +34,10 @@ interface XRLinkGeneratorProps {
 }
 
 export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
-  const [tokens, setTokens] = useState<XRToken[]>(INITIAL_XR_TOKENS);
-  const [selectedToken, setSelectedToken] = useState<XRToken>(INITIAL_XR_TOKENS[0]);
+  const [tokens, setTokens] = useState<XRToken[]>(Array.isArray(INITIAL_XR_TOKENS) ? INITIAL_XR_TOKENS : []);
+  const [selectedToken, setSelectedToken] = useState<XRToken | null>(
+    Array.isArray(INITIAL_XR_TOKENS) && INITIAL_XR_TOKENS.length > 0 ? INITIAL_XR_TOKENS[0] : null
+  );
   const [copiedTokenId, setCopiedTokenId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -44,7 +46,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
   // New Token Form State
   const [newTokenData, setNewTokenData] = useState({
     name: '',
-    projectId: projects[0]?.id || 'VIZTR-882',
+    projectId: projects?.[0]?.id || 'VIZTR-882',
     modelUrl: '/models/apex-tower-v3-draco.glb',
     modelFormat: 'glb' as 'glb' | 'gltf' | 'usdz',
     experienceType: 'webxr' as 'webxr' | 'webar' | 'vr_tour',
@@ -71,7 +73,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
 
     const randomSlug = Math.random().toString(36).substring(2, 10);
     const tokenString = `xr_${randomSlug}_${Date.now().toString(36).substring(4)}`;
-    const matchedProject = projects.find((p) => p.id === newTokenData.projectId);
+    const matchedProject = (projects || []).find((p) => p.id === newTokenData.projectId);
 
     let expiresAt: string | null = null;
     if (newTokenData.expiryDays !== 'unlimited') {
@@ -101,7 +103,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
       notes: newTokenData.notes
     };
 
-    setTokens([newToken, ...tokens]);
+    setTokens((prev) => [newToken, ...prev]);
     setSelectedToken(newToken);
     setIsCreating(false);
     showToast(`XR Token generated: ${newToken.token}`, 'success');
@@ -120,8 +122,8 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
     setTokens((prev) =>
       prev.map((t) => (t.id === id ? { ...t, status: 'revoked' as const } : t))
     );
-    if (selectedToken.id === id) {
-      setSelectedToken((prev) => ({ ...prev, status: 'revoked' }));
+    if (selectedToken?.id === id) {
+      setSelectedToken((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
     }
     showToast('XR Token revoked. Access is now blocked.', 'info');
   };
@@ -130,20 +132,22 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
     setTokens((prev) =>
       prev.map((t) => (t.id === id ? { ...t, status: 'active' as const } : t))
     );
-    if (selectedToken.id === id) {
-      setSelectedToken((prev) => ({ ...prev, status: 'active' }));
+    if (selectedToken?.id === id) {
+      setSelectedToken((prev) => (prev ? { ...prev, status: 'active' } : prev));
     }
     showToast('XR Token reactivated.', 'success');
   };
 
-  const activeLink = typeof window !== 'undefined'
-    ? `${window.location.origin}/xr/view?token=${selectedToken.token}`
-    : `https://viztr.studio/xr/view?token=${selectedToken.token}`;
+  const activeLink = selectedToken?.token
+    ? typeof window !== 'undefined'
+      ? `${window.location.origin}/xr/view?token=${selectedToken.token}`
+      : `https://viztr.studio/xr/view?token=${selectedToken.token}`
+    : '';
 
   return (
     <div className="space-y-6">
       {/* BANNER */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-6 rounded-lg bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase tracking-wider">
             <Box className="w-4 h-4" />
@@ -161,7 +165,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
           <button
             type="button"
             onClick={() => setIsCreating(true)}
-            className="px-4 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-[#dbfcff]/20 transition-all cursor-pointer"
+            className="px-4 py-2 rounded-md bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-[#dbfcff]/20 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Generate New XR Token</span>
@@ -173,7 +177,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* LEFT COLUMN: ACTIVE TOKENS LIST (5 Cols) */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+          <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-mono font-bold text-[#A1A1AA] uppercase">
                 Tokens Registry ({filteredTokens.length})
@@ -212,13 +216,27 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
 
           {/* TOKENS CARDS */}
           <div className="space-y-2.5 max-h-[640px] overflow-y-auto pr-1">
-            {filteredTokens.map((tok) => {
-              const isSelected = selectedToken.id === tok.id;
+            {filteredTokens.length === 0 ? (
+              <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] text-center space-y-2">
+                <p className="text-xs font-mono text-[#A1A1AA]">
+                  No XR access tokens match the current filter.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsCreating(true)}
+                  className="px-3 py-1.5 rounded-lg bg-[#dbfcff] text-black font-mono font-bold text-xs cursor-pointer"
+                >
+                  + Generate First XR Token
+                </button>
+              </div>
+            ) : (
+            filteredTokens.map((tok, idx) => {
+              const isSelected = selectedToken?.id === tok.id;
               return (
                 <div
-                  key={tok.id}
+                  key={tok.id || `xr-token-${idx}`}
                   onClick={() => setSelectedToken(tok)}
-                  className={`p-4 rounded-xl border transition-all cursor-pointer text-left ${
+                  className={`p-4 rounded-lg border transition-all cursor-pointer text-left ${
                     isSelected
                       ? 'bg-[#353436]/80 border-[#dbfcff] shadow-md shadow-[#dbfcff]/10'
                       : 'bg-[#201f20] border-[#353436] hover:border-[#71717A]'
@@ -261,15 +279,15 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                   </div>
                 </div>
               );
-            })}
+            }))}
           </div>
         </div>
 
         {/* RIGHT COLUMN: SELECTED TOKEN INSPECTOR & LIVE QR CODE (7 Cols) */}
-        {selectedToken && (
+        {selectedToken ? (
           <div className="lg:col-span-7 space-y-5">
             {/* TOKEN DETAILS CARD */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-5">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#353436] pb-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-xs font-mono">
@@ -311,7 +329,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
               </div>
 
               {/* QUICK SHARE LINK BAR */}
-              <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-2">
+              <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-2">
                 <div className="flex items-center justify-between text-[10px] font-mono text-[#71717A]">
                   <span>PUBLIC CLIENT XR LINK</span>
                   <span>1-Click Launch Ready</span>
@@ -378,7 +396,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                   <button
                     type="button"
                     onClick={() => openModelViewer(selectedToken.modelUrl, selectedToken.name)}
-                    className="w-full py-2 rounded-xl bg-[#353436] hover:bg-[#dbfcff] hover:text-black text-white font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full py-2 rounded-md bg-[#353436] hover:bg-[#dbfcff] hover:text-black text-white font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Box className="w-4 h-4" />
                     <span>Inspect Mapped 3D Geometry</span>
@@ -386,14 +404,14 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                 </div>
 
                 {/* Live QR Code (5 Cols) */}
-                <div className="sm:col-span-5 p-4 rounded-xl bg-[#131314] border border-[#353436] flex flex-col items-center justify-center text-center space-y-3">
+                <div className="sm:col-span-5 p-4 rounded-lg bg-[#131314] border border-[#353436] flex flex-col items-center justify-center text-center space-y-3">
                   <div className="text-[10px] font-mono text-[#dbfcff] font-bold uppercase flex items-center gap-1">
                     <QrCode className="w-3 h-3" />
                     <span>Instant Mobile AR Scan</span>
                   </div>
 
                   {/* SVG QR Code Simulation */}
-                  <div className="p-3 bg-white rounded-xl shadow-lg">
+                  <div className="p-3 bg-white rounded-lg shadow-lg">
                     <svg
                       viewBox="0 0 120 120"
                       className="w-28 h-28 text-black fill-current"
@@ -437,13 +455,31 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
               </div>
             </div>
           </div>
+        ) : (
+          <div className="lg:col-span-7 p-8 rounded-lg bg-[#201f20] border border-[#353436] flex flex-col items-center justify-center text-center space-y-3 min-h-[320px]">
+            <QrCode className="w-8 h-8 text-[#dbfcff]" />
+            <h3 className="text-base font-bold font-display text-white">
+              No XR Access Token Selected
+            </h3>
+            <p className="text-xs font-mono text-[#A1A1AA] max-w-md">
+              Generate a new WebXR, WebAR, or VR Tour access token to inspect its mapped geometry, shareable link, and mobile QR code.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsCreating(true)}
+              className="px-4 py-2 rounded-md bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-mono font-bold text-xs flex items-center gap-2 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Generate New XR Token</span>
+            </button>
+          </div>
         )}
       </div>
 
       {/* GENERATE TOKEN MODAL */}
       {isCreating && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl max-w-xl w-full p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg max-w-xl w-full p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2 text-[#dbfcff] font-mono font-bold text-xs uppercase">
                 <Box className="w-4 h-4" />
@@ -464,7 +500,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                 <input
                   type="text"
                   required
-                  value={newTokenData.name}
+                  value={newTokenData.name ?? ''}
                   onChange={(e) => setNewTokenData({ ...newTokenData, name: e.target.value })}
                   placeholder="e.g. The Apex Tower - VIP Client Walkthrough"
                   className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
@@ -475,7 +511,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                 <div className="space-y-1">
                   <label className="text-[#A1A1AA]">Attach to Commission</label>
                   <select
-                    value={newTokenData.projectId}
+                    value={newTokenData.projectId ?? ''}
                     onChange={(e) => setNewTokenData({ ...newTokenData, projectId: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   >
@@ -490,7 +526,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                 <div className="space-y-1">
                   <label className="text-[#A1A1AA]">Experience Target Mode</label>
                   <select
-                    value={newTokenData.experienceType}
+                    value={newTokenData.experienceType ?? 'webxr'}
                     onChange={(e) => setNewTokenData({ ...newTokenData, experienceType: e.target.value as any })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   >
@@ -505,7 +541,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                 <div className="space-y-1">
                   <label className="text-[#A1A1AA]">3D Model Asset Source</label>
                   <select
-                    value={newTokenData.modelUrl}
+                    value={newTokenData.modelUrl ?? ''}
                     onChange={(e) => setNewTokenData({ ...newTokenData, modelUrl: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   >
@@ -518,7 +554,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                 <div className="space-y-1">
                   <label className="text-[#A1A1AA]">HDRI Lighting Preset</label>
                   <select
-                    value={newTokenData.environmentPreset}
+                    value={newTokenData.environmentPreset ?? 'sunset'}
                     onChange={(e) => setNewTokenData({ ...newTokenData, environmentPreset: e.target.value as any })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   >
@@ -534,7 +570,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                 <div className="space-y-1">
                   <label className="text-[#A1A1AA]">Token Expiry Timeframe</label>
                   <select
-                    value={newTokenData.expiryDays}
+                    value={newTokenData.expiryDays ?? '7'}
                     onChange={(e) => setNewTokenData({ ...newTokenData, expiryDays: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                   >
@@ -549,7 +585,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                   <label className="text-[#A1A1AA]">Max Views Cap</label>
                   <input
                     type="number"
-                    value={newTokenData.maxViews}
+                    value={newTokenData.maxViews ?? ''}
                     onChange={(e) => setNewTokenData({ ...newTokenData, maxViews: e.target.value })}
                     placeholder="e.g. 500"
                     className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
@@ -558,7 +594,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
               </div>
 
               {/* Passcode Protection Toggle */}
-              <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-2">
+              <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-white font-bold flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-[#dbfcff]" />
@@ -566,7 +602,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                   </span>
                   <input
                     type="checkbox"
-                    checked={newTokenData.requiresPasscode}
+                    checked={Boolean(newTokenData.requiresPasscode)}
                     onChange={(e) => setNewTokenData({ ...newTokenData, requiresPasscode: e.target.checked })}
                     className="w-4 h-4 accent-[#dbfcff]"
                   />
@@ -574,7 +610,7 @@ export default function XRLinkGenerator({ projects }: XRLinkGeneratorProps) {
                 {newTokenData.requiresPasscode && (
                   <input
                     type="text"
-                    value={newTokenData.passcode}
+                    value={newTokenData.passcode ?? ''}
                     onChange={(e) => setNewTokenData({ ...newTokenData, passcode: e.target.value })}
                     placeholder="Enter 4-digit PIN (e.g. 8820)"
                     className="w-full px-3 py-1.5 rounded-lg bg-[#201f20] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"

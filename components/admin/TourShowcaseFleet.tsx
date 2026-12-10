@@ -103,12 +103,12 @@ export default function TourShowcaseFleet() {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-800/60 text-xs font-mono text-rose-300">
+        <div className="p-4 rounded-lg bg-rose-950/40 border border-rose-800/60 text-xs font-mono text-rose-300">
           {error}
         </div>
       )}
 
-      <div className="rounded-2xl bg-[#201f20] border border-[#353436] overflow-hidden">
+      <div className="rounded-lg bg-[#201f20] border border-[#353436] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -200,7 +200,7 @@ export default function TourShowcaseFleet() {
 
       {embedTour && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-[#201f20] border border-[#353436] p-5 space-y-4 shadow-2xl">
+          <div className="w-full max-w-lg rounded-lg bg-[#201f20] border border-[#353436] p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-mono font-bold text-white">
@@ -219,7 +219,7 @@ export default function TourShowcaseFleet() {
               </button>
             </div>
 
-            <pre className="p-3 rounded-xl bg-[#131314] border border-[#353436] text-[11px] font-mono text-[#dbfcff] overflow-x-auto whitespace-pre-wrap break-all">
+            <pre className="p-3 rounded-lg bg-[#131314] border border-[#353436] text-[11px] font-mono text-[#dbfcff] overflow-x-auto whitespace-pre-wrap break-all">
               {getEmbedSnippet(embedTour.slug)}
             </pre>
 

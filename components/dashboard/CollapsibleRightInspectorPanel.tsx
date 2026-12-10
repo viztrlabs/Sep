@@ -41,6 +41,7 @@ interface CollapsibleRightInspectorPanelProps {
   onLogHours?: (projectId: string, entry: Omit<TimesheetEntry, 'id'>) => void;
   userRole?: 'SUPER_ADMIN' | 'ADMIN' | 'CLIENT' | 'USER';
   fleetSummary?: FleetSummary;
+  variant?: 'inline' | 'overlay';
 }
 
 export default function CollapsibleRightInspectorPanel({
@@ -50,6 +51,7 @@ export default function CollapsibleRightInspectorPanel({
   onLogHours,
   userRole = 'CLIENT',
   fleetSummary,
+  variant = 'inline',
 }: CollapsibleRightInspectorPanelProps) {
   const [activeTab, setActiveTab] = useState<'hours' | 'pipeline'>('hours');
   const [showLogModal, setShowLogModal] = useState(false);
@@ -93,19 +95,35 @@ export default function CollapsibleRightInspectorPanel({
     setShowLogModal(false);
   };
 
+  if (variant === 'overlay' && !isOpen) {
+    return null;
+  }
+
   return (
     <div
-      className={`relative transition-all duration-300 ease-in-out shrink-0 z-30 ${
-        isOpen ? 'w-80 md:w-92' : 'w-12 md:w-14'
-      }`}
+      className={
+        variant === 'overlay'
+          ? 'fixed inset-0 top-16 z-50 pointer-events-none'
+          : `relative transition-all duration-300 ease-in-out shrink-0 z-30 ${
+              isOpen ? 'w-80 md:w-92' : 'w-12 md:w-14'
+            }`
+      }
     >
-      {/* COLLAPSED STATE ICON STRIP */}
-      {!isOpen && (
+      {variant === 'overlay' && isOpen && (
+        <div
+          className="fixed inset-0 top-16 bg-black/50 backdrop-blur-[1px] pointer-events-auto"
+          onClick={onToggle}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* COLLAPSED STATE ICON STRIP (inline mode only) */}
+      {variant === 'inline' && !isOpen && (
         <aside className="w-12 md:w-14 h-full bg-[#201f20] border-l border-[#353436] flex flex-col items-center py-4 justify-between select-none">
           <div className="flex flex-col items-center gap-4">
             <button
               onClick={onToggle}
-              className="p-2.5 rounded-xl bg-[#353436] hover:bg-[#dbfcff]/20 text-[#A1A1AA] hover:text-[#dbfcff] transition-colors cursor-pointer"
+              className="p-2.5 rounded-md bg-[#353436] hover:bg-[#dbfcff]/20 text-[#A1A1AA] hover:text-[#dbfcff] transition-colors cursor-pointer"
               title="Expand Hours Monitoring & Pipeline Inspector"
               aria-label="Expand Hours Monitoring & Pipeline Inspector"
             >
@@ -116,7 +134,7 @@ export default function CollapsibleRightInspectorPanel({
 
             <button
               onClick={onToggle}
-              className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-[#353436] relative transition-colors"
+              className="p-2 rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#353436] relative transition-colors"
               title="Hours Spent & Burn Rate"
             >
               <Clock className="w-4 h-4 text-[#dbfcff]" />
@@ -124,7 +142,7 @@ export default function CollapsibleRightInspectorPanel({
 
             <button
               onClick={onToggle}
-              className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-[#353436] transition-colors"
+              className="p-2 rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#353436] transition-colors"
               title="Pipeline Stages"
             >
               <Layers className="w-4 h-4 text-sky-400" />
@@ -132,7 +150,7 @@ export default function CollapsibleRightInspectorPanel({
 
             <button
               onClick={onToggle}
-              className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-[#353436] transition-colors"
+              className="p-2 rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#353436] transition-colors"
               title="Budget Telemetry"
             >
               <DollarSign className="w-4 h-4 text-amber-400" />
@@ -147,11 +165,18 @@ export default function CollapsibleRightInspectorPanel({
 
       {/* EXPANDED FULL RIGHT INSPECTOR PANEL */}
       {isOpen && (
-        <aside className="w-80 md:w-92 h-full bg-[#201f20] border-l border-[#353436] flex flex-col justify-between overflow-hidden shadow-2xl">
+        <aside
+          aria-label="Hours and Pipeline Telemetry Drawer"
+          className={
+            variant === 'overlay'
+              ? 'fixed top-16 bottom-0 right-0 z-50 w-80 sm:w-96 max-w-[92vw] bg-[#201f20] border-l border-[#353436] flex flex-col justify-between overflow-hidden shadow-2xl pointer-events-auto'
+              : 'w-80 md:w-92 h-full bg-[#201f20] border-l border-[#353436] flex flex-col justify-between overflow-hidden shadow-2xl'
+          }
+        >
           {/* HEADER */}
           <div className="p-3.5 border-b border-[#353436] bg-[#131314] flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-[#dbfcff]/10 border border-[#dbfcff]/30 text-[#dbfcff]">
+              <div className="p-1.5 rounded-md bg-[#dbfcff]/10 border border-[#dbfcff]/30 text-[#dbfcff]">
                 <Activity className="w-3.5 h-3.5" />
               </div>
               <div className="min-w-0">
@@ -204,7 +229,7 @@ export default function CollapsibleRightInspectorPanel({
           {activeTab === 'hours' && (
             <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs font-mono">
               {fleetSummary && (
-                <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-2">
+                <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] uppercase tracking-wider text-[#dbfcff] font-bold">
                       Fleet Pipeline Totals ({fleetSummary.totalCount})
@@ -230,7 +255,7 @@ export default function CollapsibleRightInspectorPanel({
                 </div>
               )}
               {/* PRIMARY HOURS BURN GAUGE CARD */}
-              <div className="p-3.5 rounded-xl bg-[#131314] border border-[#353436] space-y-3">
+              <div className="p-3.5 rounded-lg bg-[#131314] border border-[#353436] space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] uppercase tracking-wider text-[#A1A1AA] font-bold flex items-center gap-1">
                     <Clock className="w-3 h-3 text-[#dbfcff]" />
@@ -281,7 +306,7 @@ export default function CollapsibleRightInspectorPanel({
                   <button
                     type="button"
                     onClick={() => setShowLogModal(true)}
-                    className="w-full py-1.5 px-3 rounded-lg bg-[#353436] hover:bg-[#dbfcff] hover:text-black text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    className="w-full py-1.5 px-3 rounded-md bg-[#353436] hover:bg-[#dbfcff] hover:text-black text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Log Time Entry</span>
@@ -363,7 +388,7 @@ export default function CollapsibleRightInspectorPanel({
           {activeTab === 'pipeline' && (
             <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs font-mono">
               {/* PIPELINE OVERVIEW BADGE */}
-              <div className="p-3 rounded-xl bg-[#131314] border border-[#353436] space-y-1.5">
+              <div className="p-3 rounded-lg bg-[#131314] border border-[#353436] space-y-1.5">
                 <div className="text-[10px] uppercase tracking-wider text-[#dbfcff] font-bold">
                   Custom Pipeline Architecture
                 </div>
@@ -460,7 +485,7 @@ export default function CollapsibleRightInspectorPanel({
           {/* TIME ENTRY MODAL */}
           {showLogModal && (
             <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="w-full max-w-md bg-[#201f20] border border-[#353436] rounded-2xl p-5 shadow-2xl space-y-4">
+              <div className="w-full max-w-md bg-[#201f20] border border-[#353436] rounded-lg p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between border-b border-[#353436] pb-3">
                   <div className="flex items-center gap-2 text-white font-mono font-bold text-sm">
                     <Clock className="w-4 h-4 text-[#dbfcff]" />
@@ -482,7 +507,7 @@ export default function CollapsibleRightInspectorPanel({
                       type="text"
                       value={logMember}
                       onChange={(e) => setLogMember(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
+                      className="w-full px-3 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                       required
                     />
                   </div>
@@ -497,7 +522,7 @@ export default function CollapsibleRightInspectorPanel({
                         max="24"
                         value={logHours}
                         onChange={(e) => setLogHours(e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
+                        className="w-full px-3 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                         required
                       />
                     </div>
@@ -506,7 +531,7 @@ export default function CollapsibleRightInspectorPanel({
                       <select
                         value={logStage}
                         onChange={(e) => setLogStage(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
+                        className="w-full px-2.5 py-1.5 rounded-md bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff]"
                       >
                         {pipeline.stages.map((st) => (
                           <option key={st.stageNumber} value={`Stage ${st.stageNumber}: ${st.title}`}>
@@ -524,7 +549,7 @@ export default function CollapsibleRightInspectorPanel({
                       value={logTask}
                       onChange={(e) => setLogTask(e.target.value)}
                       placeholder="e.g. Optimized WebXR shader pass, resolved lighting bounce artifact on cantilever..."
-                      className="w-full px-3 py-2 rounded-lg bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] text-xs resize-none"
+                      className="w-full px-3 py-2 rounded-md bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#dbfcff] text-xs resize-none"
                       required
                     />
                   </div>
@@ -533,13 +558,13 @@ export default function CollapsibleRightInspectorPanel({
                     <button
                       type="button"
                       onClick={() => setShowLogModal(false)}
-                      className="px-3 py-1.5 rounded-lg bg-[#353436] hover:bg-[#3F3F46] text-white text-xs"
+                      className="px-3 py-1.5 rounded-md bg-[#353436] hover:bg-[#3F3F46] text-white text-xs"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="px-4 py-1.5 rounded-lg bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-bold text-xs cursor-pointer"
+                      className="px-4 py-1.5 rounded-md bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-bold text-xs cursor-pointer"
                     >
                       Save Timesheet Log
                     </button>

@@ -42,18 +42,21 @@ export default function CMSRuntimeBridge() {
   const themeCustomization = useCMSStore((s) => s.themeCustomization);
   const hydrateFromServer = useCMSStore((s) => s.hydrateFromServer);
 
-  // Hydrate published server config once on mount if present
+  // Rehydrate persisted local CMS state after client hydration, then sync published server config
   useEffect(() => {
     let active = true;
-    fetch('/api/cms/config', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload) => {
-        if (!active || !payload?.success || !payload?.data) return;
-        hydrateFromServer(payload.data);
-      })
-      .catch(() => {
-        // Ignore offline/initial default fallback
-      });
+    void Promise.resolve(useCMSStore.persist.rehydrate()).finally(() => {
+      if (!active) return;
+      fetch('/api/cms/config', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload) => {
+          if (!active || !payload?.success || !payload?.data) return;
+          hydrateFromServer(payload.data);
+        })
+        .catch(() => {
+          // Ignore offline/initial default fallback
+        });
+    });
     return () => {
       active = false;
     };

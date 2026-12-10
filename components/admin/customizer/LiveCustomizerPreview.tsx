@@ -52,7 +52,7 @@ export default function LiveCustomizerPreview({
   const subtitleField = textFields[1];
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-[#161A1E] p-4 space-y-4 min-w-0">
+    <div className="rounded-lg border border-white/10 bg-[#161A1E] p-4 space-y-4 min-w-0">
       {/* Preview Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3">
         <div className="flex items-center gap-2">
@@ -140,7 +140,7 @@ export default function LiveCustomizerPreview({
 
       {/* Quick Inline Content Editor */}
       {homePage && heroSection && headlineField && headlineField.kind === 'text' && (
-        <div className="rounded-xl border border-white/10 bg-[#101316] p-3 space-y-2.5">
+        <div className="rounded-lg border border-white/10 bg-[#101316] p-3 space-y-2.5">
           <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
             <span className="inline-flex items-center gap-1.5 text-[#63D7E8]">
               <Type className="w-3.5 h-3.5" />
@@ -184,7 +184,7 @@ export default function LiveCustomizerPreview({
       >
         {previewMode === 'instant' ? (
           <div
-            className="rounded-xl border overflow-hidden transition-colors duration-200"
+            className="rounded-lg border overflow-hidden transition-colors duration-200"
             style={{
               backgroundColor: palette.background,
               borderColor: `${palette.primary}38`,
@@ -294,7 +294,7 @@ export default function LiveCustomizerPreview({
                 </div>
 
                 {visibleSections.length === 0 ? (
-                  <div className="p-4 rounded-xl border border-dashed border-white/15 text-center text-xs text-zinc-400">
+                  <div className="p-4 rounded-lg border border-dashed border-white/15 text-center text-xs text-zinc-400">
                     All sections are currently hidden. Toggle any section visible to render it here.
                   </div>
                 ) : (
@@ -304,7 +304,7 @@ export default function LiveCustomizerPreview({
                         key={section.id}
                         layout
                         transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3"
+                        className="px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-3"
                         style={{
                           backgroundColor: 'rgba(255,255,255,0.03)',
                           borderColor: idx === 0 ? `${palette.primary}55` : 'rgba(255,255,255,0.08)',
@@ -351,7 +351,7 @@ export default function LiveCustomizerPreview({
             key={`customizer-iframe-${refreshNonce}-${iframeTick}`}
             src="/?cms-preview=1"
             title="Live Homepage Customizer Preview"
-            className="w-full h-[640px] rounded-xl border border-white/10 bg-[#101316]"
+            className="w-full h-[640px] rounded-lg border border-white/10 bg-[#101316]"
           />
         )}
       </div>

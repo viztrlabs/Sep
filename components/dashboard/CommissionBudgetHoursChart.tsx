@@ -34,6 +34,8 @@ interface CommissionChartDatum {
 interface CommissionBudgetHoursChartProps {
   projects?: Project[];
   onSelectProject?: (projectId: string) => void;
+  onNavigateView?: (view: string, tab?: string) => void;
+  onOpenHoursDrawer?: () => void;
   className?: string;
 }
 
@@ -76,8 +78,8 @@ function CustomCommissionTooltip({
   const datum = payload[0].payload;
 
   return (
-    <div className="min-w-[230px] rounded-xl border border-[#242830] bg-[#0B0D11]/95 p-3.5 shadow-2xl backdrop-blur-md">
-      <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-2 mb-2.5">
+    <div className="min-w-[236px] rounded-lg border border-[#353436] bg-[#131314]/95 p-3.5 shadow-2xl backdrop-blur-md">
+      <div className="flex items-start justify-between gap-2 border-b border-[#353436] pb-2 mb-2.5">
         <div className="min-w-0">
           <div className="text-[10px] font-mono uppercase tracking-wider text-[#63D7E8]">
             {datum.code}
@@ -113,7 +115,7 @@ function CustomCommissionTooltip({
         </div>
         <div className="flex items-center justify-between gap-4">
           <span className="flex items-center gap-1.5 text-[#A1A1AA]">
-            <span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#F59E0B]" />
+            <span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#64748B]" />
             Spent Hours
           </span>
           <span className="font-semibold text-white">
@@ -123,9 +125,9 @@ function CustomCommissionTooltip({
             </span>
           </span>
         </div>
-        <div className="flex items-center justify-between gap-4 pt-1 border-t border-white/10 text-[11px]">
+        <div className="flex items-center justify-between gap-4 pt-1 border-t border-[#353436] text-[11px]">
           <span className="text-[#71717A]">Hours Burn</span>
-          <span className="text-[#D4D4D8]">{datum.utilizationPercent}% allocated</span>
+          <span className="text-[#e5e2e3]">{datum.utilizationPercent}% allocated</span>
         </div>
         <div className="flex items-center justify-between gap-4 text-[11px]">
           <span className="text-[#71717A]">Effective Rate</span>
@@ -143,6 +145,8 @@ function CustomCommissionTooltip({
 export default function CommissionBudgetHoursChart({
   projects: projectsProp,
   onSelectProject,
+  onNavigateView,
+  onOpenHoursDrawer,
   className = '',
 }: CommissionBudgetHoursChartProps) {
   const { state } = useFrontendData();
@@ -160,12 +164,11 @@ export default function CommissionBudgetHoursChart({
       return sourceProjects;
     }
     if (scope === 'production') {
-      return sourceProjects.filter(
-        (p) =>
-          p.status === 'discovery' ||
-          p.status === 'in_production' ||
-          p.status === 'client_review'
+      const inProduction = sourceProjects.filter(
+        (p) => p.status === 'in_production' || p.status === 'client_review'
       );
+      if (inProduction.length > 0) return inProduction;
+      return sourceProjects.filter((p) => p.status === 'discovery');
     }
     const active = sourceProjects.filter((p) => p.status !== 'archived');
     return active.length > 0 ? active : sourceProjects;
@@ -221,23 +224,38 @@ export default function CommissionBudgetHoursChart({
     };
   }, [chartData]);
 
+  const scopeLabel =
+    scope === 'active'
+      ? 'All Active'
+      : scope === 'production'
+      ? 'In Production'
+      : 'All Including Archived';
+
   return (
-    <Surface padding="md" className={`space-y-4 ${className}`}>
+    <Surface
+      padding="md"
+      className={`space-y-4 !rounded-lg !bg-[#201f20] !border-[#353436] ${className}`}
+    >
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-[var(--vz-accent)]">
+          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-[#63D7E8]">
             <BarChart3 className="w-3.5 h-3.5" />
             <span>Commission Economics · Budget vs. Hours</span>
           </div>
-          <h3 className="text-base sm:text-lg font-display font-semibold text-[var(--vz-text-primary)]">
+          <h3 className="text-base sm:text-lg font-display font-semibold text-white">
             Project Budget Distribution vs. Actual Spent Hours
           </h3>
-          <p className="text-xs text-[var(--vz-text-secondary)]">
-            Dual-axis comparison of contracted USD budget and logged studio production hours across active commissions.
+          <p className="text-xs text-[#A1A1AA]">
+            Dual-axis comparison of contracted USD budget and logged studio production hours ·{' '}
+            <span className="font-mono text-[#dbfcff]">{scopeLabel}</span>.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 self-start lg:self-auto rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)] p-1">
+        <div
+          role="group"
+          aria-label="Commission Economics scope filter"
+          className="flex flex-wrap items-center gap-1 self-start lg:self-auto rounded-md border border-[#353436] bg-[#131314] p-1"
+        >
           {(
             [
               { key: 'active', label: 'All Active' },
@@ -248,11 +266,12 @@ export default function CommissionBudgetHoursChart({
             <button
               key={option.key}
               type="button"
+              aria-pressed={scope === option.key}
               onClick={() => setScope(option.key)}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
                 scope === option.key
-                  ? 'bg-[var(--vz-accent)] text-[var(--vz-accent-fg)] font-semibold'
-                  : 'text-[var(--vz-text-secondary)] hover:text-[var(--vz-text-primary)]'
+                  ? 'bg-[#63D7E8]/15 border border-[#63D7E8]/40 text-[#dbfcff] font-semibold'
+                  : 'border border-transparent text-[#A1A1AA] hover:text-white hover:bg-[#201f20]'
               }`}
             >
               {option.label}
@@ -263,57 +282,69 @@ export default function CommissionBudgetHoursChart({
 
       {/* SUMMARY TELEMETRY STRIP */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]/70 px-3.5 py-2.5 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigateView?.('analytics', 'revenue')}
+          className="rounded-lg border border-[#353436] bg-[#131314] hover:border-[#63D7E8]/60 hover:bg-[#1a1a1c] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group"
+        >
           <div>
-            <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+            <div className="text-[11px] font-mono text-[#71717A] group-hover:text-[#63D7E8] transition-colors">
               Active Budget Pool
             </div>
-            <div className="text-lg font-mono font-semibold tabular-nums text-[var(--vz-text-primary)]">
+            <div className="text-lg font-mono font-semibold tabular-nums text-white" suppressHydrationWarning>
               ${totals.totalBudget.toLocaleString('en-US')}
             </div>
           </div>
           <DollarSign className="w-4 h-4 text-[#63D7E8] shrink-0" />
-        </div>
+        </button>
 
-        <div className="rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]/70 px-3.5 py-2.5 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => (onOpenHoursDrawer ? onOpenHoursDrawer() : onNavigateView?.('commissions'))}
+          className="rounded-lg border border-[#353436] bg-[#131314] hover:border-[#64748B] hover:bg-[#1a1a1c] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group"
+        >
           <div>
-            <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+            <div className="text-[11px] font-mono text-[#71717A] group-hover:text-[#94A3B8] transition-colors">
               Actual Spent Hours
             </div>
-            <div className="text-lg font-mono font-semibold tabular-nums text-[var(--vz-text-primary)]">
+            <div className="text-lg font-mono font-semibold tabular-nums text-white">
               {totals.totalSpentHours.toLocaleString('en-US')}h{' '}
-              <span className="text-xs font-normal text-[var(--vz-text-tertiary)]">
+              <span className="text-xs font-normal text-[#71717A]">
                 ({totals.utilization}% of {totals.totalAllocatedHours}h)
               </span>
             </div>
           </div>
-          <Clock className="w-4 h-4 text-[#F59E0B] shrink-0" />
-        </div>
+          <Clock className="w-4 h-4 text-[#64748B] shrink-0" />
+        </button>
 
-        <div className="rounded-lg border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]/70 px-3.5 py-2.5 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigateView?.('commissions')}
+          className="rounded-lg border border-[#353436] bg-[#131314] hover:border-[#63D7E8]/60 hover:bg-[#1a1a1c] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group"
+        >
           <div>
-            <div className="text-[11px] font-mono text-[var(--vz-text-tertiary)]">
+            <div className="text-[11px] font-mono text-[#71717A] group-hover:text-[#dbfcff] transition-colors">
               Blended Yield / Scope
             </div>
-            <div className="text-lg font-mono font-semibold tabular-nums text-[var(--vz-text-primary)]">
+            <div className="text-lg font-mono font-semibold tabular-nums text-white">
               {totals.avgRate > 0 ? `$${totals.avgRate.toLocaleString('en-US')}/hr` : '—'}{' '}
-              <span className="text-xs font-normal text-[var(--vz-text-tertiary)]">
+              <span className="text-xs font-normal text-[#71717A]">
                 · {totals.count} {totals.count === 1 ? 'commission' : 'commissions'}
               </span>
             </div>
           </div>
-          <Layers className="w-4 h-4 text-[var(--vz-success)] shrink-0" />
-        </div>
+          <Layers className="w-4 h-4 text-[#63D7E8] shrink-0" />
+        </button>
       </div>
 
       {/* RECHARTS BAR CHART */}
-      <div className="w-full h-[320px] min-w-0 rounded-xl border border-[var(--vz-border)] bg-[var(--vz-bg-canvas)]/50 p-3">
+      <div className="w-full h-[320px] min-w-0 rounded-lg border border-[#353436] bg-[#131314] p-3">
         {!mounted ? (
-          <div className="w-full h-full flex items-center justify-center text-xs font-mono text-[var(--vz-text-tertiary)]">
+          <div className="w-full h-full flex items-center justify-center text-xs font-mono text-[#71717A]">
             Initializing commission telemetry chart…
           </div>
         ) : chartData.length === 0 ? (
-          <div className="w-full h-full flex items-center justify-center text-xs font-mono text-[var(--vz-text-tertiary)]">
+          <div className="w-full h-full flex items-center justify-center text-xs font-mono text-[#71717A]">
             No commissions match the selected filter scope.
           </div>
         ) : (
@@ -363,7 +394,7 @@ export default function CommissionBudgetHoursChart({
                 yAxisId="hours"
                 orientation="right"
                 tickFormatter={(value: number) => `${value}h`}
-                tick={{ fill: '#F59E0B', fontSize: 11, fontFamily: 'var(--font-jetbrains-mono)' }}
+                tick={{ fill: '#94A3B8', fontSize: 11, fontFamily: 'var(--font-jetbrains-mono)' }}
                 axisLine={false}
                 tickLine={false}
                 width={46}
@@ -377,6 +408,7 @@ export default function CommissionBudgetHoursChart({
                   paddingTop: '8px',
                   fontSize: '11px',
                   fontFamily: 'var(--font-jetbrains-mono)',
+                  color: '#A1A1AA',
                 }}
               />
               <Bar
@@ -392,7 +424,7 @@ export default function CommissionBudgetHoursChart({
                 yAxisId="hours"
                 dataKey="spentHours"
                 name="Actual Spent Hours"
-                fill="#F59E0B"
+                fill="#64748B"
                 radius={[4, 4, 0, 0]}
                 maxBarSize={36}
                 className={onSelectProject ? 'cursor-pointer' : undefined}

@@ -213,7 +213,7 @@ export default function RichTextToolbar({ onCommand }: RichTextToolbarProps) {
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => handleColor(hex)}
             style={{ backgroundColor: hex }}
-            className="w-3.5 h-3.5 rounded-full border border-white/25 cursor-pointer"
+            className="w-3.5 h-3.5 rounded-md border border-white/25 cursor-pointer"
           />
         ))}
       </div>

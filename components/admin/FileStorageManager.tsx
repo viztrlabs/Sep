@@ -38,8 +38,14 @@ interface FileStorageManagerProps {
 }
 
 export default function FileStorageManager({ projects }: FileStorageManagerProps) {
-  const [files, setFiles] = useState<StorageFileItem[]>(INITIAL_STORAGE_FILES);
-  const [selectedFile, setSelectedFile] = useState<StorageFileItem>(INITIAL_STORAGE_FILES[0]);
+  const [files, setFiles] = useState<StorageFileItem[]>(
+    Array.isArray(INITIAL_STORAGE_FILES) ? INITIAL_STORAGE_FILES : []
+  );
+  const [selectedFile, setSelectedFile] = useState<StorageFileItem | null>(
+    Array.isArray(INITIAL_STORAGE_FILES) && INITIAL_STORAGE_FILES.length > 0
+      ? INITIAL_STORAGE_FILES[0]
+      : null
+  );
   const [providerFilter, setProviderFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -161,9 +167,9 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
 
   const handleDeleteFile = (id: string) => {
     setFiles((prev) => prev.filter((f) => f.id !== id));
-    if (selectedFile.id === id) {
+    if (selectedFile?.id === id) {
       const remaining = files.filter((f) => f.id !== id);
-      setSelectedFile(remaining[0] || files[0]);
+      setSelectedFile(remaining[0] || null);
     }
     showToast('File removed from cloud storage index.', 'info');
   };
@@ -171,7 +177,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
   return (
     <div className="space-y-6">
       {/* BANNER */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-6 rounded-lg bg-gradient-to-r from-[#201f20] via-[#131314] to-[#131314] border border-[#353436] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff] font-bold uppercase tracking-wider">
             <HardDrive className="w-4 h-4" />
@@ -189,7 +195,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
           <button
             type="button"
             onClick={() => setIsUploadModal(true)}
-            className="px-4 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-[#dbfcff]/20 transition-all cursor-pointer"
+            className="px-4 py-2 rounded-md bg-[#dbfcff] hover:bg-[#dbfcff]/90 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-[#dbfcff]/20 transition-all cursor-pointer"
           >
             <Upload className="w-4 h-4" />
             <span>Upload to Cloud / Local Storage</span>
@@ -199,7 +205,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
 
       {/* STORAGE TIERS & CAPACITY BREAKDOWN CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] space-y-1">
+        <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-1">
           <div className="flex items-center justify-between text-[#A1A1AA] text-xs font-mono">
             <span>TOTAL INDEXED FILES</span>
             <HardDrive className="w-4 h-4 text-[#dbfcff]" />
@@ -208,7 +214,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
           <div className="text-[10px] text-[#dbfcff]">{totalMb} MB Stored in Cluster</div>
         </div>
 
-        <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] space-y-1">
+        <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-1">
           <div className="flex items-center justify-between text-[#A1A1AA] text-xs font-mono">
             <span>CLOUDFLARE R2 (ZERO EGRESS)</span>
             <Cloud className="w-4 h-4 text-sky-400" />
@@ -219,7 +225,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
           <div className="text-[10px] text-[#A1A1AA]">Primary 3D GLB & Video CDN</div>
         </div>
 
-        <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] space-y-1">
+        <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-1">
           <div className="flex items-center justify-between text-[#A1A1AA] text-xs font-mono">
             <span>AWS S3 ARCHIVAL</span>
             <Database className="w-4 h-4 text-amber-400" />
@@ -230,7 +236,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
           <div className="text-[10px] text-amber-400">8K EXR Master Renders</div>
         </div>
 
-        <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] space-y-1">
+        <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-1">
           <div className="flex items-center justify-between text-[#A1A1AA] text-xs font-mono">
             <span>LOCAL NVME / SYMLINKS</span>
             <Link2 className="w-4 h-4 text-[#dbfcff]" />
@@ -246,7 +252,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* LEFT COLUMN: FILE EXPLORER (6 Cols) */}
         <div className="lg:col-span-6 space-y-4">
-          <div className="p-4 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+          <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-mono font-bold text-[#A1A1AA] uppercase">
                 Storage Explorer ({filteredFiles.length})
@@ -298,13 +304,13 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
 
           {/* FILES LIST */}
           <div className="space-y-2 max-h-[640px] overflow-y-auto pr-1">
-            {filteredFiles.map((file) => {
-              const isSelected = selectedFile.id === file.id;
+            {filteredFiles.map((file, fileIdx) => {
+              const isSelected = selectedFile?.id === file.id;
               return (
                 <div
-                  key={file.id}
+                  key={file.id || `storage-file-${fileIdx}`}
                   onClick={() => setSelectedFile(file)}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer text-left ${
+                  className={`p-3.5 rounded-lg border transition-all cursor-pointer text-left ${
                     isSelected
                       ? 'bg-[#353436]/80 border-[#dbfcff] shadow-md shadow-[#dbfcff]/10'
                       : 'bg-[#201f20] border-[#353436] hover:border-[#71717A]'
@@ -362,7 +368,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
         {/* RIGHT COLUMN: ASSET INSPECTOR & PREVIEW (6 Cols) */}
         {selectedFile && (
           <div className="lg:col-span-6 space-y-5">
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#353436] pb-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-xs font-mono">
@@ -398,12 +404,12 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
                     <input
                       type="text"
                       readOnly
-                      value={selectedFile.cdnUrl}
+                      value={selectedFile.cdnUrl ?? ''}
                       className="flex-1 bg-transparent text-[#dbfcff] text-[11px] select-all focus:outline-none"
                     />
                     <button
                       type="button"
-                      onClick={() => handleCopy(selectedFile.cdnUrl, 'cdn')}
+                      onClick={() => handleCopy(selectedFile.cdnUrl ?? '', 'cdn')}
                       className="p-1 rounded bg-[#201f20] hover:bg-[#353436] text-white"
                       title="Copy CDN Link"
                     >
@@ -419,7 +425,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
                       <input
                         type="text"
                         readOnly
-                        value={selectedFile.symbolicPath}
+                        value={selectedFile.symbolicPath ?? ''}
                         className="flex-1 bg-transparent text-white text-[11px] select-all focus:outline-none"
                       />
                       <button
@@ -451,7 +457,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
                   <button
                     type="button"
                     onClick={() => openModelViewer(selectedFile.cdnUrl, selectedFile.fileName)}
-                    className="flex-1 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="flex-1 py-2 rounded-md bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Eye className="w-4 h-4" />
                     <span>Launch 3D WebXR Preview</span>
@@ -471,7 +477,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
                         }
                       ])
                     }
-                    className="flex-1 py-2 rounded-xl bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="flex-1 py-2 rounded-lg bg-[#dbfcff] hover:bg-[#34b27b] text-black font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Eye className="w-4 h-4" />
                     <span>Inspect 8K Master</span>
@@ -483,7 +489,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
                   target="_blank"
                   rel="noreferrer"
                   download
-                  className="px-4 py-2 rounded-xl bg-[#353436] hover:bg-[#3f3f46] text-white font-mono font-bold text-xs flex items-center gap-2 transition-colors"
+                  className="px-4 py-2 rounded-md bg-[#353436] hover:bg-[#3f3f46] text-white font-mono font-bold text-xs flex items-center gap-2 transition-colors"
                 >
                   <Download className="w-4 h-4" />
                   <span>Download</span>
@@ -497,7 +503,7 @@ export default function FileStorageManager({ projects }: FileStorageManagerProps
       {/* UPLOAD MODAL */}
       {isUploadModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#201f20] border border-[#353436] rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+          <div className="bg-[#201f20] border border-[#353436] rounded-lg max-w-lg w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#353436] pb-3">
               <div className="flex items-center gap-2 text-[#dbfcff] font-mono font-bold text-xs uppercase">
                 <Upload className="w-4 h-4" />

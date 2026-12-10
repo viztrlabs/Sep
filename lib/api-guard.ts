@@ -198,23 +198,37 @@ async function resolveSessionFromRequest(
     // Request may run outside Next.js cookies() context (e.g., unit tests); fail closed.
   }
 
-  // 3. In non-production preview mode, resolve ONLY when an explicit PREVIEW_ROLE_COOKIE is present
+  // 3. In non-production preview mode, resolve preview session from PREVIEW_ROLE_COOKIE
+  //    or (only when Supabase is completely unconfigured in local/sandbox preview, matching middleware.ts)
+  //    default to preview super_admin so cross-site preview iframes without third-party cookies do not 401.
   if (process.env.NODE_ENV !== 'production' && isFrontendPreviewEnabled()) {
     const cookieHeader = typeof req?.headers?.get === 'function' ? req.headers.get('cookie') : '';
     const match = cookieHeader?.split('; ')?.find((row: string) => row.startsWith(`${PREVIEW_ROLE_COOKIE}=`));
     const previewValue = match ? decodeURIComponent(match.split('=')[1] ?? '') : null;
-    if (!isValidPreviewRole(previewValue)) {
-      return null;
+    if (isValidPreviewRole(previewValue)) {
+      const role = mapPreviewRoleToRbac(previewValue as PreviewRole);
+      return {
+        user: {
+          id: `preview-${previewValue}`,
+          email: `${previewValue}@viztr.preview`,
+          name: previewValue.toUpperCase(),
+          role,
+        },
+      };
     }
-    const role = mapPreviewRoleToRbac(previewValue as PreviewRole);
-    return {
-      user: {
-        id: `preview-${previewValue}`,
-        email: `${previewValue}@viztr.preview`,
-        name: previewValue.toUpperCase(),
-        role,
-      },
-    };
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+    const hasSupabaseUrl = Boolean(supabaseUrl && /^https?:\/\/.+/.test(supabaseUrl));
+    if (!hasSupabaseUrl && !isSupabaseAdminConfigured()) {
+      return {
+        user: {
+          id: 'preview-super_admin',
+          email: 'super_admin@viztr.preview',
+          name: 'SUPER_ADMIN',
+          role: 'super_admin',
+        },
+      };
+    }
   }
 
   return null;

@@ -96,10 +96,20 @@ export async function GET(req: NextRequest) {
     }
 
     if (!propertyId || !credentials) {
-      return NextResponse.json(
-        { success: false, error: 'GA4 credentials not configured' },
-        { status: 503 }
-      );
+      return NextResponse.json({
+        success: true,
+        configured: false,
+        conversions: [],
+        bizPerformance: {
+          quoteRequests: 0,
+          bookingClicks: 0,
+          whatsappClicks: 0,
+          emailClicks: 0,
+          ctaClicks: 0,
+          clientDashboardAccesses: 0,
+        },
+        period: { startDate: start, endDate: end },
+      });
     }
 
     const conversionData = await analytics.getConversionData(propertyId, start, end, credentials);

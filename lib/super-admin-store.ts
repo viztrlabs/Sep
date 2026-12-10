@@ -108,6 +108,7 @@ interface SuperAdminState {
 
   setLiveSimulationActive: (active: boolean) => void;
   toggleLiveSimulation: () => void;
+  fetchUsers: () => Promise<void>;
   fetchFeatureToggles: () => Promise<void>;
   toggleFeature: (key: string, enabled?: boolean) => Promise<void>;
   resetFeatureToggles: () => void;
@@ -382,17 +383,71 @@ export const useSuperAdminStore = create<SuperAdminState>((set, get) => ({
   toggleLiveSimulation: () =>
     set((s) => ({ isLiveSimulationActive: !s.isLiveSimulationActive })),
 
-  fetchFeatureToggles: async () => {
+  fetchUsers: async () => {
     try {
-      const res = await fetch('/api/admin/features');
+      const res = await fetch('/api/admin/users', { cache: 'no-store' });
       if (!res.ok) return;
       const json = await res.json();
-      if (Array.isArray(json?.features)) {
+      const rawList = Array.isArray(json?.users)
+        ? json.users
+        : Array.isArray(json?.data)
+        ? json.data
+        : [];
+      if (rawList.length === 0) return;
+
+      const merged = new Map<string, AdminUser>();
+      for (const base of get().users) {
+        merged.set(base.id, base);
+      }
+      for (const raw of rawList as Array<Record<string, any>>) {
+        const id = String(raw?.id || '');
+        if (!id) continue;
+        const email = String(raw?.email || `${id.slice(0, 8)}@viztr.studio`);
+        const name = String(
+          raw?.name ||
+            raw?.full_name ||
+            raw?.company ||
+            email.split('@')[0] ||
+            'Studio Member'
+        );
+        merged.set(id, {
+          id,
+          name,
+          email,
+          role: String(raw?.role || raw?.category || 'user') as UserRole,
+          status: String(raw?.status || 'active') as UserStatus,
+          department: String(raw?.department || raw?.category || 'Spatial Operations'),
+          company: String(raw?.company || 'VizTR Studio'),
+          phone: typeof raw?.phone === 'string' ? raw.phone : undefined,
+          twoFactorEnabled: Boolean(raw?.two_factor_enabled ?? raw?.twoFactorEnabled ?? false),
+          assignedProjectsCount: Number(raw?.assigned_projects_count ?? raw?.projectsCount ?? 0),
+          lastLogin: String(raw?.last_login || raw?.updated_at || 'Recently'),
+          createdAt: String(raw?.created_at || raw?.createdAt || new Date().toISOString()),
+          projectsCount: Number(raw?.projects_count ?? raw?.projectsCount ?? 0),
+        });
+      }
+      set({ users: Array.from(merged.values()) });
+    } catch {
+      // Keep default directory when offline or Supabase unconfigured
+    }
+  },
+
+  fetchFeatureToggles: async () => {
+    try {
+      const res = await fetch('/api/admin/features', { cache: 'no-store' });
+      if (!res.ok) return;
+      const json = await res.json();
+      const list = Array.isArray(json?.data)
+        ? json.data
+        : Array.isArray(json?.features)
+        ? json.features
+        : [];
+      if (list.length > 0) {
         const merged = new Map<string, FeatureToggle>();
         for (const base of DEFAULT_FEATURE_TOGGLES) {
           merged.set(base.key, { ...base });
         }
-        for (const item of json.features as Array<Partial<FeatureToggle>>) {
+        for (const item of list as Array<Partial<FeatureToggle>>) {
           const normalized = normalizeFeatureToggle(item || {});
           const existing = merged.get(normalized.key);
           merged.set(normalized.key, existing ? { ...existing, ...normalized } : normalized);
@@ -424,20 +479,33 @@ export const useSuperAdminStore = create<SuperAdminState>((set, get) => ({
       ),
     }));
     try {
-      await fetch(`/api/admin/features/${encodeURIComponent(key)}`, {
+      const res = await fetch('/api/admin/features', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: nextEnabled }),
+        body: JSON.stringify({ key, enabled: nextEnabled }),
       });
+      if (!res.ok) {
+        await fetch(`/api/admin/features/${encodeURIComponent(key)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: nextEnabled }),
+        });
+      }
     } catch {
       // Keep optimistic toggle
     }
   },
 
-  resetFeatureToggles: () =>
+  resetFeatureToggles: () => {
     set({
       featureToggles: DEFAULT_FEATURE_TOGGLES.map((f) => ({ ...f })),
-    }),
+    });
+    void fetch('/api/admin/features', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'reset' }),
+    }).catch(() => {});
+  },
 
   updateGPULoad: (nodeId, patch) =>
     set((s) => ({
@@ -494,7 +562,7 @@ export const useSuperAdminStore = create<SuperAdminState>((set, get) => ({
   fetchGA4Credentials: async () => {
     set({ ga4CredentialsLoading: true, ga4CredentialsError: null });
     try {
-      const res = await fetch('/api/admin/ga4/credentials');
+      const res = await fetch('/api/admin/ga4/credentials', { cache: 'no-store' });
       if (!res.ok) {
         set({ ga4CredentialsLoading: false });
         return;
@@ -519,56 +587,50 @@ export const useSuperAdminStore = create<SuperAdminState>((set, get) => ({
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        set({
-          ga4CredentialsLoading: false,
-          ga4CredentialsError: data?.error || 'Failed to save GA4 credentials',
-        });
-        return;
+        const msg = data?.error || 'Failed to save GA4 credentials';
+        set({ ga4CredentialsLoading: false, ga4CredentialsError: msg });
+        throw new Error(msg);
       }
       set({
         ga4Credentials: data?.credentials ?? data?.data ?? null,
         ga4CredentialsLoading: false,
       });
-    } catch {
-      set({
-        ga4CredentialsLoading: false,
-        ga4CredentialsError: 'Unable to reach GA4 credentials endpoint',
-      });
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to reach GA4 credentials endpoint';
+      set({ ga4CredentialsLoading: false, ga4CredentialsError: msg });
+      throw err;
     }
   },
 
   updateGA4Credentials: async (id, updates) => {
     set({ ga4CredentialsLoading: true, ga4CredentialsError: null });
     try {
-      const res = await fetch(`/api/admin/ga4/credentials/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
+      const res = await fetch('/api/admin/ga4/credentials', {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
+        body: JSON.stringify({ id, ...updates }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        set({
-          ga4CredentialsLoading: false,
-          ga4CredentialsError: data?.error || 'Failed to update GA4 credentials',
-        });
-        return;
+        const msg = data?.error || 'Failed to update GA4 credentials';
+        set({ ga4CredentialsLoading: false, ga4CredentialsError: msg });
+        throw new Error(msg);
       }
       set({
         ga4Credentials: data?.credentials ?? data?.data ?? get().ga4Credentials,
         ga4CredentialsLoading: false,
       });
-    } catch {
-      set({
-        ga4CredentialsLoading: false,
-        ga4CredentialsError: 'Unable to reach GA4 credentials endpoint',
-      });
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to reach GA4 credentials endpoint';
+      set({ ga4CredentialsLoading: false, ga4CredentialsError: msg });
+      throw err;
     }
   },
 
   deleteGA4Credentials: async (id) => {
     set({ ga4CredentialsLoading: true, ga4CredentialsError: null });
     try {
-      await fetch(`/api/admin/ga4/credentials/${encodeURIComponent(id)}`, {
+      await fetch(`/api/admin/ga4/credentials?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
       set({ ga4Credentials: null, ga4CredentialsLoading: false });
@@ -584,7 +646,7 @@ export const useSuperAdminStore = create<SuperAdminState>((set, get) => ({
   fetchGTMSettings: async () => {
     set({ gtmSettingsLoading: true, gtmSettingsError: null });
     try {
-      const res = await fetch('/api/admin/gtm');
+      const res = await fetch('/api/admin/settings?scope=gtm', { cache: 'no-store' });
       if (!res.ok) {
         set({ gtmSettingsLoading: false });
         return;
@@ -602,28 +664,31 @@ export const useSuperAdminStore = create<SuperAdminState>((set, get) => ({
   updateGTMSettings: async (settings) => {
     set({ gtmSettingsLoading: true, gtmSettingsError: null });
     try {
-      const res = await fetch('/api/admin/gtm', {
+      const res = await fetch('/api/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ scope: 'gtm', ...settings }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
+        const msg = data?.error || 'Failed to save GTM settings';
         set({
           gtmSettingsLoading: false,
-          gtmSettingsError: data?.error || 'Failed to save GTM settings',
+          gtmSettingsError: msg,
         });
-        return;
+        throw new Error(msg);
       }
       set({
         gtmSettings: data?.settings ?? data?.data ?? null,
         gtmSettingsLoading: false,
       });
-    } catch {
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to reach GTM settings endpoint';
       set({
         gtmSettingsLoading: false,
-        gtmSettingsError: 'Unable to reach GTM settings endpoint',
+        gtmSettingsError: msg,
       });
+      throw err;
     }
   },
 }));

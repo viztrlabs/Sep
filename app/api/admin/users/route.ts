@@ -17,10 +17,13 @@ export async function GET(req: NextRequest) {
   const supa = getAuthenticatedSupabase();
 
   if (!supa) {
-    return NextResponse.json(
-      { success: false, error: 'Supabase not configured' },
-      { status: 503 }
-    );
+    return NextResponse.json({
+      success: true,
+      configured: false,
+      users: [],
+      data: [],
+      pagination: { total: 0, limit: 50, offset: 0 },
+    });
   }
 
   const { searchParams } = new URL(req.url);

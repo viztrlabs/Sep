@@ -376,7 +376,7 @@ export default function UniversalSpatialDashboard({
         'virtual-tour': `/virtual-tour/${encodeURIComponent(activeProjectSlug)}`,
         'virtual-reality': `/xr-world/virtual-reality/${encodeURIComponent(activeProjectSlug)}`,
         webxr: `/xr-world/webxr/${encodeURIComponent(activeProjectSlug)}`,
-        vizsplat: `/xr-world/vizsplat/${encodeURIComponent(activeProjectSlug)}`,
+        vizsplat: `/virtual-tour/azure-sky-villa`,
         webar: `/xr-world/webar/${encodeURIComponent(activeProjectSlug)}`,
       };
       const src = buildPublicHttpsUrl(

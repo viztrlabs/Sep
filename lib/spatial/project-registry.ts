@@ -6,19 +6,35 @@ import {
   deleteSpatialPrefix,
   getLocalHostingRoot,
   getStorageProviderStatus,
+  inferSpatialMimeType,
+  listLocalSpatialPrefixFiles,
+  resolveLocalSpatialFile,
+  sanitizeObjectKey,
   uploadSpatialObject,
   validateSpatialRedirectTarget,
   verifySpatialEntryExists,
   type SpatialStorageProviderId,
 } from '@/lib/storage/dual-storage';
 import {
+  detectPano2VrEntryFile,
+  MAX_BUNDLE_BYTES,
+  MAX_BUNDLE_FILES,
+  parsePano2VrXml,
+} from '@/lib/spatial/pano-xml';
+import {
+  SPATIAL_BUNDLE_SERVICES,
+  SPATIAL_BUNDLE_SERVICE_ORDER,
   SPATIAL_SERVICE_CATALOG,
   SPATIAL_SERVICE_ORDER,
   type ReleaseFileManifestItem,
   type SpatialAssetMetadata,
   type SpatialAuditEvent,
+  type SpatialBundleMetadata,
+  type SpatialBundleServiceKey,
   type SpatialProjectRecord,
   type SpatialRelease,
+  type SpatialReleaseFileEntry,
+  type SpatialReleaseMetadata,
   type SpatialServiceTrack,
   type SpatialServiceType,
   type TrackVisibility,
@@ -336,7 +352,7 @@ function buildSeedProjects(): SpatialProjectRecord[] {
       virtual_tour: makeEmptyTrack('virtual_tour', 'obsidian-pavilion-tour', true),
       virtual_reality: makeEmptyTrack('virtual_reality', 'obsidian-pavilion-tour', true),
       webxr_3d: makeEmptyTrack('webxr_3d', 'obsidian-pavilion-tour', true),
-      vizsplat: makeEmptyTrack('vizsplat', 'obsidian-pavilion', true),
+      vizsplat: makeEmptyTrack('vizsplat', 'obsidian-pavilion-tour', true),
       tabletop_ar: makeEmptyTrack('tabletop_ar', 'obsidian-pavilion-tour', true),
     },
     milestones: [],
@@ -356,12 +372,70 @@ function buildSeedProjects(): SpatialProjectRecord[] {
   return [azureProject, obsidianProject];
 }
 
+function ensureAllProjectTracks(project: SpatialProjectRecord): SpatialProjectRecord {
+  if (!project.tracks) {
+    project.tracks = {} as Record<SpatialServiceType, SpatialServiceTrack>;
+  }
+  const activeBundle = project.activeBundle;
+
+  for (const svc of SPATIAL_SERVICE_ORDER) {
+    const bundleKey = TRACK_TO_BUNDLE_KEY[svc];
+    const bundleIncludesSvc = Boolean(
+      activeBundle && activeBundle.enabledServices.includes(bundleKey)
+    );
+
+    if (!project.tracks[svc]) {
+      project.tracks[svc] = makeEmptyTrack(svc, project.slug, bundleIncludesSvc || !activeBundle);
+    }
+
+    const track = project.tracks[svc];
+    if (
+      bundleIncludesSvc &&
+      activeBundle &&
+      !track.publishedReleaseId &&
+      track.releases.length === 0
+    ) {
+      const relId = `rel-bnd-${svc}-${activeBundle.version}`;
+      track.enabled = true;
+      track.publishedReleaseId = relId;
+      track.releases.unshift({
+        id: relId,
+        version: activeBundle.version,
+        status: 'live',
+        storageProvider: activeBundle.storageProvider,
+        storagePrefix: activeBundle.storagePrefix,
+        entryFile: activeBundle.entryFile,
+        publicEntryUrl: activeBundle.bundleReleaseUrl,
+        mirrorEntryUrl: activeBundle.mirrorEntryUrl,
+        fileCount: activeBundle.fileCount,
+        totalBytes: activeBundle.totalBytes,
+        checksumSha256: activeBundle.checksumSha256,
+        releaseNotes:
+          activeBundle.releaseNotes || `Bundle "${activeBundle.bundleName}"`,
+        uploadedBy: activeBundle.activatedBy,
+        createdAt: activeBundle.activatedAt,
+        promotedAt: activeBundle.activatedAt,
+        parsedMetadata: {
+          detectedModelFiles: activeBundle.detectedModelFiles,
+        },
+        files: [],
+        bundleId: activeBundle.id,
+        bundleName: activeBundle.bundleName,
+        bundleServices: activeBundle.enabledServices,
+        isBundleRelease: true,
+      });
+    }
+  }
+  return project;
+}
+
 async function readStore(): Promise<RegistryStore> {
   await ensureSeedHostedBundles();
   try {
     const raw = await fs.readFile(REGISTRY_FILE, 'utf8');
     const parsed = JSON.parse(raw) as RegistryStore;
     if (Array.isArray(parsed.projects)) {
+      parsed.projects = parsed.projects.map(ensureAllProjectTracks);
       return parsed;
     }
   } catch {
@@ -1132,4 +1206,768 @@ export async function finalizePresignedSpatialRelease(
   }
 
   return { project, release, warnings };
+}
+
+export interface CreateSpatialBundleInput {
+  projectId: string;
+  bundleName: string;
+  enabledServices: SpatialBundleServiceKey[];
+  storageProvider: SpatialStorageProviderId;
+  entryFile: string;
+  files: Array<{
+    relativePath: string;
+    body: Buffer;
+    contentType: string;
+  }>;
+  parsedMetadata: SpatialAssetMetadata;
+  releaseNotes?: string;
+  uploadedBy?: string;
+}
+
+const TRACK_TO_BUNDLE_KEY: Record<SpatialServiceType, SpatialBundleServiceKey> = {
+  virtual_tour: 'virtual_tour',
+  virtual_reality: 'virtual_reality',
+  webxr_3d: 'webxr',
+  vizsplat: 'vizsplat',
+  tabletop_ar: 'webar',
+};
+
+/**
+ * Uploads a single unified Pano2VR Spatial Bundle once, saves bundle metadata
+ * on the project, automatically activates every ticked service track as Live
+ * bound directly to the hosted index.html, and leaves unticked services Inactive.
+ */
+export async function createAndActivateSpatialBundle(
+  payload: CreateSpatialBundleInput
+): Promise<{
+  project: SpatialProjectRecord;
+  bundle: SpatialBundleMetadata;
+  warnings: string[];
+}> {
+  const store = await readStore();
+  const project = store.projects.find(
+    (p) => p.id === payload.projectId || p.slug === payload.projectId
+  );
+  if (!project) {
+    throw new Error(`Project "${payload.projectId}" not found.`);
+  }
+
+  const cleanBundleName = payload.bundleName.trim();
+  if (!cleanBundleName) {
+    throw new Error('Bundle Name is required.');
+  }
+
+  const enabledServices = SPATIAL_BUNDLE_SERVICE_ORDER.filter((key) =>
+    payload.enabledServices.includes(key)
+  );
+  if (enabledServices.length === 0) {
+    throw new Error('Select at least one spatial service to activate with this bundle.');
+  }
+
+  const existingHistory = Array.isArray(project.bundleHistory) ? project.bundleHistory : [];
+  const nextBundleVersion =
+    existingHistory.reduce((max, b) => Math.max(max, b.version), project.activeBundle?.version || 0) + 1;
+
+  const storagePrefix = `${project.slug}/spatial_bundle/v${nextBundleVersion}`;
+  const allWarnings = new Set<string>(payload.parsedMetadata.warnings || []);
+
+  let primaryEntryUrl = '';
+  let mirrorEntryUrl: string | undefined;
+  let actualProvider: SpatialStorageProviderId = payload.storageProvider;
+  const manifest: ReleaseFileManifestItem[] = [];
+  const hash = crypto.createHash('sha256');
+
+  const sortedFiles = [...payload.files].sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  const CONCURRENCY = 12;
+
+  for (let i = 0; i < sortedFiles.length; i += CONCURRENCY) {
+    const batch = sortedFiles.slice(i, i + CONCURRENCY);
+    const results = await Promise.all(
+      batch.map(async (f) => {
+        const key = `${storagePrefix}/${f.relativePath}`;
+        const res = await uploadSpatialObject(payload.storageProvider, {
+          key,
+          body: f.body,
+          contentType: f.contentType,
+        });
+        return { file: f, res };
+      })
+    );
+
+    for (const { file, res } of results) {
+      actualProvider = res.providerUsed;
+      if (res.warnings) {
+        for (const w of res.warnings) allWarnings.add(w);
+      }
+      manifest.push({
+        relativePath: file.relativePath,
+        sizeBytes: file.body.length,
+        contentType: file.contentType,
+      });
+      hash.update(`${file.relativePath}:${file.body.length}|`);
+      if (file.relativePath === payload.entryFile) {
+        primaryEntryUrl = res.primaryUrl;
+        mirrorEntryUrl = res.mirrorUrl;
+      }
+    }
+  }
+
+  if (!primaryEntryUrl) {
+    throw new Error(`Entry file "${payload.entryFile}" was not uploaded.`);
+  }
+
+  const now = new Date().toISOString();
+  const totalBytes = manifest.reduce((acc, f) => acc + f.sizeBytes, 0);
+  const checksumSha256 = hash.digest('hex');
+  const bundleId = `bnd-${crypto.randomBytes(5).toString('hex')}`;
+  const actor = payload.uploadedBy || 'Studio Admin';
+  const serviceTagsText = enabledServices
+    .map((k) => SPATIAL_BUNDLE_SERVICES[k].shortLabel)
+    .join(' · ');
+
+  const bundle: SpatialBundleMetadata = {
+    id: bundleId,
+    bundleName: cleanBundleName,
+    enabledServices,
+    bundleReleaseUrl: primaryEntryUrl,
+    mirrorEntryUrl,
+    version: nextBundleVersion,
+    storageProvider: actualProvider,
+    storagePrefix,
+    entryFile: payload.entryFile,
+    fileCount: manifest.length,
+    totalBytes,
+    checksumSha256,
+    releaseNotes:
+      (payload.releaseNotes || '').trim() ||
+      `Spatial Bundle "${cleanBundleName}" (${serviceTagsText})`,
+    activatedBy: actor,
+    activatedAt: now,
+    detectedModelFiles: payload.parsedMetadata.detectedModelFiles || [],
+  };
+
+  project.activeBundle = bundle;
+  project.bundleHistory = [bundle, ...existingHistory].slice(0, 40);
+
+  const enabledSet = new Set<SpatialBundleServiceKey>(enabledServices);
+
+  // Activate ticked service tracks and deactivate unticked tracks
+  for (const serviceType of SPATIAL_SERVICE_ORDER) {
+    const track = project.tracks[serviceType] || makeEmptyTrack(serviceType, project.slug, false);
+    project.tracks[serviceType] = track;
+
+    const bundleKey = TRACK_TO_BUNDLE_KEY[serviceType];
+    const shouldActivate = enabledSet.has(bundleKey);
+
+    if (shouldActivate) {
+      const nextTrackVersion =
+        track.releases.reduce((max, r) => Math.max(max, r.version), 0) + 1;
+
+      for (const existing of track.releases) {
+        if (existing.status === 'live') existing.status = 'archived';
+      }
+
+      const release: SpatialRelease = {
+        id: `rel-${crypto.randomBytes(5).toString('hex')}`,
+        version: nextTrackVersion,
+        status: 'live',
+        storageProvider: actualProvider,
+        storagePrefix,
+        entryFile: payload.entryFile,
+        publicEntryUrl: primaryEntryUrl,
+        mirrorEntryUrl,
+        fileCount: manifest.length,
+        totalBytes,
+        checksumSha256,
+        releaseNotes:
+          (payload.releaseNotes || '').trim() ||
+          `Bundle "${cleanBundleName}" · ${serviceTagsText}`,
+        uploadedBy: actor,
+        createdAt: now,
+        promotedAt: now,
+        parsedMetadata: {
+          ...payload.parsedMetadata,
+          warnings: Array.from(allWarnings),
+        },
+        files: manifest,
+        bundleId,
+        bundleName: cleanBundleName,
+        bundleServices: enabledServices,
+        isBundleRelease: true,
+      };
+
+      track.enabled = true;
+      track.publishedReleaseId = release.id;
+      track.releases.unshift(release);
+      track.updatedAt = now;
+    } else {
+      for (const existing of track.releases) {
+        if (existing.status === 'live') existing.status = 'archived';
+      }
+      track.enabled = false;
+      track.publishedReleaseId = null;
+      track.updatedAt = now;
+    }
+  }
+
+  project.updatedAt = now;
+  project.auditLog.unshift({
+    id: `aud-${crypto.randomBytes(4).toString('hex')}`,
+    timestamp: now,
+    actor,
+    action: 'promoted',
+    version: nextBundleVersion,
+    detail: `Activated Spatial Bundle "${cleanBundleName}" v${nextBundleVersion} (${manifest.length} files, ${actualProvider}) across: ${serviceTagsText}.`,
+  });
+  project.auditLog = project.auditLog.slice(0, 80);
+
+  await writeStore(store);
+
+  return {
+    project,
+    bundle,
+    warnings: Array.from(allWarnings),
+  };
+}
+
+/**
+ * Reserves the next sequential version number and immutable storage prefix
+ * for a chunked/batched Spatial Bundle upload.
+ */
+export async function reserveNextSpatialBundleVersion(projectIdOrSlug: string): Promise<{
+  projectId: string;
+  projectSlug: string;
+  version: number;
+  storagePrefix: string;
+}> {
+  const store = await readStore();
+  const project = store.projects.find(
+    (p) => p.id === projectIdOrSlug || p.slug === projectIdOrSlug
+  );
+  if (!project) {
+    throw new Error(`Project "${projectIdOrSlug}" not found.`);
+  }
+  const existingHistory = Array.isArray(project.bundleHistory) ? project.bundleHistory : [];
+  const nextVersion =
+    existingHistory.reduce((max, b) => Math.max(max, b.version), project.activeBundle?.version || 0) +
+    1;
+
+  return {
+    projectId: project.id,
+    projectSlug: project.slug,
+    version: nextVersion,
+    storagePrefix: `${project.slug}/spatial_bundle/v${nextVersion}`,
+  };
+}
+
+export interface FinalizeBatchedSpatialBundleInput {
+  projectId: string;
+  version: number;
+  bundleName: string;
+  enabledServices: SpatialBundleServiceKey[];
+  storageProvider: SpatialStorageProviderId;
+  entryFile?: string;
+  entryPublicUrl?: string;
+  entryMirrorUrl?: string;
+  uploadedFiles?: Array<{ relativePath: string; sizeBytes: number; contentType?: string }>;
+  releaseNotes?: string;
+  uploadedBy?: string;
+  warnings?: string[];
+  driveFileId?: string;
+  driveFileName?: string;
+}
+
+/**
+ * Finalizes a chunked/batched Spatial Bundle upload after all file batches
+ * have been written to storage, activating every ticked service track across
+ * the project dashboard and client portal.
+ */
+export async function finalizeBatchedSpatialBundle(
+  payload: FinalizeBatchedSpatialBundleInput
+): Promise<{
+  project: SpatialProjectRecord;
+  bundle: SpatialBundleMetadata;
+  warnings: string[];
+}> {
+  const store = await readStore();
+  const project = store.projects.find(
+    (p) => p.id === payload.projectId || p.slug === payload.projectId
+  );
+  if (!project) {
+    throw new Error(`Project "${payload.projectId}" not found.`);
+  }
+
+  const cleanBundleName = payload.bundleName.trim();
+  if (!cleanBundleName) {
+    throw new Error('Bundle Name is required.');
+  }
+
+  const enabledServices = SPATIAL_BUNDLE_SERVICE_ORDER.filter((key) =>
+    payload.enabledServices.includes(key)
+  );
+  if (enabledServices.length === 0) {
+    throw new Error('Select at least one spatial service to activate with this bundle.');
+  }
+
+  const version = Math.floor(Number(payload.version));
+  if (!Number.isFinite(version) || version < 1 || version > 9999) {
+    throw new Error('Invalid bundle version number.');
+  }
+
+  const storagePrefix = `${project.slug}/spatial_bundle/v${version}`;
+  const allWarnings = new Set<string>(payload.warnings || []);
+
+  // Build authoritative file manifest (scanning local disk when stored locally)
+  const localFiles = await listLocalSpatialPrefixFiles(storagePrefix);
+  let manifest: ReleaseFileManifestItem[] = [];
+  if (localFiles.length > 0) {
+    manifest = localFiles;
+  } else if (Array.isArray(payload.uploadedFiles) && payload.uploadedFiles.length > 0) {
+    manifest = payload.uploadedFiles
+      .map((f) => {
+        const clean = sanitizeObjectKey(f.relativePath);
+        if (!clean) return null;
+        return {
+          relativePath: clean,
+          sizeBytes: Math.max(0, Math.floor(Number(f.sizeBytes) || 0)),
+          contentType: f.contentType || inferSpatialMimeType(clean),
+        };
+      })
+      .filter((x): x is ReleaseFileManifestItem => Boolean(x))
+      .sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  }
+
+  if (manifest.length === 0) {
+    throw new Error('No uploaded bundle files were found for this version. Please upload files first.');
+  }
+  if (manifest.length > MAX_BUNDLE_FILES) {
+    throw new Error(`Bundle contains ${manifest.length} files, exceeding the ${MAX_BUNDLE_FILES}-file cap.`);
+  }
+
+  const totalBytes = manifest.reduce((acc, f) => acc + f.sizeBytes, 0);
+  if (totalBytes > MAX_BUNDLE_BYTES) {
+    throw new Error('Bundle exceeds the 2 GB maximum size limit.');
+  }
+
+  // Detect entry HTML file
+  const detected = detectPano2VrEntryFile(
+    manifest.map((f) => ({
+      relativePath: f.relativePath,
+      originalPath: f.relativePath,
+      sizeBytes: f.sizeBytes,
+    }))
+  );
+  const preferredClean = payload.entryFile ? sanitizeObjectKey(payload.entryFile) : null;
+  const entryFile =
+    preferredClean &&
+    manifest.some((f) => f.relativePath === preferredClean) &&
+    /\.(html|htm)$/i.test(preferredClean)
+      ? preferredClean
+      : detected.entryFile;
+
+  if (!entryFile) {
+    throw new Error(
+      'Missing entry HTML file (expected index.html, pano.html, or tour.html at bundle root).'
+    );
+  }
+
+  // Read pano.xml from local storage if present to extract Pano2VR tour metadata
+  let panoXmlContent: string | null = null;
+  const panoXmlEntry = manifest.find((f) => {
+    const lower = f.relativePath.toLowerCase();
+    return lower === 'pano.xml' || lower.endsWith('/pano.xml');
+  });
+  if (panoXmlEntry && localFiles.length > 0) {
+    const resolvedPano = await resolveLocalSpatialFile(`${storagePrefix}/${panoXmlEntry.relativePath}`);
+    if (resolvedPano) {
+      panoXmlContent = await fs.readFile(resolvedPano.absolutePath, 'utf8').catch(() => null);
+    }
+  }
+
+  const parsedPano = parsePano2VrXml(
+    panoXmlContent,
+    manifest.map((f) => ({
+      relativePath: f.relativePath,
+      originalPath: f.relativePath,
+      sizeBytes: f.sizeBytes,
+    })),
+    entryFile,
+    detected.htmlCandidates
+  );
+  if (!parsedPano.xmlFound) {
+    allWarnings.push('pano.xml not detected at bundle root — bundle will launch directly via entry HTML.');
+  }
+
+  const modelFiles = manifest
+    .map((f) => f.relativePath)
+    .filter((p) => /\.(sog|glb|gltf|usdz|ply|splat|spz|ksplat)$/i.test(p));
+  const splatFile = manifest.find((f) => /\.(sog|spz|splat|ply|ksplat)$/i.test(f.relativePath));
+
+  const parsedMetadata: SpatialAssetMetadata = {
+    pano2vr: parsedPano,
+    primaryAssetFile: entryFile,
+    hasUsdz: manifest.some((f) => f.relativePath.toLowerCase().endsWith('.usdz')),
+    hasGlb: manifest.some((f) => /\.(glb|gltf)$/i.test(f.relativePath)),
+    splatFormat: splatFile
+      ? path.extname(splatFile.relativePath).replace('.', '').toUpperCase()
+      : undefined,
+    detectedModelFiles: modelFiles,
+    warnings: Array.from(allWarnings),
+  };
+
+  // Resolve and verify primary entry URL
+  const encodedEntryPath = `${storagePrefix}/${entryFile}`
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  const primaryEntryUrl =
+    payload.entryPublicUrl && validateSpatialRedirectTarget(payload.entryPublicUrl)
+      ? payload.entryPublicUrl
+      : `/hosted-spatial/${encodedEntryPath}`;
+  const mirrorEntryUrl =
+    payload.entryMirrorUrl && validateSpatialRedirectTarget(payload.entryMirrorUrl)
+      ? payload.entryMirrorUrl
+      : undefined;
+
+  if (!validateSpatialRedirectTarget(primaryEntryUrl)) {
+    throw new Error('Bundle entry URL is not on an allowlisted spatial storage host.');
+  }
+
+  const actualProvider: SpatialStorageProviderId =
+    payload.storageProvider === 'google_drive'
+      ? 'google_drive'
+      : primaryEntryUrl.startsWith('/hosted-spatial/')
+        ? 'local'
+        : payload.storageProvider;
+
+  const health = await verifySpatialEntryExists(
+    actualProvider === 'google_drive' ? 'local' : actualProvider,
+    storagePrefix,
+    entryFile,
+    primaryEntryUrl
+  );
+  if (!health.reachable) {
+    throw new Error(health.detail || `Uploaded entry file "${entryFile}" could not be verified.`);
+  }
+
+  const hash = crypto.createHash('sha256');
+  for (const f of manifest) {
+    hash.update(`${f.relativePath}:${f.sizeBytes}|`);
+  }
+  const checksumSha256 = hash.digest('hex');
+
+  const now = new Date().toISOString();
+  const bundleId = `bnd-${crypto.randomBytes(5).toString('hex')}`;
+  const actor = payload.uploadedBy || 'Studio Admin';
+  const serviceTagsText = enabledServices
+    .map((k) => SPATIAL_BUNDLE_SERVICES[k].shortLabel)
+    .join(' · ');
+
+  const bundle: SpatialBundleMetadata = {
+    id: bundleId,
+    bundleName: cleanBundleName,
+    enabledServices,
+    bundleReleaseUrl: primaryEntryUrl,
+    mirrorEntryUrl,
+    version,
+    storageProvider: actualProvider,
+    storagePrefix,
+    entryFile,
+    fileCount: manifest.length,
+    totalBytes,
+    checksumSha256,
+    releaseNotes:
+      (payload.releaseNotes || '').trim() ||
+      `Spatial Bundle "${cleanBundleName}" (${serviceTagsText})`,
+    activatedBy: actor,
+    activatedAt: now,
+    detectedModelFiles: modelFiles,
+    ...(payload.driveFileId ? { driveFileId: payload.driveFileId } : {}),
+    ...(payload.driveFileName ? { driveFileName: payload.driveFileName } : {}),
+  };
+
+  const existingHistory = Array.isArray(project.bundleHistory) ? project.bundleHistory : [];
+  project.activeBundle = bundle;
+  project.bundleHistory = [bundle, ...existingHistory].slice(0, 40);
+
+  const enabledSet = new Set<SpatialBundleServiceKey>(enabledServices);
+
+  // Activate ticked service tracks and deactivate unticked tracks
+  for (const serviceType of SPATIAL_SERVICE_ORDER) {
+    const track = project.tracks[serviceType] || makeEmptyTrack(serviceType, project.slug, false);
+    project.tracks[serviceType] = track;
+
+    const bundleKey = TRACK_TO_BUNDLE_KEY[serviceType];
+    const shouldActivate = enabledSet.has(bundleKey);
+
+    if (shouldActivate) {
+      const nextTrackVersion =
+        track.releases.reduce((max, r) => Math.max(max, r.version), 0) + 1;
+
+      for (const existing of track.releases) {
+        if (existing.status === 'live') existing.status = 'archived';
+      }
+
+      const release: SpatialRelease = {
+        id: `rel-${crypto.randomBytes(5).toString('hex')}`,
+        version: nextTrackVersion,
+        status: 'live',
+        storageProvider: actualProvider,
+        storagePrefix,
+        entryFile,
+        publicEntryUrl: primaryEntryUrl,
+        mirrorEntryUrl,
+        fileCount: manifest.length,
+        totalBytes,
+        checksumSha256,
+        releaseNotes:
+          (payload.releaseNotes || '').trim() ||
+          `Bundle "${cleanBundleName}" · ${serviceTagsText}`,
+        uploadedBy: actor,
+        createdAt: now,
+        promotedAt: now,
+        parsedMetadata,
+        files: manifest,
+        bundleId,
+        bundleName: cleanBundleName,
+        bundleServices: enabledServices,
+        isBundleRelease: true,
+        ...(payload.driveFileId ? { driveFileId: payload.driveFileId } : {}),
+        ...(payload.driveFileName ? { driveFileName: payload.driveFileName } : {}),
+      };
+
+      track.enabled = true;
+      track.publishedReleaseId = release.id;
+      track.releases.unshift(release);
+      track.updatedAt = now;
+    } else {
+      for (const existing of track.releases) {
+        if (existing.status === 'live') existing.status = 'archived';
+      }
+      track.enabled = false;
+      track.publishedReleaseId = null;
+      track.updatedAt = now;
+    }
+  }
+
+  project.updatedAt = now;
+  project.auditLog.unshift({
+    id: `aud-${crypto.randomBytes(4).toString('hex')}`,
+    timestamp: now,
+    actor,
+    action: 'promoted',
+    version,
+    detail: `Activated Spatial Bundle "${cleanBundleName}" v${version} (${manifest.length} files, ${actualProvider}) across: ${serviceTagsText}.`,
+  });
+  project.auditLog = project.auditLog.slice(0, 80);
+
+  await writeStore(store);
+
+  return {
+    project,
+    bundle,
+    warnings: Array.from(allWarnings),
+  };
+}
+
+/**
+ * Resolves any of the 5 Spatial Bundle service keys (including `vizsplat`) by slug
+ * for instant HTTP 307 direct launch straight to the hosted Pano2VR `index.html`.
+ */
+export async function resolveLiveBundleServiceBySlug(
+  serviceKey: SpatialBundleServiceKey,
+  slug: string,
+  providedAccessCode?: string | null
+): Promise<{
+  project: SpatialProjectRecord;
+  redirectUrl: string;
+  bundleName?: string;
+  locked?: boolean;
+} | null> {
+  const mappedTrack = SPATIAL_BUNDLE_SERVICES[serviceKey]?.mappedTrack;
+  if (mappedTrack) {
+    const resolved = await resolveLiveServiceBySlug(mappedTrack, slug, providedAccessCode);
+    if (resolved) {
+      return {
+        project: resolved.project,
+        redirectUrl: resolved.entryUrl,
+        bundleName: resolved.release.bundleName || resolved.project.activeBundle?.bundleName,
+        locked: resolved.locked,
+      };
+    }
+  }
+
+  const normalized = slug.trim().toLowerCase();
+  if (!normalized) return null;
+
+  const store = await readStore();
+  for (const project of store.projects) {
+    const activeBundle = project.activeBundle;
+    if (!activeBundle || !activeBundle.enabledServices.includes(serviceKey)) continue;
+
+    const matchesSlug =
+      project.slug.toLowerCase() === normalized ||
+      project.id.toLowerCase() === normalized ||
+      project.tracks.virtual_tour?.canonicalSlug.toLowerCase() === normalized;
+
+    if (!matchesSlug) continue;
+
+    const vtTrack = project.tracks.virtual_tour;
+    if (vtTrack?.visibility === 'private') return null;
+
+    let entryUrl: string | null = null;
+    if (validateSpatialRedirectTarget(activeBundle.bundleReleaseUrl)) {
+      entryUrl = activeBundle.bundleReleaseUrl;
+    } else if (
+      activeBundle.mirrorEntryUrl &&
+      validateSpatialRedirectTarget(activeBundle.mirrorEntryUrl)
+    ) {
+      entryUrl = activeBundle.mirrorEntryUrl;
+    }
+    if (!entryUrl) continue;
+
+    const requiresCode = vtTrack?.visibility === 'client_only' && Boolean(vtTrack?.accessCode);
+    const codeValid =
+      !requiresCode ||
+      (typeof providedAccessCode === 'string' &&
+        providedAccessCode.trim() === vtTrack?.accessCode);
+
+    return {
+      project,
+      redirectUrl: entryUrl,
+      bundleName: activeBundle.bundleName,
+      locked: !codeValid,
+    };
+  }
+
+  return null;
+}
+
+export interface ClientActiveBundlePayload {
+  projectId: string;
+  projectTitle: string;
+  clientCompany: string;
+  slug: string;
+  bundleName: string;
+  version: number;
+  enabledServices: SpatialBundleServiceKey[];
+  bundleReleaseUrl: string;
+  activatedAt: string;
+  fileCount: number;
+  totalBytes: number;
+  services: Array<{
+    key: SpatialBundleServiceKey;
+    label: string;
+    shortLabel: string;
+    description: string;
+    launchUrl: string;
+    directUrl: string;
+  }>;
+}
+
+/**
+ * Looks up the active Spatial Bundle for the Client Portal (`/client-view/[accessCode]`),
+ * matching by access code, slug, project ID, or falling back to the latest active bundle
+ * for demo preview codes (e.g. `VIZTR-882`, `OBS-2026`).
+ */
+export async function getClientActiveBundle(query: {
+  code?: string | null;
+  slug?: string | null;
+}): Promise<ClientActiveBundlePayload | null> {
+  const store = await readStore();
+  const cleanCode = (query.code || '').trim().toLowerCase();
+  const cleanSlug = (query.slug || '').trim().toLowerCase();
+
+  let matched: SpatialProjectRecord | undefined;
+
+  if (cleanSlug) {
+    matched = store.projects.find(
+      (p) =>
+        p.activeBundle &&
+        (p.slug.toLowerCase() === cleanSlug || p.id.toLowerCase() === cleanSlug)
+    );
+  }
+
+  if (!matched && cleanCode) {
+    matched = store.projects.find((p) => {
+      if (!p.activeBundle) return false;
+      const trackCodes = SPATIAL_SERVICE_ORDER.map((s) =>
+        (p.tracks[s]?.accessCode || '').trim().toLowerCase()
+      ).filter(Boolean);
+      return (
+        trackCodes.includes(cleanCode) ||
+        p.slug.toLowerCase() === cleanCode ||
+        p.id.toLowerCase() === cleanCode
+      );
+    });
+  }
+
+  if (!matched) {
+    const withBundles = store.projects
+      .filter((p) => Boolean(p.activeBundle))
+      .sort((a, b) =>
+        (b.activeBundle?.activatedAt || '').localeCompare(a.activeBundle?.activatedAt || '')
+      );
+    matched = withBundles[0] || store.projects[0];
+  }
+
+  if (!matched) return null;
+
+  // Gather active services from both the active Spatial Bundle AND individually promoted live tracks
+  const liveTrackByKey = new Map<
+    SpatialBundleServiceKey,
+    { url: string; version: number; promotedAt: string; fileCount: number; totalBytes: number }
+  >();
+  for (const svc of SPATIAL_SERVICE_ORDER) {
+    const track = matched.tracks[svc];
+    if (!track || !track.enabled || !track.publishedReleaseId) continue;
+    const liveRel = track.releases.find((r) => r.id === track.publishedReleaseId);
+    if (!liveRel) continue;
+    liveTrackByKey.set(TRACK_TO_BUNDLE_KEY[svc], {
+      url: liveRel.publicEntryUrl,
+      version: liveRel.version,
+      promotedAt: liveRel.promotedAt || liveRel.createdAt,
+      fileCount: liveRel.fileCount,
+      totalBytes: liveRel.totalBytes,
+    });
+  }
+
+  const bundle = matched.activeBundle || null;
+  const enabledKeySet = new Set<SpatialBundleServiceKey>(bundle?.enabledServices || []);
+  for (const k of liveTrackByKey.keys()) {
+    enabledKeySet.add(k);
+  }
+  const enabledServices = SPATIAL_BUNDLE_SERVICE_ORDER.filter((k) => enabledKeySet.has(k));
+
+  if (enabledServices.length === 0) return null;
+
+  const firstLiveTrack = Array.from(liveTrackByKey.values())[0];
+  const bundleReleaseUrl =
+    bundle?.bundleReleaseUrl || firstLiveTrack?.url || `/virtual-tour/${encodeURIComponent(matched.slug)}`;
+
+  return {
+    projectId: matched.id,
+    projectTitle: matched.title,
+    clientCompany: matched.clientCompany,
+    slug: matched.slug,
+    bundleName: bundle?.bundleName || `${matched.title} — Spatial Suite`,
+    version: bundle?.version || firstLiveTrack?.version || 1,
+    enabledServices,
+    bundleReleaseUrl,
+    activatedAt: bundle?.activatedAt || firstLiveTrack?.promotedAt || matched.updatedAt,
+    fileCount: bundle?.fileCount || firstLiveTrack?.fileCount || 0,
+    totalBytes: bundle?.totalBytes || firstLiveTrack?.totalBytes || 0,
+    services: enabledServices.map((key) => {
+      const def = SPATIAL_BUNDLE_SERVICES[key];
+      const liveTrack = liveTrackByKey.get(key);
+      return {
+        key,
+        label: def.label,
+        shortLabel: def.shortLabel,
+        description: def.description,
+        launchUrl: def.canonicalRoute(matched!.slug),
+        directUrl: liveTrack?.url || bundleReleaseUrl,
+      };
+    }),
+  };
 }

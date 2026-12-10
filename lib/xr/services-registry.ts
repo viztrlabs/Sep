@@ -23,7 +23,7 @@ export const SPATIAL_SERVICES: SpatialServiceItem[] = [
     features: ['SparkJS 2.0 LoD', 'Collision Hull Snapping', 'SuperSplat Cleanup', 'Zero-Install URL'],
     hardwareSupport: ['Desktop WebGL2', 'iOS Safari', 'Android Chrome', 'Quest 3'],
     thumbnailUrl: '/images/viztr/xr-vizsplat.jpg',
-    demoRoute: '/xr-world/vizsplat/obsidian-pavilion',
+    demoRoute: '/virtual-tour/azure-sky-villa',
   },
   {
     id: 'virtual-tour',

@@ -987,7 +987,7 @@ export default function SphrSpaceEditor({
                   <label className="text-neutral-400 block mb-1">Space ID</label>
                   <input
                     type="text"
-                    value={space.id}
+                    value={space.id ?? ''}
                     onChange={(e) => handleUpdateMeta('id', e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
                   />
@@ -996,7 +996,7 @@ export default function SphrSpaceEditor({
                   <label className="text-neutral-400 block mb-1">Title</label>
                   <input
                     type="text"
-                    value={space.title}
+                    value={space.title ?? ''}
                     onChange={(e) => handleUpdateMeta('title', e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
                   />
@@ -1004,7 +1004,7 @@ export default function SphrSpaceEditor({
                 <div>
                   <label className="text-neutral-400 block mb-1">Discipline Type</label>
                   <select
-                    value={space.type}
+                    value={space.type ?? 'hybrid'}
                     onChange={(e) => handleUpdateMeta('type', e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-[#141922] border border-white/15 text-white"
                   >
@@ -1313,7 +1313,7 @@ export default function SphrSpaceEditor({
                             </select>
                             <input
                               type="text"
-                              value={draft.label}
+                              value={draft.label ?? ''}
                               onChange={(e) =>
                                 setNodeLinkDrafts((prev) => ({
                                   ...prev,
@@ -1327,7 +1327,7 @@ export default function SphrSpaceEditor({
                               <label className="inline-flex items-center gap-1.5 text-[10px] text-neutral-400 cursor-pointer">
                                 <input
                                   type="checkbox"
-                                  checked={draft.bidirectional}
+                                  checked={Boolean(draft.bidirectional)}
                                   onChange={(e) =>
                                     setNodeLinkDrafts((prev) => ({
                                       ...prev,
@@ -1457,7 +1457,7 @@ export default function SphrSpaceEditor({
                             tagTitleInputRefs.current[tag.id] = el;
                           }}
                           type="text"
-                          value={tag.title}
+                          value={tag.title ?? ''}
                           onChange={(e) => handleUpdateTag(tag.id, { title: e.target.value })}
                           placeholder="e.g. Low-E Acoustic Glazing"
                           className="w-full px-2.5 py-1.5 rounded bg-black/50 border border-white/15 focus:border-[#63D7E8] focus:outline-none text-white text-[11px]"
@@ -1467,7 +1467,7 @@ export default function SphrSpaceEditor({
                       <div>
                         <label className="text-[10px] text-neutral-400 block mb-1">Description</label>
                         <textarea
-                          value={tag.text}
+                          value={tag.text ?? ''}
                           rows={2}
                           onChange={(e) => handleUpdateTag(tag.id, { text: e.target.value })}
                           placeholder="Architectural specification, finish note, or spatial detail…"
@@ -1526,7 +1526,7 @@ export default function SphrSpaceEditor({
                               <input
                                 type="number"
                                 step="0.05"
-                                value={tag.position[axisIdx]}
+                                value={tag.position?.[axisIdx] ?? 0}
                                 onChange={(e) => {
                                   const num = Number.parseFloat(e.target.value);
                                   const nextPos: [number, number, number] = [...tag.position];

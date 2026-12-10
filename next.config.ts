@@ -11,8 +11,8 @@ const nextConfig: NextConfig = {
   },
   productionBrowserSourceMaps: false,
   onDemandEntries: {
-    maxInactiveAge: 180 * 1000,
-    pagesBufferLength: 6,
+    maxInactiveAge: 60 * 1000,
+    pagesBufferLength: 2,
   },
   experimental: {
     webpackBuildWorker: false,
@@ -140,6 +140,21 @@ const nextConfig: NextConfig = {
         source: '/xr-world/virtual-tour/client/:path*',
         destination: '/virtual-tour/:path*',
         permanent: true,
+      },
+      {
+        source: '/xr-world/supersplat',
+        destination: '/xr-world/vizsplat',
+        permanent: false,
+      },
+      {
+        source: '/xr-world/super-splat',
+        destination: '/xr-world/vizsplat',
+        permanent: false,
+      },
+      {
+        source: '/vizsplat',
+        destination: '/xr-world/vizsplat',
+        permanent: false,
       },
     ];
   },

@@ -268,7 +268,7 @@ export default function AIDashboardPanel() {
           {Object.entries(status.components).map(([key, val]) => (
             <div
               key={key}
-              className="p-3 rounded-xl bg-[#201f20] border border-[#353436] flex items-center gap-2"
+              className="p-3 rounded-lg bg-[#201f20] border border-[#353436] flex items-center gap-2"
             >
               <span className={`w-2 h-2 rounded-full ${val === 'operational' ? 'bg-emerald-400' : 'bg-amber-400'}`} />
               <span className="text-[11px] font-mono text-[#A1A1AA] capitalize">
@@ -306,7 +306,7 @@ export default function AIDashboardPanel() {
         <div className="space-y-6">
           {/* KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] space-y-1">
+            <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-1">
               <div className="flex items-center justify-between text-[#A1A1AA] text-xs font-mono">
                 <span>DEPLOYED MODELS</span>
                 <Cpu className="w-4 h-4 text-purple-400" />
@@ -314,7 +314,7 @@ export default function AIDashboardPanel() {
               <div className="text-2xl font-bold text-white font-mono">{status?.models_deployed ?? 0}</div>
               <div className="text-[10px] text-[#dbfcff]">Production active</div>
             </div>
-            <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] space-y-1">
+            <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-1">
               <div className="flex items-center justify-between text-[#A1A1AA] text-xs font-mono">
                 <span>ACTIVE RULES</span>
                 <Zap className="w-4 h-4 text-amber-400" />
@@ -322,7 +322,7 @@ export default function AIDashboardPanel() {
               <div className="text-2xl font-bold text-white font-mono">{status?.rules_active ?? 0}</div>
               <div className="text-[10px] text-[#dbfcff]">Automation engine</div>
             </div>
-            <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] space-y-1">
+            <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-1">
               <div className="flex items-center justify-between text-[#A1A1AA] text-xs font-mono">
                 <span>GOVERNANCE POLICIES</span>
                 <Shield className="w-4 h-4 text-sky-400" />
@@ -330,7 +330,7 @@ export default function AIDashboardPanel() {
               <div className="text-2xl font-bold text-white font-mono">{status?.policies ?? 0}</div>
               <div className="text-[10px] text-sky-400">Active controls</div>
             </div>
-            <div className="p-4 rounded-xl bg-[#201f20] border border-[#353436] space-y-1">
+            <div className="p-4 rounded-lg bg-[#201f20] border border-[#353436] space-y-1">
               <div className="flex items-center justify-between text-[#A1A1AA] text-xs font-mono">
                 <span>AUDIT ENTRIES</span>
                 <Eye className="w-4 h-4 text-[#dbfcff]" />
@@ -341,7 +341,7 @@ export default function AIDashboardPanel() {
           </div>
 
           {/* Component Health Grid */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold font-display text-white">Component Health</h3>
               <span className="text-[10px] font-mono text-[#dbfcff]">Real-time status</span>
@@ -351,7 +351,7 @@ export default function AIDashboardPanel() {
                 Object.entries(status.components).map(([key, val]) => (
                   <div
                     key={key}
-                    className="p-3 rounded-xl bg-[#131314] border border-[#353436] flex items-center gap-3"
+                    className="p-3 rounded-lg bg-[#131314] border border-[#353436] flex items-center gap-3"
                   >
                     <span
                       className={`w-2.5 h-2.5 rounded-full ${val === 'operational' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}
@@ -368,7 +368,7 @@ export default function AIDashboardPanel() {
           </div>
 
           {/* Recent Audit Log */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold font-display text-white">Recent AI Audit Log</h3>
               <button
@@ -421,7 +421,7 @@ export default function AIDashboardPanel() {
       {/* ===== TAB: PREDICTIVE ===== */}
       {activeTab === 'predictive' && (
         <div className="space-y-6">
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[#dbfcff]" />
@@ -440,7 +440,7 @@ export default function AIDashboardPanel() {
             </p>
 
             {predictionResult && (
-              <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-3">
+              <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-3">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
                     <div className="text-[10px] font-mono text-[#71717A] uppercase">Churn Risk</div>
@@ -470,7 +470,7 @@ export default function AIDashboardPanel() {
           </div>
 
           {/* Project Risk Assessment */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
             <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
               <Target className="w-4 h-4 text-amber-400" />
               Project Risk Assessment
@@ -504,7 +504,7 @@ export default function AIDashboardPanel() {
       {/* ===== TAB: NLP ===== */}
       {activeTab === 'nlp' && (
         <div className="space-y-6">
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
             <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
               <FileText className="w-4 h-4 text-[#dbfcff]" />
               Natural Language Processing Engine
@@ -552,7 +552,7 @@ export default function AIDashboardPanel() {
 
             {/* NLP Result */}
             {nlpResult && nlpResult.success && (
-              <div className="p-4 rounded-xl bg-[#131314] border border-[#353436] space-y-3">
+              <div className="p-4 rounded-lg bg-[#131314] border border-[#353436] space-y-3">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
                     <div className="text-[10px] font-mono text-[#71717A] uppercase">Intent</div>
@@ -603,7 +603,7 @@ export default function AIDashboardPanel() {
       {/* ===== TAB: AUTOMATION ===== */}
       {activeTab === 'automation' && (
         <div className="space-y-6">
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
                 <Zap className="w-4 h-4 text-amber-400" />
@@ -621,7 +621,7 @@ export default function AIDashboardPanel() {
                 {rules.map((rule) => (
                   <div
                     key={rule.id}
-                    className="p-4 rounded-xl bg-[#131314] border border-[#353436] flex items-start justify-between"
+                    className="p-4 rounded-lg bg-[#131314] border border-[#353436] flex items-start justify-between"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2">
@@ -649,7 +649,7 @@ export default function AIDashboardPanel() {
       {/* ===== TAB: ML PIPELINE ===== */}
       {activeTab === 'ml-pipeline' && (
         <div className="space-y-6">
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
                 <Cpu className="w-4 h-4 text-purple-400" />
@@ -665,7 +665,7 @@ export default function AIDashboardPanel() {
                 {models.map((model) => (
                   <div
                     key={model.id}
-                    className="p-4 rounded-xl bg-[#131314] border border-[#353436] flex items-center justify-between"
+                    className="p-4 rounded-lg bg-[#131314] border border-[#353436] flex items-center justify-between"
                   >
                     <div className="flex items-center gap-4">
                       <div className="w-10 h-10 rounded-lg bg-purple-500/10 border border-purple-500/30 flex items-center justify-center">
@@ -703,7 +703,7 @@ export default function AIDashboardPanel() {
       {activeTab === 'governance' && (
         <div className="space-y-6">
           {/* Policies */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-4">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
                 <Shield className="w-4 h-4 text-sky-400" />
@@ -715,7 +715,7 @@ export default function AIDashboardPanel() {
               {policies.map((policy) => (
                 <div
                   key={policy.id}
-                  className="p-3 rounded-xl bg-[#131314] border border-[#353436] flex items-center justify-between"
+                  className="p-3 rounded-lg bg-[#131314] border border-[#353436] flex items-center justify-between"
                 >
                   <div className="space-y-1">
                     <div className="text-sm font-bold text-white">{policy.name}</div>
@@ -733,7 +733,7 @@ export default function AIDashboardPanel() {
           </div>
 
           {/* Full Audit Log */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
             <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
               <Eye className="w-4 h-4 text-[#dbfcff]" />
               Full Audit Log
@@ -779,7 +779,7 @@ export default function AIDashboardPanel() {
               { label: 'Comments', value: collabMetrics?.totalComments ?? 0, color: 'text-violet-400' },
               { label: 'Open Tasks', value: collabMetrics?.openTasks ?? 0, color: 'text-amber-400' },
             ].map((m) => (
-              <div key={m.label} className="p-3 rounded-xl bg-[#201f20] border border-[#353436]">
+              <div key={m.label} className="p-3 rounded-lg bg-[#201f20] border border-[#353436]">
                 <div className={`text-xl font-bold font-display ${m.color}`}>{m.value}</div>
                 <div className="text-[10px] font-mono text-[#71717A] uppercase">{m.label}</div>
               </div>
@@ -787,7 +787,7 @@ export default function AIDashboardPanel() {
           </div>
 
           {/* AI Agents */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
                 <Users className="w-4 h-4 text-sky-400" />
@@ -802,7 +802,7 @@ export default function AIDashboardPanel() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(collabAgents || []).map((agent: { id: string; name: string; role: string; persona: string; isActive: boolean }) => (
-                <div key={agent.id} className="p-3 rounded-xl bg-[#131314] border border-[#353436]">
+                <div key={agent.id} className="p-3 rounded-lg bg-[#131314] border border-[#353436]">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-sm font-bold text-white">{agent.name}</span>
                     <span className={`w-2 h-2 rounded-full ${agent.isActive ? 'bg-emerald-400' : 'bg-[#52525B]'}`} />
@@ -819,7 +819,7 @@ export default function AIDashboardPanel() {
           </div>
 
           {/* Create session */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
             <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
               <Users className="w-4 h-4 text-sky-400" />
               Start Collaboration Session
@@ -843,7 +843,7 @@ export default function AIDashboardPanel() {
 
           {/* Current session */}
           {currentSession && (
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold font-display text-white">Active Session: {currentSession.name}</h3>
                 <span className="text-[10px] font-mono text-[#dbfcff]">{currentSession.users.length} user(s)</span>
@@ -851,7 +851,7 @@ export default function AIDashboardPanel() {
               {/* Participants */}
               <div className="flex flex-wrap gap-2">
                 {currentSession.users.map((u: { id: string; name: string; role: string; isOnline: boolean }) => (
-                  <span key={u.id} className="text-xs px-2 py-1 rounded-full bg-[#353436] text-[#A1A1AA] border border-[#3a393a]">
+                  <span key={u.id} className="text-xs px-2 py-1 rounded-md bg-[#353436] text-[#A1A1AA] border border-[#3a393a]">
                     {u.name} <span className="text-[#52525B]">({u.role})</span>
                     <span className={`ml-1 inline-block w-1.5 h-1.5 rounded-full ${u.isOnline ? 'bg-emerald-400' : 'bg-[#52525B]'}`} />
                   </span>

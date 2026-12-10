@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ExternalLink, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Globe } from 'lucide-react';
 
 interface EditorClientProps {
   config: Record<string, any>;
@@ -10,76 +10,58 @@ interface EditorClientProps {
 
 export default function EditorClient({ config }: EditorClientProps) {
   const projectId = config?.project?.id || '1';
-  const sceneId = config?.scene?.id || '1001';
   const projectName = config?.project?.name || `Project ${projectId}`;
 
-  // Connect directly to port 3487 for full WebSocket, ShareDB, & engine performance in local dev.
-  // Provide fallback to /editor-embed/ for HTTPS or tunneled environments.
-  const [useProxy, setUseProxy] = React.useState(false);
-  React.useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
-      setUseProxy(true);
-    }
-  }, []);
-
-  const embedUrl = useProxy
-    ? `/editor-embed/editor/project/${projectId}?scene=${sceneId}`
-    : `https://localhost:3487/editor/project/${projectId}?scene=${sceneId}`;
-  const directUrl = `https://localhost:3487/editor/project/${projectId}?scene=${sceneId}`;
-
-  const [iframeKey, setIframeKey] = React.useState(0);
-
   return (
-    <div className="w-screen h-screen overflow-hidden bg-[#1a1a2e] flex flex-col font-mono">
-      {/* Top Breadcrumb Navigation Header */}
-      <header className="h-10 px-4 bg-[#11111b] border-b border-[#282738] flex items-center justify-between z-20 select-none">
+    <div className="w-screen h-screen overflow-hidden bg-[#131314] flex flex-col font-mono text-white">
+      <header className="h-11 px-4 bg-[#171718] border-b border-[#353436] flex items-center justify-between z-20 select-none">
         <div className="flex items-center gap-2.5 text-xs">
           <Link
-            href={`/admin/projects/${projectId}/editor-dashboard`}
-            className="flex items-center gap-1 text-[#71717a] hover:text-[#dbfcff] transition-colors"
-            title="Return to VizTR Project Editor Dashboard"
+            href="/admin/dashboard?section=spatial-pipeline"
+            className="flex items-center gap-1 text-[#A1A1AA] hover:text-[#dbfcff] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Dashboard</span>
+            <span>Spatial Releases</span>
           </Link>
           <span className="text-[#3f3f46]">/</span>
-          <span className="text-[#dbfcff] font-semibold">VizTR Spatial Studio</span>
+          <span className="text-[#63D7E8] font-semibold">Pano2VR Production Handoff</span>
           <span className="text-[#3f3f46]">/</span>
           <span className="text-white truncate max-w-xs">{projectName}</span>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setIframeKey((k) => k + 1)}
-            className="flex items-center gap-1 px-2 py-1 rounded bg-[#201f2f] border border-[#353446] text-[11px] text-[#a1a1aa] hover:text-white hover:border-[#dbfcff] transition-colors"
-            title="Reload Editor Viewport"
-          >
-            <RefreshCw className="w-3 h-3" />
-            <span>Reload</span>
-          </button>
-          <a
-            href={directUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1 px-2 py-1 rounded bg-[#dbfcff]/15 border border-[#dbfcff]/30 text-[11px] font-semibold text-[#dbfcff] hover:bg-[#dbfcff]/25 transition-colors"
-            title="Open in Standalone Tab (Port 3487)"
-          >
-            <ExternalLink className="w-3 h-3" />
-            <span>Standalone ↗</span>
-          </a>
-        </div>
+        <Link
+          href="/virtual-tour/azure-sky-villa"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#63D7E8]/15 border border-[#63D7E8]/40 text-[11px] font-semibold text-[#dbfcff] hover:bg-[#63D7E8]/25 transition-colors"
+        >
+          <span>Live Pano2VR Showcase</span>
+          <ExternalLink className="w-3 h-3" />
+        </Link>
       </header>
 
-      {/* Embedded PlayCanvas 3D Editor Canvas */}
-      <div className="flex-1 w-full h-[calc(100vh-2.5rem)] relative bg-[#1a1a2e]">
-        <iframe
-          key={iframeKey}
-          src={embedUrl}
-          title={`PlayCanvas 3D Editor — ${projectName}`}
-          className="w-full h-full border-0 block"
-          allow="camera; microphone; xr-spatial-tracking; clipboard-read; clipboard-write; fullscreen"
-        />
+      <div className="flex-1 flex items-center justify-center p-6">
+        <div className="max-w-lg w-full rounded-lg bg-[#201f20] border border-[#353436] p-6 space-y-4 text-center">
+          <div className="w-10 h-10 mx-auto rounded-md bg-[#63D7E8]/10 border border-[#63D7E8]/30 flex items-center justify-center text-[#63D7E8]">
+            <Globe className="w-5 h-5" />
+          </div>
+          <h1 className="text-base font-bold text-white">Local Pano2VR Authoring Active</h1>
+          <p className="text-xs text-[#A1A1AA] leading-relaxed">
+            The legacy local PlayCanvas editor service has been retired. Export your HTML5 Web Output bundle from Pano2VR on your workstation and publish it in Spatial Releases.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            <Link
+              href="/admin/dashboard?section=spatial-pipeline"
+              className="px-3.5 py-2 rounded-md bg-[#63D7E8]/15 border border-[#63D7E8]/50 text-xs font-semibold text-[#dbfcff] hover:bg-[#63D7E8]/25 transition-colors"
+            >
+              Upload Pano2VR Release
+            </Link>
+            <Link
+              href="/xr-world/virtual-tour/tour-builder"
+              className="px-3.5 py-2 rounded-md bg-[#131314] border border-[#353436] text-xs text-[#A1A1AA] hover:text-white transition-colors"
+            >
+              Open VR Tour Builder
+            </Link>
+          </div>
+        </div>
       </div>
     </div>
   );

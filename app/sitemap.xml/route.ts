@@ -18,7 +18,6 @@ const staticPages = [
   { url: '/xr-world/webar', priority: 0.8, changeFrequency: 'monthly' },
   { url: '/xr-world/virtual-reality', priority: 0.8, changeFrequency: 'monthly' },
   { url: '/xr-world/virtual-tour', priority: 0.8, changeFrequency: 'monthly' },
-  { url: '/xr-world/vizsplat', priority: 0.8, changeFrequency: 'monthly' },
   { url: '/portfolio', priority: 0.9, changeFrequency: 'weekly' },
   { url: '/packages', priority: 0.85, changeFrequency: 'weekly' },
   { url: '/pricing', priority: 0.85, changeFrequency: 'weekly' },

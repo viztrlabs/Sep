@@ -40,7 +40,7 @@ export default function MediaPickerModal({ open, onClose, filter, onPick }: Medi
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[80vh] overflow-y-auto rounded-2xl bg-[#131314] border border-[#353436] p-5 space-y-4"
+        className="w-full max-w-2xl max-h-[80vh] overflow-y-auto rounded-lg bg-[#131314] border border-[#353436] p-5 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -81,7 +81,7 @@ export default function MediaPickerModal({ open, onClose, filter, onPick }: Medi
               <button
                 key={item.id}
                 onClick={() => onPick(item.url)}
-                className="group rounded-xl overflow-hidden border border-[#353436] hover:border-[#dbfcff] bg-[#201f20] cursor-pointer text-left"
+                className="group rounded-md overflow-hidden border border-[#353436] hover:border-[#dbfcff] bg-[#201f20] cursor-pointer text-left"
               >
                 {item.type === 'image' ? (
                   // eslint-disable-next-line @next/next/no-img-element

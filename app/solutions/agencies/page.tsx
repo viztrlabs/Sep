@@ -1,9 +1,10 @@
-'use client';
+import { Suspense } from 'react';
+import PageClient from './PageClient';
 
-import React from 'react';
-import SolutionDetailTemplate from '@/components/sections/SolutionDetailTemplate';
-import { getSolutionById } from '@/data/solutions-catalog';
-
-export default function AgenciesSolutionPage() {
-  return <SolutionDetailTemplate solution={getSolutionById('agencies')} />;
+export default function Page() {
+  return (
+    <Suspense fallback={null}>
+      <PageClient />
+    </Suspense>
+  );
 }

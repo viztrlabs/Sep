@@ -149,9 +149,9 @@ export default function GA4CredentialsTab({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-purple-600/20 to-indigo-600/20 border border-purple-500/30">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-5 rounded-lg bg-gradient-to-r from-purple-600/20 to-indigo-600/20 border border-purple-500/30">
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-purple-600/30 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-lg bg-purple-600/30 flex items-center justify-center">
             <Key className="w-6 h-6 text-purple-400" />
           </div>
           <div>
@@ -182,7 +182,7 @@ export default function GA4CredentialsTab({
 
       {/* Error Banner */}
       {error && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center gap-3">
+        <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/30 flex items-center gap-3">
           <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0" />
           <div className="flex-1">
             <p className="text-xs font-mono text-red-400 font-bold">Error Loading Credentials</p>
@@ -196,8 +196,8 @@ export default function GA4CredentialsTab({
 
       {/* Credentials Card */}
       {!loading && !credentials && !error && (
-        <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] text-center">
-          <div className="w-16 h-16 rounded-full bg-[#353436] flex items-center justify-center mx-auto mb-4">
+        <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] text-center">
+          <div className="w-16 h-16 rounded-md bg-[#353436] flex items-center justify-center mx-auto mb-4">
             <Key className="w-8 h-8 text-[#71717A]" />
           </div>
           <h3 className="text-lg font-bold font-display text-white mb-2">No GA4 Credentials Configured</h3>
@@ -217,10 +217,10 @@ export default function GA4CredentialsTab({
       {credentials && !loading && (
         <div className="space-y-4">
           {/* Status & Actions */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436]">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436]">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="flex items-center gap-4">
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                   credentials.isActive 
                     ? 'bg-emerald-500/20 text-emerald-400' 
                     : 'bg-amber-500/20 text-amber-400'
@@ -253,10 +253,10 @@ export default function GA4CredentialsTab({
                 )}
                 <button
                   onClick={() => { setEditingCred(credentials); setFormData({
-                    propertyId: credentials.propertyId,
-                    serviceAccountEmail: credentials.serviceAccountEmail,
-                    privateKey: credentials.privateKey,
-                    isActive: credentials.isActive,
+                    propertyId: credentials.propertyId ?? '',
+                    serviceAccountEmail: credentials.serviceAccountEmail ?? '',
+                    privateKey: credentials.privateKey ?? '',
+                    isActive: Boolean(credentials.isActive),
                   }); setShowModal(true); }}
                   className="px-3 py-1.5 rounded-lg bg-sky-500/20 text-sky-400 text-xs font-mono font-bold hover:bg-sky-500/30 cursor-pointer"
                 >
@@ -277,7 +277,7 @@ export default function GA4CredentialsTab({
           {/* Details Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Service Account */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
               <div className="flex items-center gap-2 text-xs font-mono text-[#A1A1AA]">
                 <Mail className="w-4 h-4" />
                 <span>Service Account Email</span>
@@ -297,7 +297,7 @@ export default function GA4CredentialsTab({
             </div>
 
             {/* Property ID */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-3">
               <div className="flex items-center gap-2 text-xs font-mono text-[#A1A1AA]">
                 <Database className="w-4 h-4" />
                 <span>GA4 Property ID</span>
@@ -317,7 +317,7 @@ export default function GA4CredentialsTab({
             </div>
 
             {/* Private Key */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3 lg:col-span-2">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-3 lg:col-span-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-mono text-[#A1A1AA]">
                   <Key className="w-4 h-4" />
@@ -355,7 +355,7 @@ export default function GA4CredentialsTab({
             </div>
 
             {/* Metadata */}
-            <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436] space-y-3 lg:col-span-2">
+            <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436] space-y-3 lg:col-span-2">
               <h4 className="text-xs font-mono text-[#A1A1AA] uppercase tracking-wider">Metadata</h4>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
@@ -381,7 +381,7 @@ export default function GA4CredentialsTab({
           </div>
 
           {/* Quick Links */}
-          <div className="p-5 rounded-2xl bg-[#201f20] border border-[#353436]">
+          <div className="p-5 rounded-lg bg-[#201f20] border border-[#353436]">
             <h4 className="text-xs font-mono text-[#A1A1AA] uppercase tracking-wider mb-3">Quick Links</h4>
             <div className="flex flex-wrap gap-3">
               <a
@@ -419,7 +419,7 @@ export default function GA4CredentialsTab({
       {/* Add/Edit Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#201f20] border border-[#353436] shadow-2xl">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-[#201f20] border border-[#353436] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#353436] p-5">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center">
@@ -447,7 +447,7 @@ export default function GA4CredentialsTab({
                   type="text"
                   required
                   placeholder="e.g. 123456789"
-                  value={formData.propertyId}
+                  value={formData.propertyId ?? ''}
                   onChange={(e) => setFormData({ ...formData, propertyId: e.target.value })}
                   className={`w-full px-3 py-2 rounded-lg bg-[#131314] border ${
                     formErrors.propertyId ? 'border-red-500' : 'border-[#353436]'
@@ -470,7 +470,7 @@ export default function GA4CredentialsTab({
                   type="email"
                   required
                   placeholder="viztr-ga4@my-project.iam.gserviceaccount.com"
-                  value={formData.serviceAccountEmail}
+                  value={formData.serviceAccountEmail ?? ''}
                   onChange={(e) => setFormData({ ...formData, serviceAccountEmail: e.target.value })}
                   className={`w-full px-3 py-2 rounded-lg bg-[#131314] border ${
                     formErrors.serviceAccountEmail ? 'border-red-500' : 'border-[#353436]'
@@ -490,7 +490,7 @@ export default function GA4CredentialsTab({
                   required
                   rows={8}
                   placeholder="-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC...\n-----END PRIVATE KEY-----\n"
-                  value={formData.privateKey}
+                  value={formData.privateKey ?? ''}
                   onChange={(e) => setFormData({ ...formData, privateKey: e.target.value })}
                   className={`w-full px-3 py-2 rounded-lg bg-[#131314] border ${
                     formErrors.privateKey ? 'border-red-500' : 'border-[#353436]'
@@ -510,7 +510,7 @@ export default function GA4CredentialsTab({
                   <input
                     type="checkbox"
                     id="isActive"
-                    checked={formData.isActive}
+                    checked={Boolean(formData.isActive)}
                     onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
                     className="rounded accent-purple-600"
                   />

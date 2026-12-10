@@ -97,9 +97,9 @@ const INDUSTRIES: IndustrySpec[] = [
     commercialImpact: 'Win flagship architectural pitches with turnkey spatial deliverables and zero pipeline overhead.',
     solutionLabel: 'Explore Agency Solutions',
     solutionHref: '/solutions/agencies',
-    ctaLabel: 'Launch SparkJS 2.0 VizSplat Twin',
-    ctaHref: '/xr-world/vizsplat/obsidian-pavilion',
-    xrWorldAnchor: '/xr-world#splat',
+    ctaLabel: 'Launch Pano2VR Spatial Tour',
+    ctaHref: '/virtual-tour/azure-sky-villa',
+    xrWorldAnchor: '/xr-world#tour',
   },
 ];
 

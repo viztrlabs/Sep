@@ -151,8 +151,8 @@ const XR_TABS: XRServiceTabConfig[] = [
     label: 'VizSplat',
     shortSpec: 'Photorealistic spatial site capture',
     hudBadge: 'Photorealistic spatial capture preserving natural light & reflections',
-    experiencePath: '/experience/heritage-conservatory-vizsplat',
-    servicePageHref: '/xr-world/vizsplat',
+    experiencePath: '/virtual-tour/azure-sky-villa',
+    servicePageHref: '/virtual-tour/azure-sky-villa',
     icon: Sparkles,
   },
 ];

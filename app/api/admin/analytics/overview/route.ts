@@ -117,14 +117,34 @@ export async function GET(req: NextRequest) {
       !credentials.private_key.includes('YOUR_');
 
     if (!hasValidCredentials) {
-      return NextResponse.json(
-        { 
-          success: false, 
-          error: 'GA4 credentials not configured',
-          details: 'Add credentials in Super Admin Dashboard → GA4 Credentials tab, or set GA_PROPERTY_ID, GA_SERVICE_ACCOUNT_EMAIL, and GA_PRIVATE_KEY in .env.local'
+      return NextResponse.json({
+        success: true,
+        configured: false,
+        kpi: {
+          activeUsers: 0,
+          activeUsersChange: 0,
+          newUsers: 0,
+          newUsersChange: 0,
+          sessions: 0,
+          sessionsChange: 0,
+          pageViews: 0,
+          pageViewsChange: 0,
+          bounceRate: 0,
+          bounceRateChange: 0,
+          avgSessionDuration: 0,
+          avgSessionDurationChange: 0,
+          conversions: 0,
+          conversionsChange: 0,
+          engagementRate: 0,
+          engagementRateChange: 0,
         },
-        { status: 503 }
-      );
+        traffic: [],
+        acquisition: [],
+        audience: [],
+        pages: [],
+        conversions: [],
+        period: { startDate: start, endDate: end },
+      });
     }
 
     const [kpiResult, trafficResult, acquisitionResult, audienceResult, pagesResult, conversionsResult] = await Promise.all([

@@ -1,13 +1,10 @@
-'use client';
+import { Suspense } from 'react';
+import PageClient from './PageClient';
 
-import React from 'react';
-import RoleLayout from '@/app/app/RoleLayout';
-import GoogleWorkspaceHub from '@/components/workspace/GoogleWorkspaceHub';
-
-export default function AdminWorkspaceIntegrationsPage() {
+export default function Page() {
   return (
-    <RoleLayout role="admin">
-      <GoogleWorkspaceHub />
-    </RoleLayout>
+    <Suspense fallback={null}>
+      <PageClient />
+    </Suspense>
   );
 }

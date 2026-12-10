@@ -198,7 +198,7 @@ export default function ContactManager() {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="p-6 rounded-xl bg-[#161A1E] border border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="p-6 rounded-lg bg-[#161A1E] border border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[#63D7E8] font-bold uppercase">
             <Mail className="w-4 h-4" />
@@ -228,7 +228,7 @@ export default function ContactManager() {
           { label: 'Approved / Replied', value: stats.byStatus.responded || 0, color: 'text-emerald-400' },
           { label: 'Archived', value: stats.byStatus.archived || 0, color: 'text-zinc-400' },
         ].map((stat) => (
-          <div key={stat.label} className="p-4 rounded-xl bg-[#161A1E] border border-white/10 space-y-1">
+          <div key={stat.label} className="p-4 rounded-lg bg-[#161A1E] border border-white/10 space-y-1">
             <div className="text-[10px] font-mono uppercase text-zinc-400 font-bold">{stat.label}</div>
             <div className={`text-xl font-bold font-mono tabular-nums ${stat.color}`}>{stat.value}</div>
           </div>
@@ -236,7 +236,7 @@ export default function ContactManager() {
       </div>
 
       {/* Filters */}
-      <div className="p-4 rounded-xl bg-[#161A1E] border border-white/10">
+      <div className="p-4 rounded-lg bg-[#161A1E] border border-white/10">
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
           <div className="relative flex-1">
             <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -304,7 +304,7 @@ export default function ContactManager() {
           <p className="text-xs font-mono text-zinc-400">Loading submissions...</p>
         </div>
       ) : contacts.length === 0 ? (
-        <div className="p-8 rounded-xl bg-[#161A1E] border border-white/10 text-center">
+        <div className="p-8 rounded-lg bg-[#161A1E] border border-white/10 text-center">
           <Mail className="w-8 h-8 text-zinc-500 mx-auto mb-2" />
           <h4 className="text-sm font-bold text-white">No contact submissions found</h4>
           <p className="text-xs text-zinc-400 mt-1">Adjust your filters or wait for new client inquiries.</p>
@@ -323,7 +323,7 @@ export default function ContactManager() {
                     setShowDetail(true);
                     setConfirmDeleteId(null);
                   }}
-                  className={`p-4 rounded-xl border transition-colors cursor-pointer space-y-2 ${
+                  className={`p-4 rounded-lg border transition-colors cursor-pointer space-y-2 ${
                     isSelected
                       ? 'bg-[#1D2329] border-[#63D7E8]'
                       : 'bg-[#161A1E] border-white/10 hover:border-white/25'
@@ -357,7 +357,7 @@ export default function ContactManager() {
 
           {selectedContact && showDetail && (
             <div className="lg:col-span-2">
-              <div className="p-6 rounded-xl bg-[#161A1E] border border-white/10 space-y-5">
+              <div className="p-6 rounded-lg bg-[#161A1E] border border-white/10 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
                   <div>
                     <div className="flex items-center gap-2">
@@ -421,7 +421,7 @@ export default function ContactManager() {
 
                 <div className="space-y-4 text-xs">
                   {selectedContact.service_interest && (
-                    <div className="p-4 rounded-xl bg-[#101316] border border-white/10 space-y-1.5">
+                    <div className="p-4 rounded-lg bg-[#101316] border border-white/10 space-y-1.5">
                       <div className="text-[10px] font-mono uppercase text-zinc-500 font-bold">
                         Service / Package Interest
                       </div>
@@ -430,7 +430,7 @@ export default function ContactManager() {
                   )}
 
                   {selectedContact.message && (
-                    <div className="p-4 rounded-xl bg-[#101316] border border-white/10 space-y-1.5">
+                    <div className="p-4 rounded-lg bg-[#101316] border border-white/10 space-y-1.5">
                       <div className="text-[10px] font-mono uppercase text-zinc-500 font-bold">
                         Project Brief
                       </div>
@@ -459,7 +459,7 @@ export default function ContactManager() {
                       onChange={(e) => setReplyDraft(e.target.value)}
                       placeholder="Write a tailored response, milestone quote summary, or follow-up schedule..."
                       rows={4}
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#101316] border border-white/10 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#63D7E8] resize-none"
+                      className="w-full px-3 py-2.5 rounded-md bg-[#101316] border border-white/10 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#63D7E8] resize-none"
                     />
                     <div className="flex items-center gap-2 flex-wrap">
                       <button

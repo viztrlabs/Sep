@@ -15,6 +15,7 @@ import {
   Loader2,
   QrCode,
   Smartphone,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
@@ -36,7 +37,7 @@ interface ResolvedPayload {
 }
 
 const MODE_META: Record<
-  'virtual_reality' | 'webxr_3d' | 'tabletop_ar',
+  'virtual_reality' | 'webxr_3d' | 'vizsplat' | 'tabletop_ar',
   {
     eyebrow: string;
     ctaLabel: string;
@@ -62,6 +63,14 @@ const MODE_META: Record<
     fallbackRoute: '/xr-world/webxr',
     fallbackLabel: 'Open WebXR 3D Showcase',
   },
+  vizsplat: {
+    eyebrow: 'VizSplat Gaussian Splatting · Hosted Spatial Delivery',
+    ctaLabel: 'Launch VizSplat Experience',
+    emptyTitle: 'No VizSplat release promoted yet',
+    icon: Sparkles,
+    fallbackRoute: '/xr-world/splat-showcase',
+    fallbackLabel: 'Open VizSplat Showcase',
+  },
   tabletop_ar: {
     eyebrow: 'Tabletop WebAR · Apple QuickLook + Android Scene Viewer',
     ctaLabel: 'Launch Tabletop AR Model',
@@ -76,7 +85,7 @@ export default function CanonicalSpatialServiceStage({
   serviceType,
   slug,
 }: {
-  serviceType: 'virtual_reality' | 'webxr_3d' | 'tabletop_ar';
+  serviceType: 'virtual_reality' | 'webxr_3d' | 'vizsplat' | 'tabletop_ar';
   slug: string;
 }) {
   const [loading, setLoading] = useState(true);

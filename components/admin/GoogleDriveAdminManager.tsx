@@ -269,7 +269,7 @@ export default function GoogleDriveAdminManager() {
   return (
     <div id="google-drive-admin-manager" className="space-y-6">
       {/* TOP HEADER */}
-      <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xl">
+      <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xl">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-md bg-[#131314] border border-[#dbfcff]/40 text-[10px] font-mono font-bold uppercase text-[#dbfcff] flex items-center gap-1.5">
@@ -291,7 +291,7 @@ export default function GoogleDriveAdminManager() {
             id="admin-connect-gdrive-btn"
             onClick={handleConnectWithGoogle}
             disabled={isConnecting}
-            className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-100 text-zinc-900 font-mono font-bold text-xs uppercase tracking-wider flex items-center gap-2 transition-all shadow-lg cursor-pointer"
+            className="px-3.5 py-2 rounded-md bg-white hover:bg-zinc-100 text-zinc-900 font-mono font-bold text-xs uppercase tracking-wider flex items-center gap-2 transition-all shadow-lg cursor-pointer"
           >
             <svg className="w-4 h-4" viewBox="0 0 48 48">
               <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
@@ -304,7 +304,7 @@ export default function GoogleDriveAdminManager() {
 
           <button
             onClick={() => setShowAddModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-[#131314] hover:bg-[#353436] border border-[#353436] text-white font-mono font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3.5 py-2 rounded-md bg-[#131314] hover:bg-[#353436] border border-[#353436] text-white font-mono font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 text-[#dbfcff]" />
             <span>Add Mail ID</span>
@@ -331,7 +331,7 @@ export default function GoogleDriveAdminManager() {
                 key={acc.id}
                 whileHover={{ y: -2 }}
                 onClick={() => setSelectedAccountId(acc.id)}
-                className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between space-y-4 ${
+                className={`p-4 rounded-lg border transition-all cursor-pointer flex flex-col justify-between space-y-4 ${
                   isSelected
                     ? 'bg-[#201f20] border-[#dbfcff] shadow-xl shadow-[#dbfcff]/10'
                     : 'bg-[#201f20]/60 border-[#353436] hover:border-[#dbfcff]/40'
@@ -340,7 +340,7 @@ export default function GoogleDriveAdminManager() {
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 overflow-hidden">
-                      <div className="w-9 h-9 rounded-xl bg-[#dbfcff]/10 border border-[#dbfcff]/30 flex items-center justify-center text-[#dbfcff] shrink-0 font-mono font-bold text-xs">
+                      <div className="w-9 h-9 rounded-lg bg-[#dbfcff]/10 border border-[#dbfcff]/30 flex items-center justify-center text-[#dbfcff] shrink-0 font-mono font-bold text-xs">
                         <HardDrive className="w-4 h-4" />
                       </div>
                       <div className="overflow-hidden">
@@ -418,7 +418,7 @@ export default function GoogleDriveAdminManager() {
 
       {/* SELECTED ACCOUNT DETAIL WORKSPACE & REPOSITORY */}
       {selectedAccount && (
-        <div className="p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-6">
+        <div className="p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-6">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-[#353436] pb-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-xs font-mono text-[#dbfcff]">
@@ -461,7 +461,7 @@ export default function GoogleDriveAdminManager() {
             {filteredFiles.map((file) => (
               <div
                 key={file.id}
-                className="p-3.5 rounded-xl bg-[#131314] border border-[#353436] flex flex-col justify-between space-y-3"
+                className="p-3.5 rounded-lg bg-[#131314] border border-[#353436] flex flex-col justify-between space-y-3"
               >
                 <div className="flex items-start gap-2.5">
                   <div className="p-2 rounded-lg bg-[#201f20] text-[#dbfcff] shrink-0">
@@ -503,7 +503,7 @@ export default function GoogleDriveAdminManager() {
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="max-w-md w-full p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-5 shadow-2xl text-xs font-mono"
+              className="max-w-md w-full p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-5 shadow-2xl text-xs font-mono"
             >
               <div className="flex items-center justify-between border-b border-[#353436] pb-3">
                 <div className="flex items-center gap-2 text-white font-bold text-sm font-display">
@@ -594,7 +594,7 @@ export default function GoogleDriveAdminManager() {
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="max-w-md w-full p-6 rounded-2xl bg-[#201f20] border border-[#353436] space-y-5 shadow-2xl text-xs font-mono"
+              className="max-w-md w-full p-6 rounded-lg bg-[#201f20] border border-[#353436] space-y-5 shadow-2xl text-xs font-mono"
             >
               <div className="flex items-center justify-between border-b border-[#353436] pb-3">
                 <div className="flex items-center gap-2 text-white font-bold text-sm font-display">
@@ -675,7 +675,7 @@ export default function GoogleDriveAdminManager() {
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="max-w-sm w-full p-6 rounded-2xl bg-[#201f20] border border-rose-900/50 space-y-4 shadow-2xl text-xs font-mono"
+              className="max-w-sm w-full p-6 rounded-lg bg-[#201f20] border border-rose-900/50 space-y-4 shadow-2xl text-xs font-mono"
             >
               <div className="flex items-center gap-2 text-rose-400 font-bold text-sm font-display">
                 <AlertCircle className="w-5 h-5" />

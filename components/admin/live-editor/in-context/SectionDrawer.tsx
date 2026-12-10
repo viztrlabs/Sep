@@ -101,7 +101,7 @@ function TextFieldEditor({ pageId, sectionId, field, label }: TextFieldEditorPro
         <textarea
           id={controlId}
           aria-label={label}
-          value={field.value}
+          value={field.value ?? ''}
           onChange={(event) => commit(event.target.value)}
           rows={3}
           className={`${inputClass} resize-y leading-relaxed`}
@@ -119,7 +119,7 @@ function TextFieldEditor({ pageId, sectionId, field, label }: TextFieldEditorPro
         id={controlId}
         type="text"
         aria-label={label}
-        value={field.value}
+        value={field.value ?? ''}
         onChange={(event) => commit(event.target.value)}
         className={inputClass}
       />

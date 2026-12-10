@@ -25,9 +25,9 @@ import {
   AlignmentMarker,
 } from '../types';
 
-// Dynamic import helpers for browser-only modules
-const loadIWSDK = () => import('@iwsdk/core');
-const loadSparkJS = () => import('@sparkjsdev/spark');
+// Dynamic import helpers for optional browser-only modules (Pano2VR / native Three.js WebXR handles production XR)
+const loadIWSDK = async (): Promise<any> => null;
+const loadSparkJS = async (): Promise<any> => null;
 
 export class IWSDKEngineAdapter implements EngineAdapter {
   public readonly engineType: EngineType = 'iwSDK';
@@ -154,44 +154,48 @@ export class IWSDKEngineAdapter implements EngineAdapter {
     // Render loop. three.js drives XR frames automatically once a session is set.
     this.renderer.setAnimationLoop(this.renderFrame);
 
-    // 3. Initialize IWSDK World
-    const { World, SessionMode } = this.iwSDKModule;
-    const sessionMode = arMode
-      ? (SessionMode?.ImmersiveAR ?? 'immersive-ar')
-      : (SessionMode?.ImmersiveVR ?? 'immersive-vr');
-    const features: any = {
-      locomotion: true,
-      grabbing: true,
-      spatialUI: true,
-      physics: false, // Havok not installed; physics disabled
-    };
-    this.world = await World.create(this.renderer.domElement, {
-      xr: {
-        sessionMode,
-        offer: 'none', // Don't auto-offer; let UI trigger (preserves user gesture)
-        requiredFeatures: arMode ? ['hit-test'] : ['local-floor', 'bounded-floor'],
-        optionalFeatures: arMode
-          ? ['dom-overlay', 'local-floor', 'anchors']
-          : ['hand-tracking', 'layers', 'depth-sensing', 'hit-test'],
-      },
-      features,
-      render: {
-        fov: 60,
-        near: 0.1,
-        far: 200,
-      },
-    });
+    // 3. Initialize IWSDK World (when optional module is available)
+    if (this.iwSDKModule?.World) {
+      const { World, SessionMode } = this.iwSDKModule;
+      const sessionMode = arMode
+        ? (SessionMode?.ImmersiveAR ?? 'immersive-ar')
+        : (SessionMode?.ImmersiveVR ?? 'immersive-vr');
+      const features: any = {
+        locomotion: true,
+        grabbing: true,
+        spatialUI: true,
+        physics: false, // Havok not installed; physics disabled
+      };
+      this.world = await World.create(this.renderer.domElement, {
+        xr: {
+          sessionMode,
+          offer: 'none', // Don't auto-offer; let UI trigger (preserves user gesture)
+          requiredFeatures: arMode ? ['hit-test'] : ['local-floor', 'bounded-floor'],
+          optionalFeatures: arMode
+            ? ['dom-overlay', 'local-floor', 'anchors']
+            : ['hand-tracking', 'layers', 'depth-sensing', 'hit-test'],
+        },
+        features,
+        render: {
+          fov: 60,
+          near: 0.1,
+          far: 200,
+        },
+      });
+    }
 
-    // 4. Create SparkJS renderer (for Gaussian splats)
-    const { SparkRenderer } = this.sparkModule;
-    this.sparkRenderer = new SparkRenderer({
-      renderer: this.renderer,
-      enableLod: true,
-      lodSplatScale: 1.0,
-      behindFoveate: 0.1,
-    });
-    if (this.sparkRenderer && this.scene) {
-      this.scene.add(this.sparkRenderer);
+    // 4. Create SparkJS renderer (when optional module is available)
+    if (this.sparkModule?.SparkRenderer) {
+      const { SparkRenderer } = this.sparkModule;
+      this.sparkRenderer = new SparkRenderer({
+        renderer: this.renderer,
+        enableLod: true,
+        lodSplatScale: 1.0,
+        behindFoveate: 0.1,
+      });
+      if (this.sparkRenderer && this.scene) {
+        this.scene.add(this.sparkRenderer);
+      }
     }
 
     // 5. Attach Three.js camera to IWSDK (IWSDK manages its own camera for XR)
@@ -204,9 +208,9 @@ export class IWSDKEngineAdapter implements EngineAdapter {
     this.isInitialized = true;
 
     this.emit({
-        type: 'ENGINE_READY',
-        payload: { engine: 'iwSDK', version: this.iwSDKModule.VERSION || '1.2.0-rc.0' },
-      });
+      type: 'ENGINE_READY',
+      payload: { engine: 'iwSDK', version: this.iwSDKModule?.VERSION || 'three-webxr' },
+    });
   }
 
   /** Attach WebXR controllers (laser pointers + grip models) to the rig. */

@@ -82,7 +82,7 @@ export default function EditorToolbar({ onExit }: { onExit: () => void }) {
       </label>
 
       {dirty ? (
-        <span className="rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-widest text-amber-300">
+        <span className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-widest text-amber-300">
           Unsaved changes
         </span>
       ) : null}

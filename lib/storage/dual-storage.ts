@@ -5,7 +5,7 @@ import { getSupabaseAdmin, isSupabaseAdminConfigured } from '@/lib/supabase-admi
 import { SUPABASE_IMMUTABLE_CACHE_CONTROL } from '@/lib/storage/cdn-headers';
 import { enforceHttpsAssetUrl } from '@/lib/utils/url';
 
-export type SpatialStorageProviderId = 'supabase' | 's3_r2' | 'dual' | 'local';
+export type SpatialStorageProviderId = 'supabase' | 's3_r2' | 'dual' | 'local' | 'google_drive';
 
 export interface SpatialUploadObjectInput {
   key: string; // relative immutable key e.g. "azure-sky-villa/virtual-tour/v2/index.html"
@@ -45,10 +45,17 @@ export interface StorageProviderHealth {
     rootPath: string;
     label: string;
   };
+  google_drive: {
+    configured: boolean;
+    serviceAccountConfigured: boolean;
+    sharedFolderId: string;
+    label: string;
+  };
   recommendedProvider: SpatialStorageProviderId;
 }
 
-const LOCAL_HOSTING_ROOT = path.join(process.cwd(), '.data', 'spatial-hosting');
+const LOCAL_HOSTING_ROOT = path.join(process.cwd(), 'public', 'hosted-spatial');
+const LEGACY_HOSTING_ROOT = path.join(process.cwd(), '.data', 'spatial-hosting');
 
 const MIME_BY_EXT: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -82,6 +89,7 @@ const MIME_BY_EXT: Record<string, string> = {
   '.ktx2': 'image/ktx2',
   '.hdr': 'image/vnd.radiance',
   '.exr': 'image/x-exr',
+  '.sog': 'application/octet-stream',
   '.splat': 'application/octet-stream',
   '.spz': 'application/octet-stream',
   '.ksplat': 'application/octet-stream',
@@ -187,6 +195,11 @@ export function getStorageProviderStatus(): StorageProviderHealth {
   else if (s3Configured) recommendedProvider = 's3_r2';
   else if (supabaseConfigured) recommendedProvider = 'supabase';
 
+  const driveEmail = process.env.GOOGLE_DRIVE_CLIENT_EMAIL?.trim() || '';
+  const drivePrivateKey = process.env.GOOGLE_DRIVE_PRIVATE_KEY?.trim() || '';
+  const driveServiceAccountConfigured = Boolean(driveEmail && drivePrivateKey);
+  const driveSharedFolderId = process.env.GOOGLE_DRIVE_SHARED_FOLDER_ID?.trim() || '';
+
   return {
     supabase: {
       configured: supabaseConfigured,
@@ -208,6 +221,12 @@ export function getStorageProviderStatus(): StorageProviderHealth {
       configured: true,
       rootPath: '/hosted-spatial',
       label: 'Hosting Server Direct Storage',
+    },
+    google_drive: {
+      configured: driveServiceAccountConfigured,
+      serviceAccountConfigured: driveServiceAccountConfigured,
+      sharedFolderId: driveSharedFolderId,
+      label: 'Google Drive (Shared Fleet)',
     },
     recommendedProvider,
   };
@@ -489,20 +508,15 @@ export async function verifySpatialEntryExists(
   }
 
   if (provider === 'local' || publicEntryUrl.startsWith('/hosted-spatial/')) {
-    const absPath = path.resolve(LOCAL_HOSTING_ROOT, safeKey);
-    if (!absPath.startsWith(LOCAL_HOSTING_ROOT + path.sep)) {
-      return { reachable: false, detail: 'Entry path outside hosting root.' };
-    }
-    try {
-      const stat = await fs.stat(absPath);
+    const resolved = await resolveLocalSpatialFile(safeKey);
+    if (resolved) {
       return {
-        reachable: stat.isFile() && stat.size > 0,
+        reachable: resolved.sizeBytes > 0,
         statusCode: 200,
-        detail: `Verified on hosting server (${stat.size} bytes)`,
+        detail: `Verified on hosting server (${resolved.sizeBytes} bytes)`,
       };
-    } catch {
-      return { reachable: false, statusCode: 404, detail: 'Entry file not found on hosting server.' };
     }
+    return { reachable: false, statusCode: 404, detail: 'Entry file not found on hosting server.' };
   }
 
   if (!validateSpatialRedirectTarget(publicEntryUrl)) {
@@ -532,10 +546,12 @@ export async function deleteSpatialPrefix(
   const cleanPrefix = sanitizeObjectKey(storagePrefix);
   if (!cleanPrefix) return;
 
-  // Always clean local directory if present
-  const localDir = path.resolve(LOCAL_HOSTING_ROOT, cleanPrefix);
-  if (localDir.startsWith(LOCAL_HOSTING_ROOT + path.sep)) {
-    await fs.rm(localDir, { recursive: true, force: true }).catch(() => {});
+  // Always clean both public/hosted-spatial and legacy .data/spatial-hosting directories if present
+  for (const baseRoot of [LOCAL_HOSTING_ROOT, LEGACY_HOSTING_ROOT]) {
+    const localDir = path.resolve(baseRoot, cleanPrefix);
+    if (localDir.startsWith(baseRoot + path.sep)) {
+      await fs.rm(localDir, { recursive: true, force: true }).catch(() => {});
+    }
   }
 
   const keys = relativeFiles
@@ -640,6 +656,113 @@ export function validateSpatialRedirectTarget(targetUrl: string): boolean {
 
 export function getLocalHostingRoot(): string {
   return LOCAL_HOSTING_ROOT;
+}
+
+/**
+ * Resolves a sanitized spatial object key against `public/hosted-spatial` first,
+ * then falls back to legacy `.data/spatial-hosting` for previously published versions.
+ * Enforces strict path confinement on both roots.
+ */
+export async function resolveLocalSpatialFile(
+  rawKey: string
+): Promise<{ absolutePath: string; sizeBytes: number } | null> {
+  const safeKey = sanitizeObjectKey(rawKey);
+  if (!safeKey) return null;
+
+  for (const baseRoot of [LOCAL_HOSTING_ROOT, LEGACY_HOSTING_ROOT]) {
+    const absPath = path.resolve(baseRoot, safeKey);
+    if (!absPath.startsWith(baseRoot + path.sep)) continue;
+    const stat = await fs.stat(absPath).catch(() => null);
+    if (stat && stat.isFile()) {
+      return { absolutePath: absPath, sizeBytes: stat.size };
+    }
+  }
+  return null;
+}
+
+/**
+ * Writes a single byte chunk for a file into Hosting Server Direct Storage (`public/hosted-spatial`),
+ * enforcing strict path confinement inside `LOCAL_HOSTING_ROOT`.
+ * `chunkIndex === 0` creates/overwrites the file; subsequent chunks append in order.
+ */
+export async function writeLocalSpatialChunk(input: {
+  key: string;
+  body: Buffer;
+  chunkIndex: number;
+}): Promise<{ key: string; publicUrl: string; sizeBytes: number }> {
+  const safeKey = sanitizeObjectKey(input.key);
+  if (!safeKey) {
+    throw new Error(`Invalid object key: ${input.key}`);
+  }
+  const targetPath = path.resolve(LOCAL_HOSTING_ROOT, safeKey);
+  if (!targetPath.startsWith(LOCAL_HOSTING_ROOT + path.sep)) {
+    throw new Error('Blocked unsafe storage path outside hosting root.');
+  }
+  await fs.mkdir(path.dirname(targetPath), { recursive: true });
+  if (input.chunkIndex <= 0) {
+    await fs.writeFile(targetPath, input.body);
+  } else {
+    await fs.appendFile(targetPath, input.body);
+  }
+  return {
+    key: safeKey,
+    publicUrl: `/hosted-spatial/${encodeS3UriPath(safeKey)}`,
+    sizeBytes: input.body.length,
+  };
+}
+
+/**
+ * Recursively lists all uploaded files under a local storage prefix with exact byte sizes
+ * directly from disk (`public/hosted-spatial`, with fallback to legacy `.data/spatial-hosting`).
+ */
+export async function listLocalSpatialPrefixFiles(
+  storagePrefix: string
+): Promise<Array<{ relativePath: string; sizeBytes: number; contentType: string }>> {
+  const safePrefix = sanitizeObjectKey(storagePrefix);
+  if (!safePrefix) return [];
+
+  let activeRootDir: string | null = null;
+  for (const baseRoot of [LOCAL_HOSTING_ROOT, LEGACY_HOSTING_ROOT]) {
+    const candidate = path.resolve(baseRoot, safePrefix);
+    if (!candidate.startsWith(baseRoot + path.sep)) continue;
+    const stat = await fs.stat(candidate).catch(() => null);
+    if (stat && stat.isDirectory()) {
+      activeRootDir = candidate;
+      break;
+    }
+  }
+  if (!activeRootDir) return [];
+
+  const rootDir = activeRootDir;
+  const collected: Array<{ relativePath: string; sizeBytes: number; contentType: string }> = [];
+
+  async function walk(currentDir: string, relBase: string) {
+    let entries;
+    try {
+      entries = await fs.readdir(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const fullPath = path.resolve(currentDir, entry.name);
+      if (!fullPath.startsWith(rootDir + path.sep)) continue;
+      const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        await walk(fullPath, relPath);
+      } else if (entry.isFile()) {
+        const stat = await fs.stat(fullPath);
+        collected.push({
+          relativePath: relPath,
+          sizeBytes: stat.size,
+          contentType: inferSpatialMimeType(relPath),
+        });
+      }
+    }
+  }
+
+  await walk(rootDir, '');
+  collected.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  return collected;
 }
 
 export interface PresignedUploadTarget {

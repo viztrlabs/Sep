@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tour start="node1" appversion="7.1.2">
+  <userdata title="Azure Sky Villa" />
+  <floorplans><floorplan id="fp1" title="Ground Level" /></floorplans>
+  <webxr enabled="1" />
+  <gyro enabled="1" />
+  <panorama id="node1"><userdata title="01 Arrival Courtyard" /><input leveltilesize="512" /></panorama>
+  <panorama id="node2"><userdata title="02 Double-Height Atrium" /><input leveltilesize="512" /></panorama>
+  <panorama id="node3"><userdata title="03 Infinity Terrace" /><input leveltilesize="512" /></panorama>
+  <panorama id="node4"><userdata title="04 Master Sky Suite" /><input leveltilesize="512" /></panorama>
+</tour>
