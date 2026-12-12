@@ -14,18 +14,26 @@ import {
   type User,
 } from 'firebase/auth';
 
-import firebaseAppletConfig from '@/firebase-applet-config.json';
+const parsedAppletConfig: Partial<FirebaseOptions> = (() => {
+  try {
+    const raw = process.env.NEXT_PUBLIC_FIREBASE_CONFIG;
+    return raw ? (JSON.parse(raw) as Partial<FirebaseOptions>) : {};
+  } catch {
+    return {};
+  }
+})();
 
 const firebaseConfig: FirebaseOptions = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || firebaseAppletConfig.apiKey,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || firebaseAppletConfig.authDomain,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || firebaseAppletConfig.projectId,
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || parsedAppletConfig.apiKey || '',
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || parsedAppletConfig.authDomain || '',
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || parsedAppletConfig.projectId || '',
   storageBucket:
-    process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || firebaseAppletConfig.storageBucket,
+    process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || parsedAppletConfig.storageBucket || '',
   messagingSenderId:
     process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ||
-    firebaseAppletConfig.messagingSenderId,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || firebaseAppletConfig.appId,
+    parsedAppletConfig.messagingSenderId ||
+    '',
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || parsedAppletConfig.appId || '',
 };
 
 export function isFirebaseConfigured(): boolean {

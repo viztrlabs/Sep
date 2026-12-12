@@ -14,6 +14,7 @@ import {
   FileArchive,
   FolderOpen,
   FolderUp,
+  Globe,
   Headset,
   History,
   Layers,
@@ -273,6 +274,66 @@ export default function SpatialBundlePanel({
   const r2Ready = Boolean(storageHealth?.s3_r2.configured);
   const dualReady = Boolean(storageHealth?.dual.configured);
   const recommendedProvider = storageHealth?.recommendedProvider || 'local';
+
+  // Public URL & Editor Settings state
+  const [editorSlug, setEditorSlug] = useState<string>(project.slug);
+  const [editorVisibility, setEditorVisibility] = useState<'public' | 'client_only' | 'private'>(
+    project.tracks.virtual_tour?.visibility || 'public'
+  );
+  const [editorAccessCode, setEditorAccessCode] = useState<string>(
+    project.tracks.virtual_tour?.accessCode || ''
+  );
+  const [editorEntryUrl, setEditorEntryUrl] = useState<string>(
+    project.activeBundle?.bundleReleaseUrl || ''
+  );
+  const [savingUrlSettings, setSavingUrlSettings] = useState(false);
+
+  useEffect(() => {
+    setEditorSlug(project.slug);
+    setEditorVisibility(project.tracks.virtual_tour?.visibility || 'public');
+    setEditorAccessCode(project.tracks.virtual_tour?.accessCode || '');
+    setEditorEntryUrl(project.activeBundle?.bundleReleaseUrl || '');
+  }, [
+    project.id,
+    project.slug,
+    project.tracks.virtual_tour?.visibility,
+    project.tracks.virtual_tour?.accessCode,
+    project.activeBundle?.bundleReleaseUrl,
+  ]);
+
+  const handleSavePublicUrlSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingUrlSettings(true);
+    try {
+      const bodyPayload = JSON.stringify({
+        canonicalSlug: editorSlug.trim() || project.slug,
+        visibility: editorVisibility,
+        accessCode: editorVisibility === 'client_only' ? editorAccessCode.trim() : '',
+        bundleReleaseUrl: editorEntryUrl.trim() || undefined,
+      });
+      const parsed = await spatialFetchJson<{
+        success?: boolean;
+        project?: SpatialProjectRecord;
+        error?: string;
+      }>(`/api/spatial/projects/${encodeURIComponent(project.id)}/bundle`, () => ({
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyPayload,
+      }));
+      if (!parsed.ok || !parsed.data?.project) {
+        throw new Error(parsed.data?.error || parsed.errorMessage || 'Failed to save public URL settings.');
+      }
+      onBundleActivated(parsed.data.project);
+      onNotify('Public URL & editor settings saved.', 'success');
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Failed to save public URL settings.',
+        'error'
+      );
+    } finally {
+      setSavingUrlSettings(false);
+    }
+  };
 
   useEffect(() => {
     const checkConfigured = (provider: SpatialStorageProviderId): boolean => {
@@ -1536,6 +1597,154 @@ export default function SpatialBundlePanel({
               </p>
             </div>
           )}
+        </div>
+
+        {/* Public URL & Editor Settings + Published Pano2VR Service Products */}
+        <div className="rounded-lg border border-[#353436] bg-[#201f20] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#353436] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-[#63D7E8]" />
+              <h3 className="text-sm font-display font-bold text-white">
+                Public URL &amp; Editor Settings
+              </h3>
+            </div>
+            <span className="px-2 py-0.5 rounded-md bg-[#131314] border border-[#353436] text-[10px] font-mono uppercase text-[#dbfcff]">
+              {editorVisibility.replace('_', ' ')}
+            </span>
+          </div>
+
+          <form onSubmit={handleSavePublicUrlSettings} className="p-5 space-y-3.5 text-xs font-mono">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase tracking-wider text-[#A1A1AA] block">
+                  Public Canonical Slug
+                </label>
+                <input
+                  type="text"
+                  value={editorSlug}
+                  onChange={(e) => setEditorSlug(e.target.value)}
+                  placeholder="azure-sky-villa"
+                  className="w-full px-3 py-2 rounded-md bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#63D7E8]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase tracking-wider text-[#A1A1AA] block">
+                  Visibility Mode
+                </label>
+                <select
+                  value={editorVisibility}
+                  onChange={(e) =>
+                    setEditorVisibility(e.target.value as 'public' | 'client_only' | 'private')
+                  }
+                  className="w-full px-3 py-2 rounded-md bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#63D7E8]"
+                >
+                  <option value="public">Public (Published on Website)</option>
+                  <option value="client_only">Client Only (Access Code)</option>
+                  <option value="private">Private (Admin Only)</option>
+                </select>
+              </div>
+            </div>
+
+            {editorVisibility === 'client_only' && (
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase tracking-wider text-[#A1A1AA] block">
+                  Client Access Code
+                </label>
+                <input
+                  type="text"
+                  value={editorAccessCode}
+                  onChange={(e) => setEditorAccessCode(e.target.value)}
+                  placeholder="e.g. VIZTR-2026"
+                  className="w-full px-3 py-2 rounded-md bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#63D7E8]"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label className="text-[10px] uppercase tracking-wider text-[#A1A1AA] block">
+                Hosted Bundle Entry URL
+              </label>
+              <input
+                type="text"
+                value={editorEntryUrl}
+                onChange={(e) => setEditorEntryUrl(e.target.value)}
+                placeholder="/hosted-spatial/azure-sky-villa/spatial_bundle/v1/index.html"
+                className="w-full px-3 py-2 rounded-md bg-[#131314] border border-[#353436] text-white focus:outline-none focus:border-[#63D7E8]"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingUrlSettings}
+                className="px-3.5 py-2 rounded-md bg-[#63D7E8] hover:bg-[#dbfcff] text-[#131314] font-bold text-[11px] cursor-pointer disabled:opacity-50"
+              >
+                {savingUrlSettings ? 'Saving...' : 'Save Public URL Settings'}
+              </button>
+            </div>
+          </form>
+
+          {/* Published Pano2VR Service Products Matrix */}
+          <div className="border-t border-[#353436] px-5 py-4 space-y-2.5">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA]">
+              Published Pano2VR Service Products ({SPATIAL_BUNDLE_SERVICE_ORDER.length})
+            </div>
+            <div className="space-y-2">
+              {SPATIAL_BUNDLE_SERVICE_ORDER.map((key) => {
+                const def = SPATIAL_BUNDLE_SERVICES[key];
+                const isLive = Boolean(
+                  activeBundle?.enabledServices.includes(key) ||
+                    project.tracks[
+                      key === 'webxr' ? 'webxr_3d' : key === 'webar' ? 'tabletop_ar' : key
+                    ]?.enabled
+                );
+                const launchPath = `/api/spatial/launch/${encodeURIComponent(
+                  editorSlug.trim() || project.slug
+                )}?service=${key}`;
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-[#131314] border border-[#353436] text-[11px] font-mono"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-white font-bold truncate">{def.shortLabel}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] uppercase ${
+                            isLive
+                              ? 'bg-emerald-950/70 border border-emerald-700/60 text-emerald-300'
+                              : 'bg-[#201f20] border border-[#353436] text-[#71717A]'
+                          }`}
+                        >
+                          {isLive ? 'LIVE' : 'Inactive'}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#71717A] truncate">{launchPath}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href={launchPath}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2 py-1 rounded bg-[#201f20] border border-[#353436] hover:border-[#63D7E8] text-[#dbfcff] inline-flex items-center gap-1"
+                      >
+                        <span>Open</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => onCopyUrl(launchPath)}
+                        className="px-2 py-1 rounded bg-[#201f20] border border-[#353436] hover:border-[#63D7E8] text-[#e5e2e3] cursor-pointer"
+                      >
+                        {copiedUrl === launchPath ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Bundle Version History Ledger */}

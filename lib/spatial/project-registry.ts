@@ -911,6 +911,78 @@ export async function updateTrackSettings(input: {
   return project;
 }
 
+const BUNDLE_KEY_TO_TRACK_MAP: Record<SpatialBundleServiceKey, SpatialServiceType> = {
+  virtual_tour: 'virtual_tour',
+  virtual_reality: 'virtual_reality',
+  webxr: 'webxr_3d',
+  webar: 'tabletop_ar',
+  vizsplat: 'vizsplat',
+};
+
+export async function updateBundlePublicSettings(input: {
+  projectId: string;
+  canonicalSlug?: string;
+  visibility?: TrackVisibility;
+  accessCode?: string;
+  bundleReleaseUrl?: string;
+  enabledServices?: SpatialBundleServiceKey[];
+  actor?: string;
+}): Promise<SpatialProjectRecord> {
+  const store = await readStore();
+  const project = store.projects.find(
+    (p) => p.id === input.projectId || p.slug === input.projectId
+  );
+  if (!project) throw new Error('Project not found.');
+
+  const now = new Date().toISOString();
+  const nextSlug =
+    typeof input.canonicalSlug === 'string' && input.canonicalSlug.trim()
+      ? slugify(input.canonicalSlug)
+      : undefined;
+
+  if (nextSlug) {
+    project.slug = nextSlug;
+  }
+
+  if (project.activeBundle) {
+    if (typeof input.bundleReleaseUrl === 'string' && input.bundleReleaseUrl.trim()) {
+      project.activeBundle.bundleReleaseUrl = input.bundleReleaseUrl.trim();
+    }
+    if (Array.isArray(input.enabledServices)) {
+      project.activeBundle.enabledServices = input.enabledServices;
+    }
+  }
+
+  for (const bundleKey of SPATIAL_BUNDLE_SERVICE_ORDER) {
+    const trackKey = BUNDLE_KEY_TO_TRACK_MAP[bundleKey];
+    const track = project.tracks[trackKey];
+    if (!track) continue;
+    if (nextSlug) track.canonicalSlug = nextSlug;
+    if (input.visibility) track.visibility = input.visibility;
+    if (typeof input.accessCode === 'string') {
+      track.accessCode = input.accessCode.trim() || undefined;
+    }
+    if (Array.isArray(input.enabledServices)) {
+      track.enabled = input.enabledServices.includes(bundleKey);
+    }
+    track.updatedAt = now;
+  }
+
+  project.updatedAt = now;
+  project.auditLog.unshift({
+    id: `aud-${crypto.randomBytes(4).toString('hex')}`,
+    timestamp: now,
+    actor: input.actor || 'Studio Admin',
+    action: 'updated',
+    serviceType: 'virtual_tour',
+    detail: `Updated bundle public URL settings (slug: ${project.slug}, visibility: ${input.visibility || 'unchanged'}).`,
+  });
+  project.auditLog = project.auditLog.slice(0, 80);
+
+  await writeStore(store);
+  return project;
+}
+
 export async function createProjectMilestone(input: {
   projectId: string;
   label: string;

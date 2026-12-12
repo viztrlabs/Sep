@@ -1,6 +1,8 @@
 export const dynamic = 'force-dynamic';
 
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import { Readable } from 'node:stream';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   inferSpatialMimeType,
@@ -74,12 +76,12 @@ export async function GET(
       }
     }
 
-    const data = await fs.readFile(absolutePath);
-    return new NextResponse(new Uint8Array(data), {
+    const stream = Readable.toWeb(fsSync.createReadStream(absolutePath)) as ReadableStream;
+    return new NextResponse(stream, {
       status: 200,
       headers: {
         'Content-Type': contentType,
-        'Content-Length': String(data.length),
+        'Content-Length': String(sizeBytes),
         'Accept-Ranges': 'bytes',
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': cacheControl,
