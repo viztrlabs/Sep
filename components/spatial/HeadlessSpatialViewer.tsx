@@ -142,12 +142,16 @@ function resolveNodeThumb(baseUrl: string, node: Pano2VrParsedNode): string {
   return cleanBase ? `${cleanBase}/${rel.replace(/^\/+/, '')}` : `/${rel.replace(/^\/+/, '')}`;
 }
 
+const EMPTY_DISABLED_NODE_IDS: string[] = [];
+const DEFAULT_TAGS = ['Residential', '16K HDR', 'WebXR', 'Architectural Twin'];
+const EMPTY_RELATED_SPACES: RelatedSpaceCard[] = [];
+
 export default function HeadlessSpatialViewer({
   projectTitle,
   slug,
   baseUrl,
   panoNodes,
-  disabledNodeIds = [],
+  disabledNodeIds = EMPTY_DISABLED_NODE_IDS,
   allowRawHtmlToggle = true,
   rawHtmlUrl,
   studioName = 'VizTR Spatial Studio',
@@ -156,8 +160,8 @@ export default function HeadlessSpatialViewer({
   dollhouseGlbUrl,
   floorplanImageUrl,
   introVideoUrl,
-  tags = ['Residential', '16K HDR', 'WebXR', 'Architectural Twin'],
-  relatedSpaces = [],
+  tags = DEFAULT_TAGS,
+  relatedSpaces = EMPTY_RELATED_SPACES,
   initialNavigationConfig,
   projectAssets,
   showBrandWatermark = true,
@@ -370,9 +374,13 @@ export default function HeadlessSpatialViewer({
   navConfigRef.current = navConfig;
   const sceneLoadedResolverRef = useRef<(() => void) | null>(null);
 
+  const didInitDeepLinkRef = useRef(false);
+
   // Read initial deep-linked camera state on mount
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || didInitDeepLinkRef.current) return;
+    if (activeNodes.length === 0) return;
+    didInitDeepLinkRef.current = true;
     const sp = new URLSearchParams(window.location.search);
     setIsDebugMode(sp.get('debug') === '1');
     const nodeParam = sp.get('node');
