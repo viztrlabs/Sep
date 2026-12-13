@@ -18,7 +18,9 @@ import {
   Eye,
   Star,
 } from 'lucide-react';
-import type { TourScene, TourHotspot, HotspotType } from '@/lib/tourClientStore';
+import { useTourStore, type TourScene, type TourHotspot, type HotspotType, type SpatialModelEntry } from '@/lib/tourClientStore';
+
+const EMPTY_SPATIAL_MODELS: SpatialModelEntry[] = [];
 
 export async function uploadAsset(file: File): Promise<{ url: string; tileUrl?: string | null }> {
   const form = new FormData();
@@ -154,7 +156,7 @@ export function Field({ label, children }: { label: string; children: React.Reac
 }
 
 export function TextInput({ value, onChange, placeholder, type = 'text' }: {
-  value: string;
+  value: string | undefined;
   onChange: (v: string) => void;
   placeholder?: string;
   type?: string;
@@ -162,7 +164,7 @@ export function TextInput({ value, onChange, placeholder, type = 'text' }: {
   return (
     <input
       type={type}
-      value={value}
+      value={value ?? ''}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       className="w-full bg-[#201f20] border border-[#353436] rounded px-2 py-1.5 text-xs font-mono text-white placeholder:text-[#71717A]"
@@ -171,7 +173,7 @@ export function TextInput({ value, onChange, placeholder, type = 'text' }: {
 }
 
 export function NumberInput({ value, onChange, min, max, step = 1, unit }: {
-  value: number;
+  value: number | undefined;
   onChange: (v: number) => void;
   min?: number;
   max?: number;
@@ -182,7 +184,7 @@ export function NumberInput({ value, onChange, min, max, step = 1, unit }: {
     <div className="flex items-center gap-2">
       <input
         type="number"
-        value={value}
+        value={typeof value === 'number' && Number.isFinite(value) ? value : 0}
         onChange={(e) => onChange(Number(e.target.value))}
         min={min}
         max={max}
@@ -219,13 +221,13 @@ export function Toggle({ label, value, onChange }: {
 }
 
 export function SelectInput({ value, onChange, options }: {
-  value: string;
+  value: string | undefined;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
 }) {
   return (
     <select
-      value={value}
+      value={value ?? ''}
       onChange={(e) => onChange(e.target.value)}
       className="w-full bg-[#201f20] border border-[#353436] rounded px-2 py-1.5 text-xs font-mono text-white"
     >
@@ -243,6 +245,7 @@ export function TypeSpecificFields({ hotspot, scenes, roomId, onUpdate }: {
   onUpdate: (patch: Partial<TourHotspot>) => void;
 }) {
   const room = scenes.find((r) => r.id === roomId);
+  const spatialModels = useTourStore((s) => s.tourSettings.spatialModels ?? EMPTY_SPATIAL_MODELS);
 
   switch (hotspot.type) {
     case 'navigation':
@@ -261,6 +264,59 @@ export function TypeSpecificFields({ hotspot, scenes, roomId, onUpdate }: {
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
             </select>
+          </Field>
+          {hotspot.targetSceneId && (
+            <Field label="Reverse Link (Auto-Return)">
+              {(() => {
+                const targetScene = scenes.find((s) => s.id === hotspot.targetSceneId);
+                const currentScene = scenes.find((s) => s.id === roomId);
+                const hasReverse = Boolean(
+                  targetScene?.hotspots?.some(
+                    (h) => h.type === 'navigation' && h.targetSceneId === roomId
+                  )
+                );
+                if (hasReverse) {
+                  return (
+                    <div className="flex items-center justify-between px-2 py-1.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-mono text-emerald-300">
+                      <span>Return link active in {targetScene?.name || 'target'}</span>
+                    </div>
+                  );
+                }
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!hotspot.targetSceneId) return;
+                      let reverseYaw = (hotspot.yaw || 0) + Math.PI;
+                      while (reverseYaw > Math.PI) reverseYaw -= Math.PI * 2;
+                      while (reverseYaw < -Math.PI) reverseYaw += Math.PI * 2;
+                      useTourStore.getState().addHotspot(hotspot.targetSceneId, {
+                        type: 'navigation',
+                        targetType: 'room',
+                        targetSceneId: roomId,
+                        yaw: reverseYaw,
+                        pitch: Math.max(-0.45, Math.min(0.2, hotspot.pitch || -0.25)),
+                        title: `Back to ${currentScene?.name || 'Previous Room'}`,
+                        style: hotspot.style || 'floor_ring',
+                      });
+                    }}
+                    className="w-full px-2 py-1.5 rounded bg-[#38bdf8]/15 border border-[#38bdf8]/40 text-[10px] font-mono text-[#38bdf8] hover:bg-[#38bdf8]/25 transition-colors cursor-pointer"
+                  >
+                    + Create Reverse Hotspot in {targetScene?.name || 'Target'}
+                  </button>
+                );
+              })()}
+            </Field>
+          )}
+          <Field label="Display Style">
+            <SelectInput
+              value={hotspot.style || 'floor_ring'}
+              onChange={(v) => onUpdate({ style: v as 'floor_ring' | 'pin' })}
+              options={[
+                { value: 'floor_ring', label: 'Floor Ring Disc' },
+                { value: 'pin', label: 'Floating Pin' },
+              ]}
+            />
           </Field>
           <Field label="Target Yaw">
             <NumberInput
@@ -282,6 +338,65 @@ export function TypeSpecificFields({ hotspot, scenes, roomId, onUpdate }: {
               unit="deg"
             />
           </Field>
+          <Field label="Linked 3D / Splat Model (output/models)">
+            <SelectInput
+              value={hotspot.modelUrl || hotspot.targetAssetUrl || ''}
+              onChange={(v) => {
+                const matched = spatialModels.find((m) => m.url === v);
+                if (!v || !matched) {
+                  onUpdate({
+                    targetType: 'room',
+                    spatialServiceTarget: undefined,
+                    targetService: undefined,
+                    targetAssetUrl: undefined,
+                    modelUrl: undefined,
+                    modelFormat: undefined,
+                  });
+                  return;
+                }
+                const svc =
+                  matched.format === 'glb' || matched.format === 'gltf' ? 'webxr' : 'vizsplat';
+                onUpdate({
+                  targetType: 'model',
+                  spatialServiceTarget: svc,
+                  targetService: svc,
+                  targetAssetUrl: matched.url,
+                  modelUrl: matched.url,
+                  modelFormat: matched.format,
+                  label: hotspot.label || matched.name,
+                });
+              }}
+              options={[
+                { value: '', label: 'None (Room Link)' },
+                ...spatialModels.map((m) => ({
+                  value: m.url,
+                  label: `${m.fileName} (${m.format.toUpperCase()})`,
+                })),
+              ]}
+            />
+          </Field>
+          <Field label="Or Launch Spatial Service (Optional)">
+            <SelectInput
+              value={hotspot.targetService || ''}
+              onChange={(v) => onUpdate({ targetService: v || undefined })}
+              options={[
+                { value: '', label: 'None (Room Transition)' },
+                { value: 'webxr', label: '3D Object (WebXR)' },
+                { value: 'webar', label: 'AR Asset (WebAR)' },
+                { value: 'vizsplat', label: 'Gaussian Splat (VizSplat)' },
+                { value: 'vr', label: 'Immersive VR' },
+              ]}
+            />
+          </Field>
+          {hotspot.targetService && (
+            <Field label="Target 3D / AR / Splat Asset URL">
+              <TextInput
+                value={hotspot.targetAssetUrl}
+                onChange={(v) => onUpdate({ targetAssetUrl: v })}
+                placeholder="/hosted-spatial/.../models/node21.glb"
+              />
+            </Field>
+          )}
         </Section>
       );
 

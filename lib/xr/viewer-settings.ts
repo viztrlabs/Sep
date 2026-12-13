@@ -8,6 +8,11 @@ export interface ViewerSettings {
   fov: number;
   quality: 'low' | 'medium' | 'high' | 'ultra';
   gyroscopeEnabled: boolean;
+  scale?: number;
+  rotationY?: number;
+  elevation?: number;
+  sensitivity?: number;
+  modelLocked?: boolean;
 }
 
 export const DEFAULT_VIEWER_SETTINGS: ViewerSettings = {
@@ -20,4 +25,9 @@ export const DEFAULT_VIEWER_SETTINGS: ViewerSettings = {
   fov: 65,
   quality: 'high',
   gyroscopeEnabled: false,
+  scale: 1,
+  rotationY: 0,
+  elevation: 0,
+  sensitivity: 1,
+  modelLocked: false,
 };

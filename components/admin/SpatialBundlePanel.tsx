@@ -28,6 +28,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
+import AssetPrunerModal from '@/components/admin/AssetPrunerModal';
 import {
   SPATIAL_BUNDLE_SERVICES,
   SPATIAL_BUNDLE_SERVICE_ORDER,
@@ -637,6 +638,7 @@ export default function SpatialBundlePanel({
             .join(' · ')}.`,
           'success'
         );
+        setPrunerVersion(activatedBundle.version);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Google Drive bundle sync failed.';
         setPhase('error');
@@ -978,6 +980,7 @@ export default function SpatialBundlePanel({
           .join(' · ')}.`,
         'success'
       );
+      setPrunerVersion(activatedBundle.version);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Spatial Bundle activation failed.';
       setPhase('error');
@@ -987,6 +990,7 @@ export default function SpatialBundlePanel({
     }
   };
 
+  const [prunerVersion, setPrunerVersion] = useState<number | null>(null);
   const bundleHistory = project.bundleHistory || [];
   const activeBundle = project.activeBundle || null;
 
@@ -1504,9 +1508,20 @@ export default function SpatialBundlePanel({
               </h3>
             </div>
             {activeBundle ? (
-              <span className="px-2 py-0.5 rounded-md bg-[#131314] border border-[#63D7E8]/60 text-[11px] font-mono font-bold text-[#dbfcff]">
-                LIVE · v{activeBundle.version}
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPrunerVersion(activeBundle.version)}
+                  title="Inspect manifest, toggle nodes & prune bloat"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#131314] border border-[#353436] hover:border-[#63D7E8] text-[11px] font-mono text-[#dbfcff] cursor-pointer"
+                >
+                  <Settings2 className="w-3 h-3 text-[#63D7E8]" />
+                  Manifest
+                </button>
+                <span className="px-2 py-0.5 rounded-md bg-[#131314] border border-[#63D7E8]/60 text-[11px] font-mono font-bold text-[#dbfcff]">
+                  LIVE · v{activeBundle.version}
+                </span>
+              </div>
             ) : (
               <span className="px-2 py-0.5 rounded-md bg-[#131314] border border-[#353436] text-[11px] font-mono text-[#71717A]">
                 Not Configured
@@ -1795,15 +1810,25 @@ export default function SpatialBundlePanel({
                             .join(' · ')}
                         </div>
                       </div>
-                      <a
-                        href={item.bundleReleaseUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#131314] border border-[#353436] hover:border-[#63D7E8] text-[10px] font-mono text-[#dbfcff] shrink-0"
-                      >
-                        Open
-                        <ArrowUpRight className="w-3 h-3" />
-                      </a>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPrunerVersion(item.version)}
+                          title="Inspect manifest & prune bloat"
+                          className="p-1.5 rounded-md bg-[#131314] border border-[#353436] hover:border-[#63D7E8] text-[#A1A1AA] hover:text-[#63D7E8] cursor-pointer"
+                        >
+                          <Settings2 className="w-3 h-3" />
+                        </button>
+                        <a
+                          href={item.bundleReleaseUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#131314] border border-[#353436] hover:border-[#63D7E8] text-[10px] font-mono text-[#dbfcff]"
+                        >
+                          Open
+                          <ArrowUpRight className="w-3 h-3" />
+                        </a>
+                      </div>
                     </div>
                     <div className="text-[10px] font-mono text-[#71717A] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span>{item.fileCount} files</span>
@@ -1829,6 +1854,22 @@ export default function SpatialBundlePanel({
           )}
         </div>
       </div>
+
+      <AssetPrunerModal
+        open={prunerVersion !== null}
+        projectId={project.id}
+        version={prunerVersion ?? undefined}
+        onClose={() => setPrunerVersion(null)}
+        onUpdated={() => {
+          void fetch(`/api/spatial/projects/${encodeURIComponent(project.id)}`)
+            .then((r) => r.json())
+            .then((j) => {
+              if (j?.success && j.data) onBundleActivated(j.data);
+            })
+            .catch(() => {});
+        }}
+        onNotify={(msg, tone) => onNotify(msg, tone === 'error' ? 'error' : 'success')}
+      />
     </div>
   );
 }

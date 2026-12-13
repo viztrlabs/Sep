@@ -51,6 +51,10 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
   const duplicateRoom = useTourStore((s) => s.duplicateRoom);
   const reorderRoom = useTourStore((s) => s.reorderRoom);
   const setCurrentScene = useTourStore((s) => s.setCurrentScene);
+  const selectedSceneIds = useTourStore((s) => s.selectedSceneIds);
+  const toggleSelectScene = useTourStore((s) => s.toggleSelectScene);
+  const selectAllScenes = useTourStore((s) => s.selectAllScenes);
+  const clearSceneSelection = useTourStore((s) => s.clearSceneSelection);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [expandedFloors, setExpandedFloors] = useState<Record<string, boolean>>({});
   const [editingId, setEditingId] = useState<string>('');
@@ -80,7 +84,7 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
       initialPitch: 0,
       initialFov: 75,
       hotspots: [],
-    });
+    }).id;
     onSelectRoom(id);
   };
 
@@ -139,7 +143,8 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
 
     for (const file of Array.from(files)) {
       try {
-        const url = await uploadPanoramaFile(file);
+        const uploaded = await uploadPanoramaFile(file);
+        const url = uploaded.url;
         const parsed = parseFilename(file.name);
         const name = parsed.room || file.name.replace(/\.[^/.]+$/, '');
         const id = addRoom({
@@ -152,7 +157,7 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
           initialFov: 75,
           hotspots: [],
           ...(parsed.floor ? { floor: parsed.floor } : {}),
-        } as any);
+        } as any).id;
         onSelectRoom(id);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : `Failed to upload ${file.name}`);
@@ -178,7 +183,7 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
                 initialPitch: 0,
                 initialFov: 75,
                 hotspots: [],
-              });
+              }).id;
               onSelectRoom(id);
             }}
             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#63D7E8]/15 hover:bg-[#63D7E8]/25 text-[#63D7E8] text-[10px] font-mono font-bold cursor-pointer"
@@ -222,6 +227,32 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
         </div>
       </div>
 
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#353436]/70 bg-[#18181b]/60">
+        <span className="text-[10px] font-mono text-[#71717A]">
+          {selectedSceneIds.length > 0
+            ? `${selectedSceneIds.length} selected`
+            : `${scenes.length} rooms`}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={selectAllScenes}
+            className="text-[10px] font-mono text-[#63D7E8] hover:underline cursor-pointer"
+          >
+            Select All
+          </button>
+          {selectedSceneIds.length > 0 && (
+            <button
+              type="button"
+              onClick={clearSceneSelection}
+              className="text-[10px] font-mono text-[#A1A1AA] hover:text-white cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="flex-1 overflow-y-auto">
         {Object.entries(floors).map(([floor, rooms]) => (
           <div key={floor}>
@@ -258,6 +289,17 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
                       : 'hover:bg-white/5 border-l-2 border-transparent'
                   } ${dragOverId === room.id ? 'border-t-2 border-[#dbfcff]' : ''}`}
                 >
+                  <input
+                    type="checkbox"
+                    checked={selectedSceneIds.includes(room.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSelectScene(room.id, e.shiftKey);
+                    }}
+                    onChange={() => {}}
+                    title="Select for batch edit (Shift+Click for range)"
+                    className="w-3.5 h-3.5 rounded accent-[#38bdf8] cursor-pointer flex-shrink-0"
+                  />
                   <GripVertical className="w-3 h-3 text-[#71717A] cursor-grab flex-shrink-0" />
                   {room.thumbnailUrl ? (
                     <div className="w-8 h-8 rounded bg-[#201f20] flex-shrink-0 overflow-hidden">
@@ -373,9 +415,7 @@ export function RoomManager({ selectedRoomId, onSelectRoom }: RoomManagerProps) 
             <div className="border-t border-[#353436] my-1" />
             <button
               onClick={() => {
-                if (confirm('Delete this room?')) {
-                  deleteScene(contextMenu.roomId);
-                }
+                deleteScene(contextMenu.roomId);
                 setContextMenu(null);
               }}
               className="w-full px-3 py-1.5 text-xs font-mono text-left text-red-500 hover:bg-white/5"

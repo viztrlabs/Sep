@@ -8,7 +8,7 @@
  * a lightweight compatibility facade for callers using view/controls helpers.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TourScene } from '@/lib/tourClientStore';
+import { useTourStore, type TourScene } from '@/lib/tourClientStore';
 import {
   ThreePanoramaEngine,
   type ThreePanoramaHotspotHandle,
@@ -261,7 +261,17 @@ export function useTourEngine(
     }
   }, [reloadKey, containerRef]);
 
-  const activeSceneUrl = opts.scenes.find((s) => s.id === opts.activeSceneId)?.url || '';
+  const navConfig = useTourStore((s) => s.tourSettings.navigationConfig);
+  useEffect(() => {
+    if (ready && engineRef.current && navConfig) {
+      engineRef.current.setNavigationConfig(navConfig);
+    }
+  }, [ready, navConfig]);
+
+  const activeSceneObj = opts.scenes.find((s) => s.id === opts.activeSceneId);
+  const activeSceneUrl =
+    activeSceneObj?.url || activeSceneObj?.imageUrl || activeSceneObj?.tileUrl || '';
+  const activeSceneSourceSig = `${activeSceneObj?.sourceKind || ''}|${activeSceneObj?.tileSource?.mode || ''}|${activeSceneObj?.tileSource?.tileUrlTemplate || ''}`;
 
   // --- Scene switch on activeSceneId or url change ---
   useEffect(() => {
@@ -307,8 +317,42 @@ export function useTourEngine(
         const fov = ((scene.initialFov || 75) * Math.PI) / 180;
         engine.setView({ yaw, pitch, fov }, true);
 
-        const imageUrl = scene.url || scene.tileUrl || '';
-        await engine.loadImage(imageUrl, scene.name || scene.id);
+        const tileSource = (scene as unknown as {
+          tileSource?: {
+            mode: 'cube_tiles' | 'equirectangular';
+            baseUrl?: string;
+            tileUrlTemplate?: string;
+            previewUrl?: string;
+            equirectangularUrl?: string;
+            levelSize?: number;
+            tileSize?: number;
+            maxLevel?: number;
+            resolveTileUrl?: (rel: string) => Promise<string> | string;
+          };
+        }).tileSource;
+
+        const fallbackImageUrl =
+          scene.url || scene.imageUrl || scene.tileUrl || '/images/viztr/hero-pavilion.jpg';
+
+        if (tileSource?.mode === 'cube_tiles') {
+          const globalResolver =
+            typeof window !== 'undefined'
+              ? (window as unknown as { __viztrLocalTileResolver?: (rel: string) => Promise<string> }).__viztrLocalTileResolver
+              : undefined;
+          const hasResolver = Boolean(tileSource.resolveTileUrl || globalResolver || tileSource.baseUrl);
+          const loaded = hasResolver
+            ? await engine.loadCubeTilePyramid({
+                ...tileSource,
+                equirectangularUrl: tileSource.equirectangularUrl || fallbackImageUrl,
+                resolveTileUrl: tileSource.resolveTileUrl || globalResolver,
+              })
+            : false;
+          if (!loaded) {
+            await engine.loadImage(fallbackImageUrl, scene.name || scene.id);
+          }
+        } else {
+          await engine.loadImage(fallbackImageUrl, scene.name || scene.id);
+        }
         engine.syncSceneFloorRings(
           (scene.hotspots || []).filter((h) => h.type === 'navigation' || h.targetSceneId)
         );
@@ -341,7 +385,7 @@ export function useTourEngine(
     return () => {
       cancelled = true;
     };
-  }, [ready, opts.activeSceneId, activeSceneUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, opts.activeSceneId, activeSceneUrl, activeSceneSourceSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- Hotspot & alignment marker sync for the active scene ---
   useEffect(() => {

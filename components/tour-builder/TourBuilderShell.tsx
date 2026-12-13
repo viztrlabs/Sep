@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { TourToastViewport, tourToast as toast } from '@/lib/tourToast';
 import { TourToolbar } from './TourToolbar';
+import { SpatialWorkspaceStrip } from './SpatialWorkspaceStrip';
 import { RoomManager } from './RoomManager';
 import { PanoramaViewport } from './PanoramaViewport';
 import { InspectorPanel } from './InspectorPanel';
@@ -64,6 +65,12 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
   const deleteHotspot = useTourStore((s) => s.deleteHotspot);
   const deleteScene = useTourStore((s) => s.deleteScene);
   const scenes = useTourStore((s) => s.scenes);
+
+  useEffect(() => {
+    if (scenes.length > 0 && (!selectedRoomId || !scenes.some((s) => s.id === selectedRoomId))) {
+      setSelectedRoomId(scenes[0].id);
+    }
+  }, [scenes, selectedRoomId]);
 
   const handleSave = () => {
     window.dispatchEvent(new CustomEvent('tour-builder-save'));
@@ -174,21 +181,33 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
     }
   }, [clipboard, selectedRoomId]);
 
+  const [confirmDelete, setConfirmDelete] = useState<{
+    kind: 'hotspot' | 'room';
+    roomId: string;
+    hotspotId?: string;
+  } | null>(null);
+
   const handleDelete = useCallback(() => {
     if (selectedHotspotId && selectedRoomId) {
-      if (confirm('Delete this hotspot?')) {
-        deleteHotspot(selectedRoomId, selectedHotspotId);
-        setSelectedHotspotId('');
-        toast.success('Hotspot deleted');
-      }
+      setConfirmDelete({ kind: 'hotspot', roomId: selectedRoomId, hotspotId: selectedHotspotId });
     } else if (selectedRoomId) {
-      if (confirm('Delete this room? All hotspots will be lost.')) {
-        deleteScene(selectedRoomId);
-        setSelectedRoomId('');
-        toast.success('Room deleted');
-      }
+      setConfirmDelete({ kind: 'room', roomId: selectedRoomId });
     }
-  }, [selectedHotspotId, selectedRoomId, deleteHotspot, deleteScene]);
+  }, [selectedHotspotId, selectedRoomId]);
+
+  const executeConfirmedDelete = useCallback(() => {
+    if (!confirmDelete) return;
+    if (confirmDelete.kind === 'hotspot' && confirmDelete.hotspotId) {
+      deleteHotspot(confirmDelete.roomId, confirmDelete.hotspotId);
+      setSelectedHotspotId('');
+      toast.success('Hotspot deleted');
+    } else if (confirmDelete.kind === 'room') {
+      deleteScene(confirmDelete.roomId);
+      setSelectedRoomId('');
+      toast.success('Room deleted');
+    }
+    setConfirmDelete(null);
+  }, [confirmDelete, deleteHotspot, deleteScene]);
 
   return (
     <ContextMenuProvider>
@@ -257,6 +276,8 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
                 onSelectRoom={setSelectedRoomId}
               />
 
+              <SpatialWorkspaceStrip initialProjectId={projectId} />
+
               <div className="flex-1 flex overflow-hidden">
                 {leftOpen && (
                   <div className="w-64 border-r border-[#353436] flex-shrink-0">
@@ -314,6 +335,36 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
             </>
           )}
         </div>
+        {confirmDelete && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <div className="w-full max-w-sm rounded-xl border border-[#353436] bg-[#131314] p-5 space-y-4 text-white">
+              <h3 className="text-sm font-display font-bold">
+                {confirmDelete.kind === 'hotspot' ? 'Delete Hotspot?' : 'Delete Room?'}
+              </h3>
+              <p className="text-xs font-mono text-[#A1A1AA]">
+                {confirmDelete.kind === 'hotspot'
+                  ? 'This will remove the selected hotspot from the room.'
+                  : 'All hotspots in this room will be lost.'}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(null)}
+                  className="px-3 py-1.5 rounded bg-[#201f20] border border-[#353436] text-xs font-mono text-[#A1A1AA] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={executeConfirmedDelete}
+                  className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-xs font-mono font-bold text-white cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </ShortcutProvider>
     </ContextMenuProvider>
   );

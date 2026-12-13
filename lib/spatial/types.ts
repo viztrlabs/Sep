@@ -199,6 +199,71 @@ export const SPATIAL_BUNDLE_ALLOWED_EXTENSIONS: string[] = [
   '.ktx2', '.hdr', '.exr', '.wasm',
 ];
 
+export type ViewerMode = 'headless' | 'raw_html';
+
+export type AssetGroupCategory =
+  | 'panorama_tiles'
+  | 'pano_manifest'
+  | 'splat_models'
+  | 'glb_models'
+  | 'usdz_models'
+  | 'webxr_html_bloat'
+  | 'other';
+
+export interface ManifestFileEntry {
+  relativePath: string;
+  sizeBytes: number;
+  category: AssetGroupCategory;
+  safeToRemove: boolean;
+  optionalFallback?: boolean;
+  defaultSelected?: boolean;
+  reason?: string;
+}
+
+export interface Pano2VrHotspotLink {
+  id: string;
+  targetNodeId: string;
+  yaw: number;
+  pitch: number;
+  targetView?: { yaw: number; pitch: number; fov?: number };
+  title?: string;
+  description?: string;
+  skinId?: string;
+  isInfoPin?: boolean;
+  targetService?: 'webxr' | 'webar' | 'vr' | 'vizsplat';
+  targetAssetUrl?: string;
+  modelUrl?: string;
+  modelFormat?: string;
+}
+
+export interface Pano2VrPolyHotspot {
+  id: string;
+  title?: string;
+  description?: string;
+  targetNodeId?: string;
+  vertices: Array<{ yaw: number; pitch: number }>;
+}
+
+export interface Pano2VrParsedNode {
+  nodeId: string;
+  title: string;
+  yaw: number;
+  pitch: number;
+  fov: number;
+  fovMin?: number;
+  fovMax?: number;
+  northOffset?: number;
+  floorplanPin?: { fx: number; fy: number };
+  tileUrlTemplate?: string;
+  previewUrl?: string;
+  thumbnailUrl?: string;
+  levelSize?: number;
+  tileSize?: number;
+  maxLevel?: number;
+  hotspots: Pano2VrHotspotLink[];
+  polyHotspots?: Pano2VrPolyHotspot[];
+}
+
 export interface SpatialBundleMetadata {
   id: string;
   bundleName: string;
@@ -218,6 +283,11 @@ export interface SpatialBundleMetadata {
   detectedModelFiles?: string[];
   driveFileId?: string;
   driveFileName?: string;
+  viewerMode?: ViewerMode;
+  allowRawHtmlToggle?: boolean;
+  disabledNodeIds?: string[];
+  panoNodes?: Pano2VrParsedNode[];
+  assetGroups?: Record<AssetGroupCategory, { count: number; totalBytes: number }>;
 }
 
 export interface Pano2VrParsedMetadata {
@@ -278,6 +348,11 @@ export interface SpatialRelease {
   isBundleRelease?: boolean;
   driveFileId?: string;
   driveFileName?: string;
+  viewerMode?: ViewerMode;
+  allowRawHtmlToggle?: boolean;
+  disabledNodeIds?: string[];
+  panoNodes?: Pano2VrParsedNode[];
+  assetGroups?: Record<AssetGroupCategory, { count: number; totalBytes: number }>;
 }
 
 export interface SpatialServiceTrack {
@@ -318,6 +393,7 @@ export interface SpatialProjectRecord {
   tracks: Record<SpatialServiceType, SpatialServiceTrack>;
   activeBundle?: SpatialBundleMetadata | null;
   bundleHistory?: SpatialBundleMetadata[];
+  syncedTourState?: Record<string, unknown> | null;
   milestones: SpatialProjectMilestone[];
   auditLog: SpatialAuditEvent[];
   createdAt: string;

@@ -1,7 +1,11 @@
 import {
   SPATIAL_BUNDLE_ALLOWED_EXTENSIONS,
   SPATIAL_SERVICE_CATALOG,
+  type AssetGroupCategory,
+  type ManifestFileEntry,
+  type Pano2VrHotspotLink,
   type Pano2VrParsedMetadata,
+  type Pano2VrParsedNode,
   type SpatialAssetMetadata,
   type SpatialServiceType,
 } from '@/lib/spatial/types';
@@ -451,4 +455,271 @@ export function validateUnifiedSpatialBundle(
     totalBytes,
     metadata,
   };
+}
+
+function readXmlAttr(tag: string, attr: string): string | undefined {
+  const re = new RegExp(`\\b${attr}=["']([^"']*)["']`, 'i');
+  const match = tag.match(re);
+  return match?.[1];
+}
+
+function toFiniteNumber(val: string | undefined, fallback: number): number {
+  if (val === undefined) return fallback;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+/**
+ * Parses Pano2VR `pano.xml` into structured per-node metadata, tile pyramid
+ * templates, camera defaults, and hotspot links.
+ */
+export function parsePano2VrNodes(xmlText: string | null | undefined): Pano2VrParsedNode[] {
+  if (!xmlText || !xmlText.trim()) return [];
+
+  const nodes: Pano2VrParsedNode[] = [];
+  const nodeModelMap = new Map<string, { file: string; format: string; service: 'webxr' | 'vizsplat' }>();
+  const panoramaBlocks = [...xmlText.matchAll(/<panorama\b([^>]*)>([\s\S]*?)<\/panorama>/gi)];
+
+  const blocksToParse =
+    panoramaBlocks.length > 0
+      ? panoramaBlocks.map((m, idx) => ({
+          attrs: m[1] || '',
+          body: m[2] || '',
+          fallbackId: `node${idx + 1}`,
+        }))
+      : [{ attrs: '', body: xmlText, fallbackId: 'node1' }];
+
+  for (const block of blocksToParse) {
+    const nodeId = readXmlAttr(block.attrs, 'id')?.trim() || block.fallbackId;
+    const userdataTag = block.body.match(/<userdata\b[^>]*>/i)?.[0] || '';
+    const title =
+      readXmlAttr(userdataTag, 'title')?.trim() ||
+      block.body.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim() ||
+      nodeId;
+    const northOffset = toFiniteNumber(
+      readXmlAttr(userdataTag, 'heading') ?? readXmlAttr(userdataTag, 'north'),
+      0
+    );
+
+    const startViewTag =
+      block.body.match(/<view\b[^>]*>[\s\S]*?<start\b([^>]*)>/i)?.[1] ||
+      block.body.match(/<view\b([^>]*)>/i)?.[1] ||
+      '';
+    const yaw = toFiniteNumber(readXmlAttr(startViewTag, 'pan'), 0);
+    const pitch = toFiniteNumber(readXmlAttr(startViewTag, 'tilt'), 0);
+    const fov = toFiniteNumber(readXmlAttr(startViewTag, 'fov'), 75);
+    const minViewTag = block.body.match(/<view\b[^>]*>[\s\S]*?<min\b([^>]*)>/i)?.[1] || '';
+    const maxViewTag = block.body.match(/<view\b[^>]*>[\s\S]*?<max\b([^>]*)>/i)?.[1] || '';
+    const fovMin = toFiniteNumber(readXmlAttr(minViewTag, 'fov'), 30);
+    const fovMax = toFiniteNumber(readXmlAttr(maxViewTag, 'fov'), 120);
+
+    const inputTag = block.body.match(/<input\b([^>]*)>/i)?.[0] || '';
+    const rawTileTemplate = readXmlAttr(inputTag, 'leveltileurl')?.trim();
+    const tileUrlTemplate = rawTileTemplate
+      ? rawTileTemplate.replace(/\$n/g, nodeId)
+      : `tiles/${nodeId}/cf_%c/l_%l/c_%x/tile_%y.jpg`;
+    const previewUrl =
+      readXmlAttr(inputTag, 'previewurl')?.replace(/\$n/g, nodeId) ||
+      `tiles/${nodeId}/preview.jpg`;
+    const tileSize = toFiniteNumber(readXmlAttr(inputTag, 'tilesize'), 512);
+
+    const levelMatches = [...block.body.matchAll(/<level\b([^>]*)>/gi)];
+    let levelSize = 2048;
+    if (levelMatches.length > 0) {
+      const widths = levelMatches.map((lm) => toFiniteNumber(readXmlAttr(lm[1], 'width'), 0));
+      const maxW = Math.max(...widths);
+      if (maxW > 0) levelSize = maxW;
+    }
+    const maxLevel = levelMatches.length > 0 ? levelMatches.length - 1 : 2;
+
+    const hotspots: Pano2VrHotspotLink[] = [];
+    const hotspotMatches = [...block.body.matchAll(/<hotspot\b([^>]*)>/gi)];
+    for (let i = 0; i < hotspotMatches.length; i++) {
+      const attrs = hotspotMatches[i][1] || '';
+      const rawUrl = readXmlAttr(attrs, 'url')?.trim() || '';
+      const targetMatch = rawUrl.match(/^\{?([^}]+)\}?$/);
+      const targetNodeId = targetMatch?.[1]?.trim() || '';
+      const skinId = readXmlAttr(attrs, 'skinid')?.trim() || undefined;
+      const isInfoPin =
+        !rawUrl ||
+        skinId?.toLowerCase().includes('info') ||
+        readXmlAttr(attrs, 'id')?.toLowerCase().includes('info') ||
+        false;
+
+      const targetAttr = readXmlAttr(attrs, 'target')?.trim() || '';
+      let targetView: { yaw: number; pitch: number; fov?: number } | undefined;
+      if (targetAttr && targetAttr.includes('/')) {
+        const parts = targetAttr.split('/').map((p) => Number(p.trim()));
+        if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+          targetView = {
+            yaw: parts[0],
+            pitch: parts[1],
+            fov: parts.length >= 3 && Number.isFinite(parts[2]) ? parts[2] : undefined,
+          };
+        }
+      }
+
+      hotspots.push({
+        id: readXmlAttr(attrs, 'id')?.trim() || `${nodeId}-hs-${i + 1}`,
+        targetNodeId,
+        yaw: toFiniteNumber(readXmlAttr(attrs, 'pan'), 0),
+        pitch: toFiniteNumber(readXmlAttr(attrs, 'tilt'), 0),
+        targetView,
+        title: readXmlAttr(attrs, 'title')?.trim() || undefined,
+        description: readXmlAttr(attrs, 'description')?.trim() || undefined,
+        skinId,
+        isInfoPin,
+      });
+    }
+
+    const polyHotspots: Array<{
+      id: string;
+      title?: string;
+      description?: string;
+      targetNodeId?: string;
+      vertices: Array<{ yaw: number; pitch: number }>;
+    }> = [];
+    const polyMatches = [...block.body.matchAll(/<polyhotspot\b([^>]*)>([\s\S]*?)<\/polyhotspot>/gi)];
+    for (let pi = 0; pi < polyMatches.length; pi++) {
+      const pAttrs = polyMatches[pi][1] || '';
+      const pBody = polyMatches[pi][2] || '';
+      const rawUrl = readXmlAttr(pAttrs, 'url')?.trim() || '';
+      const tMatch = rawUrl.match(/^\{?([^}]+)\}?$/);
+      const vertices = [...pBody.matchAll(/<vertex\b([^>]*)>/gi)].map((vm) => ({
+        yaw: toFiniteNumber(readXmlAttr(vm[1] || '', 'pan'), 0),
+        pitch: toFiniteNumber(readXmlAttr(vm[1] || '', 'tilt'), 0),
+      }));
+      if (vertices.length > 0) {
+        polyHotspots.push({
+          id: readXmlAttr(pAttrs, 'id')?.trim() || `${nodeId}-poly-${pi + 1}`,
+          title: readXmlAttr(pAttrs, 'title')?.trim() || undefined,
+          description: readXmlAttr(pAttrs, 'description')?.trim() || undefined,
+          targetNodeId: tMatch?.[1]?.trim() || undefined,
+          vertices,
+        });
+      }
+    }
+
+    const modelTag = block.body.match(/<model\b([^>]*)>/i)?.[1] || '';
+    const modelFile = readXmlAttr(modelTag, 'file')?.trim() || '';
+    if (modelFile) {
+      const extMatch = modelFile.match(/\.([a-z0-9]+)$/i);
+      const format = (extMatch?.[1] || readXmlAttr(modelTag, 'type') || 'glb').toLowerCase();
+      const service = format === 'glb' || format === 'gltf' ? 'webxr' : 'vizsplat';
+      nodeModelMap.set(nodeId, { file: modelFile, format, service });
+    }
+
+    nodes.push({
+      nodeId,
+      title,
+      yaw,
+      pitch,
+      fov,
+      fovMin,
+      fovMax,
+      northOffset,
+      tileUrlTemplate,
+      previewUrl,
+      levelSize,
+      tileSize,
+      maxLevel,
+      hotspots,
+      polyHotspots: polyHotspots.length > 0 ? polyHotspots : undefined,
+    });
+  }
+
+  if (nodeModelMap.size > 0) {
+    for (const n of nodes) {
+      for (const h of n.hotspots) {
+        const modelInfo = h.targetNodeId ? nodeModelMap.get(h.targetNodeId) : undefined;
+        if (modelInfo) {
+          h.targetService = modelInfo.service;
+          h.targetAssetUrl = modelInfo.file;
+          h.modelUrl = modelInfo.file;
+          h.modelFormat = modelInfo.format;
+          h.isInfoPin = false;
+        }
+      }
+    }
+  }
+
+  return nodes;
+}
+
+/**
+ * Classifies bundle files into asset groups and flags Pano2VR legacy HTML/skin
+ * boilerplate that can be safely pruned when using the Headless Viewer.
+ */
+export function classifyBundleManifest(
+  entries: Array<{ relativePath: string; sizeBytes: number }>,
+  _parsedNodes?: Pano2VrParsedNode[]
+): {
+  files: ManifestFileEntry[];
+  summary: Record<AssetGroupCategory, { count: number; totalBytes: number }>;
+} {
+  const summary: Record<AssetGroupCategory, { count: number; totalBytes: number }> = {
+    panorama_tiles: { count: 0, totalBytes: 0 },
+    pano_manifest: { count: 0, totalBytes: 0 },
+    splat_models: { count: 0, totalBytes: 0 },
+    glb_models: { count: 0, totalBytes: 0 },
+    usdz_models: { count: 0, totalBytes: 0 },
+    webxr_html_bloat: { count: 0, totalBytes: 0 },
+    other: { count: 0, totalBytes: 0 },
+  };
+
+  const files: ManifestFileEntry[] = entries.map((entry) => {
+    const rel = entry.relativePath.replace(/\\/g, '/');
+    const lower = rel.toLowerCase();
+    const base = lower.split('/').pop() || lower;
+
+    let category: AssetGroupCategory = 'other';
+    let safeToRemove = false;
+    let optionalFallback = false;
+    let defaultSelected = false;
+    let reason: string | undefined;
+
+    if (lower === 'pano.xml' || lower.endsWith('/pano.xml')) {
+      category = 'pano_manifest';
+    } else if (lower.startsWith('tiles/') || lower.includes('/tiles/')) {
+      category = 'panorama_tiles';
+    } else if (/\.(spz|splat|ply|ksplat|sog)$/i.test(lower)) {
+      category = 'splat_models';
+    } else if (/\.(glb|gltf)$/i.test(lower)) {
+      category = 'glb_models';
+    } else if (/\.usdz$/i.test(lower)) {
+      category = 'usdz_models';
+    } else if (
+      base === 'skin.js' ||
+      base === 'vrskin.js' ||
+      base === 'pano2vr_player.js' ||
+      base === 'three.min.js' ||
+      lower.startsWith('images/')
+    ) {
+      category = 'webxr_html_bloat';
+      safeToRemove = true;
+      defaultSelected = true;
+      reason = 'Superseded by VizTR Headless Three.js Viewer';
+    } else if (/\.(html|htm)$/i.test(base)) {
+      category = 'webxr_html_bloat';
+      safeToRemove = true;
+      optionalFallback = true;
+      defaultSelected = false;
+      reason = 'Optional fallback for Raw Pano2VR HTML mode (unticked by default)';
+    }
+
+    summary[category].count += 1;
+    summary[category].totalBytes += entry.sizeBytes;
+
+    return {
+      relativePath: rel,
+      sizeBytes: entry.sizeBytes,
+      category,
+      safeToRemove,
+      optionalFallback,
+      defaultSelected,
+      reason,
+    };
+  });
+
+  return { files, summary };
 }

@@ -45,6 +45,7 @@ export async function GET(
       .trim()
       .toLowerCase();
     const code = req.nextUrl.searchParams.get('code');
+    const requestedViewer = req.nextUrl.searchParams.get('viewer')?.trim().toLowerCase();
 
     const bundleKey = SERVICE_QUERY_TO_BUNDLE[rawService];
     const trackKey = SERVICE_QUERY_TO_TRACK[rawService];
@@ -56,7 +57,18 @@ export async function GET(
       const resolvedBundle = await resolveLiveBundleServiceBySlug(bundleKey, slug, code);
       if (resolvedBundle) {
         locked = Boolean(resolvedBundle.locked);
-        targetUrl = resolvedBundle.redirectUrl;
+        const bundleViewerMode = resolvedBundle.project.activeBundle?.viewerMode || 'headless';
+        const useHeadless =
+          bundleKey === 'virtual_tour' &&
+          requestedViewer !== 'raw_html' &&
+          (requestedViewer === 'headless' || bundleViewerMode !== 'raw_html');
+
+        if (useHeadless) {
+          const qs = code ? `?code=${encodeURIComponent(code)}` : '';
+          targetUrl = `/virtual-tour/${encodeURIComponent(resolvedBundle.project.slug)}${qs}`;
+        } else {
+          targetUrl = resolvedBundle.redirectUrl;
+        }
       }
     }
 

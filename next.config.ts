@@ -112,6 +112,10 @@ const nextConfig: NextConfig = {
         source: '/assets/:path*',
         headers: spatialCdnHeaders,
       },
+      {
+        source: '/hosted-spatial/:path((?!.*\\.html$).*)',
+        headers: spatialCdnHeaders,
+      },
     ];
   },
   async redirects() {

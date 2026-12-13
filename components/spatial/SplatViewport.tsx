@@ -32,6 +32,7 @@ import {
   prefersReducedMotion,
 } from '@/lib/xr/webgl-lifecycle';
 import { WebGLPerfSampler } from '@/lib/xr/webgl-perf-monitor';
+import { resolveSpatialAssetUrl } from '@/lib/xr/resolve-spatial-asset-url';
 import type { SpatialSplatTelemetry, WebGLPerfSnapshot } from '@/lib/xr/universal-state';
 
 export interface SpatialMattertagPin {
@@ -280,8 +281,10 @@ export default function SplatViewport({
     const reducedMotion = prefersReducedMotion();
 
     Promise.all([
-      engine.loadSplatUrl(splatUrl, title),
-      resolvedColliderUrl ? engine.loadCollisionMesh(resolvedColliderUrl) : Promise.resolve(null),
+      engine.loadSplatUrl(resolveSpatialAssetUrl(splatUrl), title),
+      resolvedColliderUrl
+        ? engine.loadCollisionMesh(resolveSpatialAssetUrl(resolvedColliderUrl))
+        : Promise.resolve(null),
     ])
       .then(([res, collider]) => {
         if (disposing) return;

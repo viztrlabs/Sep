@@ -16,9 +16,11 @@ import {
   type SpatialStorageProviderId,
 } from '@/lib/storage/dual-storage';
 import {
+  classifyBundleManifest,
   detectPano2VrEntryFile,
   MAX_BUNDLE_BYTES,
   MAX_BUNDLE_FILES,
+  parsePano2VrNodes,
   parsePano2VrXml,
 } from '@/lib/spatial/pano-xml';
 import {
@@ -26,6 +28,9 @@ import {
   SPATIAL_BUNDLE_SERVICE_ORDER,
   SPATIAL_SERVICE_CATALOG,
   SPATIAL_SERVICE_ORDER,
+  type AssetGroupCategory,
+  type ManifestFileEntry,
+  type Pano2VrParsedNode,
   type ReleaseFileManifestItem,
   type SpatialAssetMetadata,
   type SpatialAuditEvent,
@@ -38,6 +43,7 @@ import {
   type SpatialServiceTrack,
   type SpatialServiceType,
   type TrackVisibility,
+  type ViewerMode,
 } from '@/lib/spatial/types';
 
 const REGISTRY_FILE = path.join(process.cwd(), '.data', 'spatial-projects.json');
@@ -2041,5 +2047,294 @@ export async function getClientActiveBundle(query: {
         directUrl: liveTrack?.url || bundleReleaseUrl,
       };
     }),
+  };
+}
+
+export interface BundleManifestResult {
+  project: SpatialProjectRecord;
+  bundle: SpatialBundleMetadata;
+  files: ManifestFileEntry[];
+  summary: Record<AssetGroupCategory, { count: number; totalBytes: number }>;
+  panoNodes: Pano2VrParsedNode[];
+  viewerMode: ViewerMode;
+  allowRawHtmlToggle: boolean;
+  disabledNodeIds: string[];
+}
+
+function findProjectInStore(
+  store: RegistryStore,
+  projectIdOrSlug: string
+): SpatialProjectRecord | undefined {
+  const key = projectIdOrSlug.trim().toLowerCase();
+  return store.projects.find(
+    (p) => p.id.toLowerCase() === key || p.slug.toLowerCase() === key
+  );
+}
+
+function resolveBundleForVersion(
+  project: SpatialProjectRecord,
+  version?: number
+): SpatialBundleMetadata | null {
+  if (typeof version === 'number' && Number.isFinite(version)) {
+    if (project.activeBundle?.version === version) return project.activeBundle;
+    const fromHistory = (project.bundleHistory || []).find((b) => b.version === version);
+    if (fromHistory) return fromHistory;
+  }
+  return project.activeBundle || null;
+}
+
+export async function getBundleManifest(
+  projectIdOrSlug: string,
+  version?: number
+): Promise<BundleManifestResult | null> {
+  const store = await readStore();
+  const project = findProjectInStore(store, projectIdOrSlug);
+  if (!project) return null;
+
+  const bundle = resolveBundleForVersion(project, version);
+  if (!bundle) return null;
+
+  const cleanPrefix = sanitizeObjectKey(bundle.storagePrefix);
+  const localFiles = cleanPrefix ? await listLocalSpatialPrefixFiles(cleanPrefix) : [];
+
+  let panoNodes: Pano2VrParsedNode[] = bundle.panoNodes || [];
+  if (panoNodes.length === 0 && cleanPrefix) {
+    const xmlEntry = localFiles.find((f) => f.relativePath.toLowerCase() === 'pano.xml');
+    if (xmlEntry) {
+      const xmlFile = await resolveLocalSpatialFile(`${cleanPrefix}/${xmlEntry.relativePath}`);
+      if (xmlFile?.absolutePath) {
+        try {
+          const xmlText = await fs.readFile(xmlFile.absolutePath, 'utf8');
+          panoNodes = parsePano2VrNodes(xmlText);
+        } catch {
+          // Ignore unreadable pano.xml
+        }
+      }
+    }
+  }
+
+  const lowerFileByPath = new Map<string, string>();
+  for (const f of localFiles) {
+    lowerFileByPath.set(f.relativePath.toLowerCase(), f.relativePath);
+  }
+
+  panoNodes = panoNodes.map((node) => {
+    const idLower = node.nodeId.toLowerCase();
+    const candidates = [
+      `thumbnails/${idLower}.jpg`,
+      `thumbnails/${idLower}.jpeg`,
+      `thumbnails/${idLower}.webp`,
+      `thumbnails/${idLower}.png`,
+      `tiles/${idLower}/preview.jpg`,
+      `tiles/${idLower}/preview.webp`,
+      `tiles/${idLower}/preview.png`,
+      (node.tileUrlTemplate || `tiles/${node.nodeId}/cf_%c/l_%l/c_%x/tile_%y.jpg`)
+        .replace(/%c/g, '0')
+        .replace(/%l/g, '0')
+        .replace(/%x/g, '0')
+        .replace(/%y/g, '0')
+        .toLowerCase(),
+      `tiles/${idLower}/cf_0/l_0/c_0/tile_0.webp`,
+      `tiles/${idLower}/cf_0/l_0/c_0/tile_0.jpg`,
+    ];
+    const matched = candidates.map((c) => lowerFileByPath.get(c)).find(Boolean);
+    return matched ? { ...node, thumbnailUrl: matched } : node;
+  });
+
+  const classified = classifyBundleManifest(
+    localFiles.map((f) => ({ relativePath: f.relativePath, sizeBytes: f.sizeBytes })),
+    panoNodes
+  );
+
+  return {
+    project,
+    bundle,
+    files: classified.files,
+    summary: classified.summary,
+    panoNodes,
+    viewerMode: bundle.viewerMode || 'headless',
+    allowRawHtmlToggle: bundle.allowRawHtmlToggle !== false,
+    disabledNodeIds: bundle.disabledNodeIds || [],
+  };
+}
+
+export async function pruneBundleFiles(input: {
+  projectId: string;
+  version?: number;
+  relativePaths: string[];
+  actorEmail?: string;
+}): Promise<{
+  deletedCount: number;
+  freedBytes: number;
+  remainingFileCount: number;
+  remainingTotalBytes: number;
+  rejectedPaths: string[];
+}> {
+  const store = await readStore();
+  const project = findProjectInStore(store, input.projectId);
+  if (!project) throw new Error('Spatial project not found.');
+
+  const bundle = resolveBundleForVersion(project, input.version);
+  if (!bundle) throw new Error('Spatial bundle not found.');
+
+  const cleanPrefix = sanitizeObjectKey(bundle.storagePrefix);
+  if (!cleanPrefix) throw new Error('Invalid bundle storage prefix.');
+
+  const hostingRoot = path.resolve(getLocalHostingRoot());
+  const prefixRoot = path.resolve(hostingRoot, ...cleanPrefix.split('/'));
+
+  let deletedCount = 0;
+  let freedBytes = 0;
+  const rejectedPaths: string[] = [];
+
+  for (const rawRel of input.relativePaths) {
+    if (!rawRel || rawRel.includes('\0') || rawRel.includes('..')) {
+      rejectedPaths.push(rawRel);
+      continue;
+    }
+    const cleanRel = sanitizeObjectKey(rawRel);
+    if (!cleanRel) {
+      rejectedPaths.push(rawRel);
+      continue;
+    }
+    const targetPath = path.resolve(prefixRoot, ...cleanRel.split('/'));
+    if (!targetPath.startsWith(prefixRoot + path.sep)) {
+      rejectedPaths.push(rawRel);
+      continue;
+    }
+
+    try {
+      const st = await fs.lstat(targetPath);
+      if (st.isSymbolicLink() || !st.isFile()) {
+        rejectedPaths.push(rawRel);
+        continue;
+      }
+      await fs.unlink(targetPath);
+      deletedCount += 1;
+      freedBytes += st.size;
+    } catch {
+      rejectedPaths.push(rawRel);
+    }
+  }
+
+  const remaining = await listLocalSpatialPrefixFiles(cleanPrefix);
+  const remainingFileCount = remaining.length;
+  const remainingTotalBytes = remaining.reduce((acc, f) => acc + f.sizeBytes, 0);
+
+  bundle.fileCount = remainingFileCount;
+  bundle.totalBytes = remainingTotalBytes;
+  if (project.activeBundle && project.activeBundle.id === bundle.id) {
+    project.activeBundle.fileCount = remainingFileCount;
+    project.activeBundle.totalBytes = remainingTotalBytes;
+  }
+
+  const now = new Date().toISOString();
+  project.updatedAt = now;
+  project.auditLog.unshift({
+    id: `evt-${Date.now()}`,
+    timestamp: now,
+    actor: input.actorEmail || 'admin@viztr.com',
+    action: 'updated',
+    detail: `Pruned ${deletedCount} redundant file(s) from ${bundle.bundleName} (${(freedBytes / (1024 * 1024)).toFixed(2)} MB freed).`,
+  });
+
+  await writeStore(store);
+
+  return {
+    deletedCount,
+    freedBytes,
+    remainingFileCount,
+    remainingTotalBytes,
+    rejectedPaths,
+  };
+}
+
+export async function updateBundleManifestSettings(input: {
+  projectId: string;
+  version?: number;
+  viewerMode?: ViewerMode;
+  allowRawHtmlToggle?: boolean;
+  disabledNodeIds?: string[];
+  actorEmail?: string;
+}): Promise<SpatialBundleMetadata> {
+  const store = await readStore();
+  const project = findProjectInStore(store, input.projectId);
+  if (!project) throw new Error('Spatial project not found.');
+
+  const bundle = resolveBundleForVersion(project, input.version);
+  if (!bundle) throw new Error('Spatial bundle not found.');
+
+  const applyPatch = (target: SpatialBundleMetadata) => {
+    if (input.viewerMode === 'headless' || input.viewerMode === 'raw_html') {
+      target.viewerMode = input.viewerMode;
+    }
+    if (typeof input.allowRawHtmlToggle === 'boolean') {
+      target.allowRawHtmlToggle = input.allowRawHtmlToggle;
+    }
+    if (Array.isArray(input.disabledNodeIds)) {
+      target.disabledNodeIds = Array.from(new Set(input.disabledNodeIds.map((id) => id.trim()).filter(Boolean)));
+    }
+  };
+
+  applyPatch(bundle);
+  if (project.activeBundle && project.activeBundle.id === bundle.id) {
+    applyPatch(project.activeBundle);
+  }
+  for (const hist of project.bundleHistory || []) {
+    if (hist.id === bundle.id) applyPatch(hist);
+  }
+
+  const now = new Date().toISOString();
+  project.updatedAt = now;
+  project.auditLog.unshift({
+    id: `evt-${Date.now()}`,
+    timestamp: now,
+    actor: input.actorEmail || 'admin@viztr.com',
+    action: 'updated',
+    detail: `Updated viewerMode=${bundle.viewerMode || 'headless'}, disabledNodes=${(bundle.disabledNodeIds || []).length}.`,
+  });
+
+  await writeStore(store);
+  return bundle;
+}
+
+export async function syncTourStateWithProject(input: {
+  projectId: string;
+  tourState?: Record<string, unknown>;
+  actorEmail?: string;
+}): Promise<{
+  project: SpatialProjectRecord;
+  activeBundle: SpatialBundleMetadata | null;
+  panoNodes: Pano2VrParsedNode[];
+  disabledNodeIds: string[];
+  viewerMode: ViewerMode;
+  syncedTourState: Record<string, unknown> | null;
+}> {
+  const store = await readStore();
+  const project = findProjectInStore(store, input.projectId);
+  if (!project) throw new Error('Spatial project not found.');
+
+  if (input.tourState) {
+    project.syncedTourState = input.tourState;
+    const now = new Date().toISOString();
+    project.updatedAt = now;
+    project.auditLog.unshift({
+      id: `evt-${Date.now()}`,
+      timestamp: now,
+      actor: input.actorEmail || 'admin@viztr.com',
+      action: 'updated',
+      detail: `Synchronized Tour Builder state with ${project.title}.`,
+    });
+    await writeStore(store);
+  }
+
+  const manifest = await getBundleManifest(project.id);
+  return {
+    project,
+    activeBundle: project.activeBundle || null,
+    panoNodes: manifest?.panoNodes || project.activeBundle?.panoNodes || [],
+    disabledNodeIds: project.activeBundle?.disabledNodeIds || [],
+    viewerMode: project.activeBundle?.viewerMode || 'headless',
+    syncedTourState: project.syncedTourState || null,
   };
 }

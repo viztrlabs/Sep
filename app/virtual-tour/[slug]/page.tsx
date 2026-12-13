@@ -2,15 +2,20 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import React from 'react';
 import { redirect, RedirectType } from 'next/navigation';
-import MatterportViewer from '@/components/tour-viewer/MatterportViewer';
-import { resolveLiveVirtualTourBySlug } from '@/lib/spatial/project-registry';
+import HeadlessSpatialViewer from '@/components/spatial/HeadlessSpatialViewer';
+import {
+  getBundleManifest,
+  listSpatialProjects,
+  resolveLiveVirtualTourBySlug,
+} from '@/lib/spatial/project-registry';
+import type { Pano2VrHotspotLink, Pano2VrParsedNode } from '@/lib/spatial/types';
 import type { TourShowcasePayload } from '@/types/tour';
 
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ code?: string }>;
+  searchParams: Promise<{ code?: string; viewer?: string; preview?: string }>;
 }
 
 async function loadTourSafely(slug: string): Promise<TourShowcasePayload | null> {
@@ -37,6 +42,7 @@ export default async function PublicVirtualTourPage({ params, searchParams }: Pa
   const { slug } = await params;
   const sp = await searchParams;
   const providedCode = typeof sp?.code === 'string' ? sp.code : null;
+  const requestedViewer = typeof sp?.viewer === 'string' ? sp.viewer.toLowerCase() : null;
 
   const livePano2Vr = await resolveLiveVirtualTourBySlug(slug, providedCode);
   if (livePano2Vr?.locked) {
@@ -82,7 +88,58 @@ export default async function PublicVirtualTourPage({ params, searchParams }: Pa
   }
 
   if (livePano2Vr?.redirectUrl) {
-    redirect(livePano2Vr.redirectUrl, RedirectType.replace);
+    const manifest = await getBundleManifest(livePano2Vr.project.id);
+    const useRawHtml =
+      requestedViewer === 'raw_html' ||
+      manifest?.viewerMode === 'raw_html' ||
+      !manifest ||
+      manifest.panoNodes.length === 0;
+
+    if (useRawHtml) {
+      redirect(livePano2Vr.redirectUrl, RedirectType.replace);
+    }
+
+    const baseUrl = livePano2Vr.redirectUrl.replace(/\/[^/]*$/, '');
+    const allProjects = await listSpatialProjects().catch(() => []);
+    const relatedSpaces = allProjects
+      .filter((p) => p.slug !== livePano2Vr.project.slug && Boolean(p.activeBundle))
+      .slice(0, 4)
+      .map((p) => ({
+        slug: p.slug,
+        title: p.title,
+        company: p.clientCompany || 'VizTR Spatial Studio',
+        thumbnailUrl: p.activeBundle?.bundleReleaseUrl
+          ? `${p.activeBundle.bundleReleaseUrl.replace(/\/[^/]*$/, '')}/tiles/node1/cf_0/l_0/c_0/tile_0.webp`
+          : '/images/viztr/hero-pavilion.jpg',
+      }));
+
+    const allFiles = manifest.files.map((f) => f.relativePath);
+    const glbRel = allFiles.find((p) => /\.glb$/i.test(p) && !/mobile/i.test(p)) || allFiles.find((p) => /\.glb$/i.test(p));
+    const mobileGlbRel = allFiles.find((p) => /mobile.*\.glb$/i.test(p)) || glbRel;
+    const usdzRel = allFiles.find((p) => /\.usdz$/i.test(p));
+    const splatRel = allFiles.find((p) => /\.(splat|spz|ply|ksplat)$/i.test(p));
+    const cleanBase = baseUrl.replace(/\/+$/, '');
+
+    return (
+      <HeadlessSpatialViewer
+        projectTitle={livePano2Vr.project.title}
+        slug={livePano2Vr.project.slug}
+        baseUrl={baseUrl}
+        panoNodes={manifest.panoNodes}
+        disabledNodeIds={manifest.disabledNodeIds}
+        allowRawHtmlToggle={manifest.allowRawHtmlToggle}
+        rawHtmlUrl={livePano2Vr.redirectUrl}
+        studioName={livePano2Vr.project.clientCompany || 'VizTR Spatial Studio'}
+        relatedSpaces={relatedSpaces}
+        projectAssets={{
+          glbUrl: glbRel ? `${cleanBase}/${glbRel.replace(/^\/+/, '')}` : undefined,
+          mobileGlbUrl: mobileGlbRel ? `${cleanBase}/${mobileGlbRel.replace(/^\/+/, '')}` : undefined,
+          usdzUrl: usdzRel ? `${cleanBase}/${usdzRel.replace(/^\/+/, '')}` : undefined,
+          splatUrl: splatRel ? `${cleanBase}/${splatRel.replace(/^\/+/, '')}` : undefined,
+        }}
+        isPreviewMode={sp?.preview === '1'}
+      />
+    );
   }
 
   const loaded = await loadTourSafely(slug);
@@ -111,9 +168,102 @@ export default async function PublicVirtualTourPage({ params, searchParams }: Pa
     updatedAt: new Date().toISOString(),
   };
 
+  const parsedNodes: Pano2VrParsedNode[] = (initialTour.scenes || []).map((s, idx) => {
+    const raw = s as unknown as {
+      id: string;
+      name?: string;
+      url?: string;
+      imageUrl?: string;
+      thumbnailUrl?: string;
+      initialYaw?: number;
+      initialPitch?: number;
+      initialFov?: number;
+      northOffset?: number;
+      floorplanPin?: { fx: number; fy: number };
+      position?: { x: number; y: number; z?: number };
+      tileSource?: {
+        mode?: 'cube_tiles' | 'equirectangular';
+        baseUrl?: string;
+        tileUrlTemplate?: string;
+        previewUrl?: string;
+        levelSize?: number;
+        tileSize?: number;
+        maxLevel?: number;
+      };
+      hotspots?: Array<{
+        id: string;
+        type?: string;
+        yaw: number;
+        pitch: number;
+        title?: string;
+        label?: string;
+        description?: string;
+        targetSceneId?: string;
+        targetService?: string;
+        targetAssetUrl?: string;
+        modelUrl?: string;
+        modelFormat?: string;
+        spatialServiceTarget?: string;
+      }>;
+    };
+    const isCube = raw.tileSource?.mode === 'cube_tiles';
+    const equirect = raw.url || raw.imageUrl || '/images/viztr/hero-pavilion.jpg';
+    return {
+      nodeId: raw.id || `room-${idx + 1}`,
+      title: raw.name || `Room ${idx + 1}`,
+      yaw: -(raw.initialYaw ?? 0),
+      pitch: raw.initialPitch ?? 0,
+      fov: raw.initialFov ?? 75,
+      northOffset: raw.northOffset ?? 0,
+      floorplanPin:
+        raw.floorplanPin ||
+        (raw.position && typeof raw.position.x === 'number' && typeof raw.position.y === 'number'
+          ? { fx: raw.position.x, fy: raw.position.y }
+          : undefined),
+      tileUrlTemplate: isCube ? raw.tileSource?.tileUrlTemplate : '__equirectangular__',
+      previewUrl: isCube ? raw.tileSource?.previewUrl : equirect,
+      thumbnailUrl: raw.thumbnailUrl || equirect,
+      levelSize: raw.tileSource?.levelSize,
+      tileSize: raw.tileSource?.tileSize,
+      maxLevel: raw.tileSource?.maxLevel,
+      hotspots: (raw.hotspots || []).map((h) => ({
+        id: h.id,
+        targetNodeId: h.targetSceneId || '',
+        yaw: (-h.yaw * 180) / Math.PI,
+        pitch: (h.pitch * 180) / Math.PI,
+        title: h.title || h.label,
+        description: h.description,
+        isInfoPin: h.type !== 'navigation' && !h.targetSceneId && !h.targetService && !h.modelUrl,
+        ...(h.targetService ? { targetService: h.targetService as Pano2VrHotspotLink['targetService'], targetAssetUrl: h.targetAssetUrl } : {}),
+        ...(h.modelUrl ? { modelUrl: h.modelUrl, modelFormat: h.modelFormat, ...(h.spatialServiceTarget ? { targetService: h.spatialServiceTarget as Pano2VrHotspotLink['targetService'] } : {}) } : {}),
+      })),
+    };
+  });
+
+  const tourSettings = (
+    loaded as unknown as {
+      tourSettings?: {
+        navigationConfig?: Record<string, unknown>;
+        showBrandWatermark?: boolean;
+        brandWatermarkLogoUrl?: string;
+        floorplanImageUrl?: string;
+      };
+    }
+  )?.tourSettings;
+
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-black select-none">
-      <MatterportViewer slug={slug} initialTour={initialTour} />
-    </div>
+    <HeadlessSpatialViewer
+      projectTitle={initialTour.title}
+      slug={slug}
+      baseUrl=""
+      panoNodes={parsedNodes}
+      allowRawHtmlToggle={false}
+      studioName={initialTour.presenter?.title || 'VizTR Spatial Studio'}
+      initialNavigationConfig={tourSettings?.navigationConfig}
+      floorplanImageUrl={tourSettings?.floorplanImageUrl}
+      showBrandWatermark={tourSettings?.showBrandWatermark !== false}
+      brandWatermarkLogoUrl={tourSettings?.brandWatermarkLogoUrl}
+      isPreviewMode={sp?.preview === '1'}
+    />
   );
 }

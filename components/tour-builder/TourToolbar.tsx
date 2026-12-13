@@ -14,6 +14,8 @@ import {
 import { tourToast as toast } from '@/lib/tourToast';
 import { useTourStore } from '@/lib/tourClientStore';
 import { uploadPanoramaFile, safeLocalStorageSet } from '@/lib/tour-builder/media-upload';
+import { autoLinkRooms, isCuratedHighlightRoom, sanitizeRoomDisplayName } from '@/lib/tour-builder/auto-link';
+import { generate16x9ThumbnailDataUrl } from '@/lib/tour-builder/thumbnail-generator';
 import { TourGraphView } from './TourGraphView';
 import { Phase5ThemePanel } from './Phase5ThemePanel';
 import { Phase6ContentPanel } from './Phase6ContentPanel';
@@ -65,6 +67,7 @@ export function TourToolbar({
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
   const [publishUrl, setPublishUrl] = useState('');
+  const [autoLinkOnImport, setAutoLinkOnImport] = useState(true);
   const scenes = useTourStore((s) => s.scenes);
   const tourSettings = useTourStore((s) => s.tourSettings);
   const setScenes = useTourStore((s) => s.setScenes);
@@ -148,12 +151,57 @@ export function TourToolbar({
     }
   };
 
+  const handleTestTour = async () => {
+    const currentScenes = useTourStore.getState().scenes;
+    const currentSettings = useTourStore.getState().tourSettings;
+    const url = new URL(window.location.href);
+    const tourParam =
+      url.searchParams.get('tour') ||
+      localStorage.getItem('viztr_active_tour') ||
+      'default';
+    const safeSlug = tourParam.replace(/[^a-zA-Z0-9._-]/g, '-') || 'default';
+
+    const draftPayload = {
+      tourId: safeSlug,
+      title: currentSettings.name || safeSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      published: true,
+      isDraft: true,
+      scenes: currentScenes.map((s) => ({
+        id: s.id,
+        name: s.name,
+        displayName: sanitizeRoomDisplayName(s.name, s.id),
+        isCuratedHighlight: isCuratedHighlightRoom(s),
+        type: s.type || '360',
+        url: s.url || s.imageUrl || '/images/viztr/hero-pavilion.jpg',
+        thumbnailUrl: s.thumbnailUrl || s.url || s.imageUrl || '/images/viztr/hero-pavilion.jpg',
+        tileSource: s.tileSource,
+        initialYaw: s.initialYaw ?? 0,
+        initialPitch: s.initialPitch ?? 0,
+        initialFov: s.initialFov ?? 75,
+        hotspots: s.hotspots ?? [],
+      })),
+      tourSettings: currentSettings,
+    };
+
+    safeLocalStorageSet(`viztr_preview_tour_${safeSlug}`, JSON.stringify(draftPayload));
+    try {
+      await fetch('/api/tours/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draftPayload),
+      });
+    } catch {
+      // LocalStorage preview fallback still allows instant preview
+    }
+    window.open(`/virtual-tour/${encodeURIComponent(safeSlug)}?preview=1`, '_blank', 'noopener,noreferrer');
+  };
+
   const handlePublish = async () => {
     const scenes = useTourStore.getState().scenes;
     const errors = validateTour(scenes).filter((i) => i.type === 'error');
     if (errors.length > 0) {
       onToggleValidation();
-      alert(`Fix ${errors.length} issue(s) before publishing:\n${errors.map((e) => e.message).join('\n')}`);
+      toast.error(`Fix ${errors.length} issue(s) before publishing: ${errors[0]?.message || ''}`);
       return;
     }
 
@@ -209,9 +257,18 @@ export function TourToolbar({
           scenes: scenes.map((s) => ({
             id: s.id,
             name: s.name,
+            displayName: sanitizeRoomDisplayName(s.name, s.id),
+            isCuratedHighlight: isCuratedHighlightRoom(s),
             type: s.type || '360',
-            url: s.url || '/360-images/00.jpg',
-            thumbnailUrl: s.thumbnailUrl || s.url || '/360-images/00.jpg',
+            url: s.url || s.imageUrl || '/360-images/00.jpg',
+            thumbnailUrl: s.thumbnailUrl || s.url || s.imageUrl || '/360-images/00.jpg',
+            worldPosition: s.position
+              ? [s.position.x, s.position.y, s.position.z ?? 0]
+              : undefined,
+            floor: s.floor || 'floor-1',
+            northOffset: s.northOffset ?? 0,
+            areaSqFt: s.metadata?.areaSqFt,
+            tileSource: s.tileSource,
             initialYaw: s.initialYaw ?? 0,
             initialPitch: s.initialPitch ?? 0,
             initialFov: s.initialFov ?? 75,
@@ -331,15 +388,35 @@ export function TourToolbar({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    const fileList = Array.from(files).filter((f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(f.name));
+    const allFiles = Array.from(files);
+    const modelFiles = allFiles.filter((f) => /\.(ply|glb|gltf|sog|splat|spz)$/i.test(f.name));
+    const fileList = allFiles.filter((f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(f.name));
     if (fileInputRef.current) fileInputRef.current.value = '';
+
+    if (modelFiles.length > 0) {
+      const existingModels = useTourStore.getState().tourSettings.spatialModels || [];
+      const addedModels = modelFiles.map((mf, i) => {
+        const ext = (mf.name.split('.').pop() || 'glb').toLowerCase() as 'ply' | 'glb' | 'gltf' | 'sog' | 'splat' | 'spz';
+        return {
+          id: `model-${Date.now()}-${i}`,
+          name: mf.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '),
+          fileName: mf.name,
+          format: ext,
+          url: URL.createObjectURL(mf),
+        };
+      });
+      useTourStore.getState().updateTourSettings({
+        spatialModels: [...existingModels, ...addedModels],
+      });
+      toast.success(`Registered ${addedModels.length} 3D / Splat model(s) from upload.`);
+    }
 
     await Promise.all(
       fileList.map(async (file, idx) => {
         const previewUrl = URL.createObjectURL(file);
         const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
         const roomName = cleanName || `Room ${String(scenes.length + idx + 1).padStart(2, '0')}`;
-        const roomId = addRoom({
+        const createdRoom = addRoom({
           name: roomName,
           type: '360',
           url: previewUrl,
@@ -351,8 +428,12 @@ export function TourToolbar({
         });
 
         try {
-          const cdnUrl = await uploadPanoramaFile(file);
-          updateScene(roomId, { url: cdnUrl, thumbnailUrl: cdnUrl });
+          const uploaded = await uploadPanoramaFile(file);
+          const cdnUrl = typeof uploaded === 'string' ? uploaded : uploaded?.url || '';
+          if (cdnUrl) {
+            const thumb16x9 = await generate16x9ThumbnailDataUrl(cdnUrl);
+            updateScene(createdRoom.id, { url: cdnUrl, imageUrl: cdnUrl, thumbnailUrl: thumb16x9 });
+          }
         } catch (err) {
           toast.error(err instanceof Error ? err.message : `Failed to upload ${file.name}`);
         } finally {
@@ -360,6 +441,15 @@ export function TourToolbar({
         }
       })
     );
+
+    if (autoLinkOnImport) {
+      const latest = useTourStore.getState().scenes;
+      if (latest.length >= 2) {
+        const linked = autoLinkRooms(latest);
+        setScenes(linked.scenes);
+        toast.success(`Auto-linked ${linked.linksCreated} floor ring(s) on import.`);
+      }
+    }
   };
 
   const handleExport = () => {
@@ -483,9 +573,9 @@ export function TourToolbar({
           </button>
           <div className="h-4 w-px bg-[#353436]" />
           <button
-            onClick={onPreview}
+            onClick={handleTestTour}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#63D7E8] hover:bg-[#82E2F0] text-[#090d16] text-xs font-mono font-bold cursor-pointer"
-            title="Test Tour"
+            title="Test Tour in New Tab (?preview=1)"
           >
             <span>Test Tour ↗</span>
           </button>
@@ -508,7 +598,7 @@ export function TourToolbar({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,.ply,.glb,.gltf,.sog,.splat,.spz"
             multiple
             onChange={handleImport}
             className="hidden"
@@ -520,6 +610,18 @@ export function TourToolbar({
           >
             <Upload className="w-3.5 h-3.5" /> Upload
           </button>
+          <label
+            className="hidden xl:flex items-center gap-1 text-[10px] font-mono text-[#A1A1AA] cursor-pointer px-1.5"
+            title="Automatically link rooms with floor rings after batch upload"
+          >
+            <input
+              type="checkbox"
+              checked={autoLinkOnImport}
+              onChange={(e) => setAutoLinkOnImport(e.target.checked)}
+              className="accent-[#63D7E8]"
+            />
+            Auto-Link
+          </label>
           <button
             onClick={handlePublish}
             disabled={publishing}

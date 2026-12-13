@@ -16,7 +16,8 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useTourStore } from '@/lib/tourClientStore';
-import type { TourHotspot, HotspotType } from '@/lib/tourClientStore';
+import type { TourHotspot, HotspotType, SpatialModelEntry } from '@/lib/tourClientStore';
+import { generate16x9ThumbnailDataUrl } from '@/lib/tour-builder/thumbnail-generator';
 import { useContextMenu } from './ContextMenu';
 import { useTourEngine } from '@/components/tour-viewer/useTourEngine';
 import { setViewportView } from '@/lib/tour-builder/viewportView';
@@ -95,6 +96,7 @@ export function PanoramaViewport({
   }, [room?.id, room?.url]);
   const [radialOpen, setRadialOpen] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [isCanvasDragOver, setIsCanvasDragOver] = useState(false);
   const [rotateModeId, setRotateModeId] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; preview: number } | null>(null);
   const dragRef = useRef<{ id: string; startX: number; startRotation: number } | null>(null);
@@ -293,7 +295,11 @@ export function PanoramaViewport({
       const coords = engine.screenToCoordinates(e.clientX - rect.left, e.clientY - rect.top);
       if (!coords) return;
       const otherRooms = scenes.filter((s) => s.id !== room.id);
-      setFloorRingTargetId(otherRooms[0]?.id || '');
+      const linkedTargets = new Set(
+        (room.hotspots || []).map((h) => h.targetSceneId).filter(Boolean)
+      );
+      const nextUnlinked = otherRooms.find((o) => !linkedTargets.has(o.id)) || otherRooms[0];
+      setFloorRingTargetId(nextUnlinked?.id || '');
       setPendingFloorRing({ yaw: coords.yaw, pitch: Math.min(coords.pitch, -0.15) });
       return;
     }
@@ -364,6 +370,153 @@ export function PanoramaViewport({
     v.setFov(((room.initialFov || 75) * Math.PI) / 180);
   };
 
+  const handleCanvasDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    if (!room?.url) return;
+    if (e.dataTransfer?.types?.includes('Files')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!isCanvasDragOver) setIsCanvasDragOver(true);
+    }
+  }, [room?.url, isCanvasDragOver]);
+
+  const handleCanvasDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setIsCanvasDragOver(false);
+    }
+  }, []);
+
+  const handleCanvasDrop = useCallback(async (e: React.DragEvent<HTMLDivElement>) => {
+    setIsCanvasDragOver(false);
+    if (!room?.url) return;
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = containerRef.current?.getBoundingClientRect();
+    const coords = rect
+      ? engine.screenToCoordinates(e.clientX - rect.left, e.clientY - rect.top)
+      : null;
+    const baseYaw = coords?.yaw ?? 0;
+    const basePitch = coords?.pitch ?? 0;
+
+    const store = useTourStore.getState();
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const yawOffset = i * 0.14;
+      const yaw = baseYaw + yawOffset;
+      const pitch = basePitch;
+      const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || file.name;
+      const modelMatch = file.name.match(/\.(ply|glb|gltf|sog|splat|spz)$/i);
+
+      if (modelMatch) {
+        const format = modelMatch[1].toLowerCase() as SpatialModelEntry['format'];
+        const uploaded = await uploadPanoramaFile(file, { folder: 'models' });
+        const modelUrl = uploaded.url || URL.createObjectURL(file);
+        const modelEntry: SpatialModelEntry = {
+          id: `model_${Date.now()}_${i}`,
+          name: cleanName,
+          fileName: file.name,
+          format,
+          url: modelUrl,
+        };
+        const existingModels = useTourStore.getState().tourSettings.spatialModels || [];
+        store.updateTourSettings({
+          spatialModels: [...existingModels.filter((m) => m.fileName !== file.name), modelEntry],
+        });
+        const serviceTarget = format === 'glb' || format === 'gltf' ? 'webxr' : 'vizsplat';
+        const created = store.addHotspot(room.id, {
+          type: 'navigation',
+          targetType: 'model',
+          spatialServiceTarget: serviceTarget,
+          targetService: serviceTarget,
+          targetAssetUrl: modelUrl,
+          modelUrl,
+          modelFormat: format,
+          yaw,
+          pitch,
+          title: cleanName,
+          description: `3D ${format.toUpperCase()} model hotspot`,
+          style: 'pin',
+        });
+        onSelectHotspot(created.id);
+        setPopoverOpen(true);
+        toast.success(`Placed 3D ${format.toUpperCase()} hotspot "${cleanName}"`);
+        continue;
+      }
+
+      if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name)) {
+        const previewUrl = URL.createObjectURL(file);
+        const targetRoom = store.addRoom({
+          name: cleanName,
+          type: '360',
+          url: previewUrl,
+          thumbnailUrl: previewUrl,
+          initialYaw: 0,
+          initialPitch: 0,
+          initialFov: 75,
+          hotspots: [],
+        });
+
+        const created = store.addHotspot(room.id, {
+          type: 'navigation',
+          targetType: 'room',
+          targetSceneId: targetRoom.id,
+          yaw,
+          pitch,
+          title: cleanName,
+          style: 'floor_ring',
+        });
+
+        let reverseYaw = yaw + Math.PI;
+        while (reverseYaw > Math.PI) reverseYaw -= Math.PI * 2;
+        while (reverseYaw < -Math.PI) reverseYaw += Math.PI * 2;
+        store.addHotspot(targetRoom.id, {
+          type: 'navigation',
+          targetType: 'room',
+          targetSceneId: room.id,
+          yaw: reverseYaw,
+          pitch: Math.max(-0.45, Math.min(0.2, pitch)),
+          title: `Back to ${room.name || 'Previous Room'}`,
+          style: 'floor_ring',
+        });
+
+        onSelectHotspot(created.id);
+        setPopoverOpen(true);
+        toast.success(`Created "${cleanName}" with auto-return link`);
+
+        void (async () => {
+          try {
+            const uploaded = await uploadPanoramaFile(file);
+            const finalUrl = uploaded.url || previewUrl;
+            const thumb = await generate16x9ThumbnailDataUrl(finalUrl).catch(() => finalUrl);
+            useTourStore.getState().updateScene(targetRoom.id, {
+              url: finalUrl,
+              thumbnailUrl: thumb || finalUrl,
+            });
+            if (uploaded.url && uploaded.url !== previewUrl) {
+              URL.revokeObjectURL(previewUrl);
+            }
+          } catch {
+            // Keep previewUrl if upload fails offline
+          }
+        })();
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room, engine, onSelectHotspot]);
+
+  useEffect(() => {
+    const listener = (e: Event) => {
+      const detail = (e as CustomEvent<{ yaw?: number; pitch?: number; fov?: number }>).detail;
+      if (!detail) return;
+      engine.lookTo(detail.yaw ?? 0, detail.pitch ?? 0, detail.fov);
+    };
+    window.addEventListener('viztr:look-to', listener);
+    return () => window.removeEventListener('viztr:look-to', listener);
+  }, [engine]);
+
   if (engine.error) {
     return (
       <div className="w-full h-full flex items-center justify-center bg-[#131314]">
@@ -387,7 +540,7 @@ export function PanoramaViewport({
       imageFiles.map(async (file, idx) => {
         const previewUrl = URL.createObjectURL(file);
         const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
-        let targetRoomId = room?.id;
+        let targetRoomId: string | undefined = room?.id;
         if (idx === 0 && room) {
           updateScene(room.id, { url: previewUrl, thumbnailUrl: previewUrl });
         } else {
@@ -400,10 +553,11 @@ export function PanoramaViewport({
             initialPitch: 0,
             initialFov: 75,
             hotspots: [],
-          });
+          }).id;
         }
         try {
-          const cdnUrl = await uploadPanoramaFile(file);
+          const uploaded = await uploadPanoramaFile(file);
+          const cdnUrl = uploaded.url || previewUrl;
           if (targetRoomId) {
             updateScene(targetRoomId, { url: cdnUrl, thumbnailUrl: cdnUrl });
           }
@@ -417,7 +571,22 @@ export function PanoramaViewport({
   };
 
   return (
-    <div className="relative w-full h-full bg-black">
+    <div
+      className="relative w-full h-full bg-black"
+      onDragOver={handleCanvasDragOver}
+      onDragLeave={handleCanvasDragLeave}
+      onDrop={(e) => {
+        void handleCanvasDrop(e);
+      }}
+    >
+      {isCanvasDragOver && (
+        <div className="pointer-events-none absolute inset-3 z-40 rounded-xl border-2 border-dashed border-[#38bdf8] bg-[#38bdf8]/10 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2">
+          <Package className="w-8 h-8 text-[#38bdf8]" />
+          <p className="text-xs font-mono font-semibold text-white">
+            Drop 360° Image or 3D Model (.glb, .splat, .ply, .sog) to place Hotspot
+          </p>
+        </div>
+      )}
       <div
         ref={containerRef}
         className={`absolute inset-0 ${
@@ -481,7 +650,7 @@ export function PanoramaViewport({
                         initialPitch: 0,
                         initialFov: 75,
                         hotspots: [],
-                      });
+                      }).id;
                   if (room) {
                     updateScene(room.id, {
                       name: 'Room 00 (Living Gallery)',
@@ -507,7 +676,7 @@ export function PanoramaViewport({
                         label: 'Return to Living Gallery',
                       },
                     ],
-                  });
+                  }).id;
                   store.addHotspot(room0Id, {
                     type: 'navigation',
                     yaw: 24,

@@ -1100,20 +1100,20 @@ export function ModelViewer() {
                 </button>
               </label>
               <label className={`flex flex-col gap-1 ${settings.modelLocked ? 'opacity-40 pointer-events-none' : ''}`}>
-                <span className="text-zinc-400">Scale {settings.scale.toFixed(1)}x</span>
-                <input type="range" min={0.1} max={3} step={0.1} value={settings.scale} onChange={(e) => setSettings((s) => ({ ...s, scale: +e.target.value }))} className="accent-[#00E5FF]" />
+                <span className="text-zinc-400">Scale {(settings.scale ?? DEFAULT_VIEWER_SETTINGS.scale ?? 1).toFixed(1)}x</span>
+                <input type="range" min={0.1} max={3} step={0.1} value={settings.scale ?? DEFAULT_VIEWER_SETTINGS.scale ?? 1} onChange={(e) => setSettings((s) => ({ ...s, scale: +e.target.value }))} className="accent-[#00E5FF]" />
               </label>
               <label className={`flex flex-col gap-1 ${settings.modelLocked ? 'opacity-40 pointer-events-none' : ''}`}>
-                <span className="text-zinc-400">Y-Rotation {Math.round(settings.rotationY)}°</span>
-                <input type="range" min={0} max={360} step={1} value={settings.rotationY} onChange={(e) => setSettings((s) => ({ ...s, rotationY: +e.target.value }))} className="accent-[#00E5FF]" />
+                <span className="text-zinc-400">Y-Rotation {Math.round(settings.rotationY ?? DEFAULT_VIEWER_SETTINGS.rotationY ?? 0)}°</span>
+                <input type="range" min={0} max={360} step={1} value={settings.rotationY ?? DEFAULT_VIEWER_SETTINGS.rotationY ?? 0} onChange={(e) => setSettings((s) => ({ ...s, rotationY: +e.target.value }))} className="accent-[#00E5FF]" />
               </label>
               <label className={`flex flex-col gap-1 ${settings.modelLocked ? 'opacity-40 pointer-events-none' : ''}`}>
-                <span className="text-zinc-400">Elevation {settings.elevation.toFixed(2)}m</span>
-                <input type="range" min={-1} max={2} step={0.05} value={settings.elevation} onChange={(e) => setSettings((s) => ({ ...s, elevation: +e.target.value }))} className="accent-[#00E5FF]" />
+                <span className="text-zinc-400">Elevation {(settings.elevation ?? DEFAULT_VIEWER_SETTINGS.elevation ?? 0).toFixed(2)}m</span>
+                <input type="range" min={-1} max={2} step={0.05} value={settings.elevation ?? DEFAULT_VIEWER_SETTINGS.elevation ?? 0} onChange={(e) => setSettings((s) => ({ ...s, elevation: +e.target.value }))} className="accent-[#00E5FF]" />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-zinc-400">Sensitivity {settings.sensitivity.toFixed(1)}x</span>
-                <input type="range" min={0.2} max={2} step={0.1} value={settings.sensitivity} onChange={(e) => setSettings((s) => ({ ...s, sensitivity: +e.target.value }))} className="accent-[#3ECF8E]" />
+                <span className="text-zinc-400">Sensitivity {(settings.sensitivity ?? DEFAULT_VIEWER_SETTINGS.sensitivity ?? 1).toFixed(1)}x</span>
+                <input type="range" min={0.2} max={2} step={0.1} value={settings.sensitivity ?? DEFAULT_VIEWER_SETTINGS.sensitivity ?? 1} onChange={(e) => setSettings((s) => ({ ...s, sensitivity: +e.target.value }))} className="accent-[#3ECF8E]" />
               </label>
               <div className="flex items-center gap-2 col-span-2">
                 <button onClick={() => setSettings((s) => ({ ...s, autoRotate: !s.autoRotate }))} className={`px-2 py-1 rounded border ${settings.autoRotate ? 'bg-[#3ECF8E] text-black border-[#3ECF8E]' : 'bg-[#201f20] text-zinc-300 border-[#353436]'}`}>Auto-Rotate</button>
