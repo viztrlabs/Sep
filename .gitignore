@@ -24,6 +24,7 @@ playwright-report/
 tsc_*.txt
 lighthouse-report.json
 .data/
+.viztr-staging/
 .kilo/
 docs/superpowers/
 

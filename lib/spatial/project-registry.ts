@@ -2220,12 +2220,30 @@ export async function pruneBundleFiles(input: {
   const remaining = await listLocalSpatialPrefixFiles(cleanPrefix);
   const remainingFileCount = remaining.length;
   const remainingTotalBytes = remaining.reduce((acc, f) => acc + f.sizeBytes, 0);
+  const checksumSha256 = crypto
+    .createHash('sha256')
+    .update(
+      remaining
+        .map((f) => `${f.relativePath}:${f.sizeBytes}`)
+        .sort()
+        .join('\n')
+    )
+    .digest('hex');
 
   bundle.fileCount = remainingFileCount;
   bundle.totalBytes = remainingTotalBytes;
+  bundle.checksumSha256 = checksumSha256;
   if (project.activeBundle && project.activeBundle.id === bundle.id) {
     project.activeBundle.fileCount = remainingFileCount;
     project.activeBundle.totalBytes = remainingTotalBytes;
+    project.activeBundle.checksumSha256 = checksumSha256;
+  }
+  for (const hist of project.bundleHistory || []) {
+    if (hist.id === bundle.id) {
+      hist.fileCount = remainingFileCount;
+      hist.totalBytes = remainingTotalBytes;
+      hist.checksumSha256 = checksumSha256;
+    }
   }
 
   const now = new Date().toISOString();
@@ -2301,6 +2319,7 @@ export async function updateBundleManifestSettings(input: {
 export async function syncTourStateWithProject(input: {
   projectId: string;
   tourState?: Record<string, unknown>;
+  enabledServices?: SpatialBundleServiceKey[];
   actorEmail?: string;
 }): Promise<{
   project: SpatialProjectRecord;
@@ -2314,8 +2333,28 @@ export async function syncTourStateWithProject(input: {
   const project = findProjectInStore(store, input.projectId);
   if (!project) throw new Error('Spatial project not found.');
 
+  let mutated = false;
   if (input.tourState) {
     project.syncedTourState = input.tourState;
+    mutated = true;
+  }
+
+  if (Array.isArray(input.enabledServices) && input.enabledServices.length > 0) {
+    const validServices = input.enabledServices.filter((s): s is SpatialBundleServiceKey =>
+      SPATIAL_BUNDLE_SERVICE_ORDER.includes(s)
+    );
+    if (validServices.length > 0 && project.activeBundle) {
+      project.activeBundle.enabledServices = validServices;
+      for (const hist of project.bundleHistory || []) {
+        if (hist.id === project.activeBundle.id) {
+          hist.enabledServices = validServices;
+        }
+      }
+      mutated = true;
+    }
+  }
+
+  if (mutated) {
     const now = new Date().toISOString();
     project.updatedAt = now;
     project.auditLog.unshift({

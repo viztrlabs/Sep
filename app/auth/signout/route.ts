@@ -1,6 +1,7 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import { type NextRequest } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
+import { createSafeRedirectResponse } from '@/lib/http/public-origin';
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
@@ -12,6 +13,5 @@ export async function POST(request: NextRequest) {
   }
 
   revalidatePath('/', 'layout');
-  const response = NextResponse.redirect(new URL('/login', request.url), { status: 302 });
-  return response;
+  return createSafeRedirectResponse(request, '/login', 302);
 }

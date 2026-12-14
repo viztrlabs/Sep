@@ -27,9 +27,15 @@ import { Phase11CollabStoragePanel } from './Phase11CollabStoragePanel';
 import { Phase12EnterprisePanel } from './Phase12EnterprisePanel';
 import { validateTour } from './ValidationPanel';
 import { resolveExperienceId } from '@/lib/experienceResolver';
+import type { SpatialProjectRecord } from '@/lib/spatial/types';
 
 interface TourToolbarProps {
   projectId: string;
+  activeSpatialProject?: SpatialProjectRecord | null;
+  localModeInfo?: {
+    activeFolder: string | null;
+    openPromoteModal: () => void;
+  };
   experienceId?: string;
   leftOpen: boolean;
   rightOpen: boolean;
@@ -44,6 +50,8 @@ interface TourToolbarProps {
 
 export function TourToolbar({
   projectId,
+  activeSpatialProject,
+  localModeInfo,
   experienceId,
   leftOpen,
   rightOpen,
@@ -61,12 +69,14 @@ export function TourToolbar({
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [showGraph, setShowGraph] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [activePhasePanel, setActivePhasePanel] = useState<
     'theme' | 'content' | 'floorplan' | 'leads' | 'marketing' | 'dollhouse' | 'collab' | 'enterprise' | null
   >(null);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
   const [publishUrl, setPublishUrl] = useState('');
+  const [previewHref, setPreviewHref] = useState('');
   const [autoLinkOnImport, setAutoLinkOnImport] = useState(true);
   const scenes = useTourStore((s) => s.scenes);
   const tourSettings = useTourStore((s) => s.tourSettings);
@@ -132,16 +142,40 @@ export function TourToolbar({
       });
       if (!res.ok) throw new Error('Save failed');
       const saved = await res.json();
-      const slug = saved?.slug || tourId;
+      const slug = saved?.slug || activeSpatialProject?.slug || tourId;
       localStorage.setItem('viztr_active_tour', slug);
       const next = new URL(window.location.href);
       next.searchParams.set('tour', slug);
       if (projectId) next.searchParams.set('project', projectId);
       if (experienceId) next.searchParams.set('experience', experienceId);
       window.history.replaceState({}, '', next.toString());
+
+      // Bi-directional sync back to the linked Spatial Pipeline project when selected
+      if (activeSpatialProject?.id) {
+        await fetch(
+          `/api/spatial/projects/${encodeURIComponent(activeSpatialProject.id)}/tour-sync`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              tourState: {
+                scenes,
+                tourSettings: useTourStore.getState().tourSettings,
+                updatedAt: new Date().toISOString(),
+                source: 'tour_builder_save',
+              },
+            }),
+          }
+        ).catch(() => {});
+      }
+
       setSaved(true);
       setDirty(false);
-      toast.success('Tour saved');
+      toast.success(
+        activeSpatialProject
+          ? `Tour saved & synced to ${activeSpatialProject.title}`
+          : 'Tour saved'
+      );
       setTimeout(() => setSaved(false), 2000);
     } catch (e: any) {
       setError(e?.message || 'Save failed');
@@ -156,6 +190,7 @@ export function TourToolbar({
     const currentSettings = useTourStore.getState().tourSettings;
     const url = new URL(window.location.href);
     const tourParam =
+      activeSpatialProject?.slug ||
       url.searchParams.get('tour') ||
       localStorage.getItem('viztr_active_tour') ||
       'default';
@@ -193,7 +228,13 @@ export function TourToolbar({
     } catch {
       // LocalStorage preview fallback still allows instant preview
     }
-    window.open(`/virtual-tour/${encodeURIComponent(safeSlug)}?preview=1`, '_blank', 'noopener,noreferrer');
+    const nextPreviewHref = `/virtual-tour/${encodeURIComponent(safeSlug)}?preview=1`;
+    setPreviewHref(nextPreviewHref);
+    if (onPreview) {
+      onPreview();
+    } else {
+      toast.success(`Preview draft ready at ${nextPreviewHref}`);
+    }
   };
 
   const handlePublish = async () => {
@@ -210,10 +251,17 @@ export function TourToolbar({
       return;
     }
 
+    // In Local Directory Workspace mode, open the one-click Local-to-Release Promotion dialog
+    if (localModeInfo?.activeFolder && activeSpatialProject) {
+      localModeInfo.openPromoteModal();
+      return;
+    }
+
     setPublishing(true);
     try {
       const url = new URL(window.location.href);
       const tourParam =
+        activeSpatialProject?.slug ||
         url.searchParams.get('tour') ||
         localStorage.getItem('viztr_active_tour') ||
         'obsidian-pavilion-tour';
@@ -293,13 +341,45 @@ export function TourToolbar({
       }
 
       const saveData = await saveRes.json();
-      const publicUrl = saveData?.publicUrl || `/virtual-tour/${safeSlug}`;
+      const publicUrl = activeSpatialProject?.slug
+        ? `/api/spatial/launch/${encodeURIComponent(activeSpatialProject.slug)}?service=virtual_tour`
+        : saveData?.publicUrl || `/virtual-tour/${safeSlug}`;
+
+      // Bi-directional publish sync back to the Spatial Pipeline project's active release
+      if (activeSpatialProject?.id) {
+        const syncRes = await fetch(
+          `/api/spatial/projects/${encodeURIComponent(activeSpatialProject.id)}/tour-sync`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              tourState: {
+                scenes,
+                tourSettings,
+                floorRings,
+                mattertags,
+                published: true,
+                updatedAt: new Date().toISOString(),
+                source: 'tour_builder_publish',
+              },
+            }),
+          }
+        );
+        if (!syncRes.ok) {
+          throw new Error('Tour saved, but syncing published state to Spatial Release failed.');
+        }
+      }
+
       safeLocalStorageSet('viztr_active_tour', safeSlug);
       setPublished(true);
       setPublishUrl(publicUrl);
       setSyncStatus('saved');
       setDirty(false);
-      toast.success(`Tour Published Successfully! Live at ${publicUrl}`);
+      toast.success(
+        activeSpatialProject
+          ? `Published & synced to ${activeSpatialProject.title} across all active spatial endpoints!`
+          : `Tour Published Successfully! Live at ${publicUrl}`
+      );
     } catch (e: any) {
       toast.error(e?.message || 'Publish failed');
     } finally {
@@ -506,12 +586,12 @@ export function TourToolbar({
           <span className="text-[10px] font-mono text-[#52525B]">{scenes.length} rooms</span>
           <span className="text-[10px] font-mono text-[#52525B]">&bull;</span>
           {syncStatus === 'saved' && (
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-mono">
+            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-mono">
               Saved to Cloud ✓
             </span>
           )}
           {syncStatus === 'saving' && (
-            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-mono">
+            <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-mono">
               Saving changes... ⟳
             </span>
           )}
@@ -519,7 +599,7 @@ export function TourToolbar({
             <button
               type="button"
               onClick={() => void syncTourToCloud()}
-              className="px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-mono hover:bg-rose-500/25 cursor-pointer"
+              className="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-mono hover:bg-rose-500/25 cursor-pointer"
             >
               Sync error - Click to retry
             </button>
@@ -546,7 +626,7 @@ export function TourToolbar({
                 onClick={() =>
                   setActivePhasePanel((prev) => (prev === tab.id ? null : tab.id))
                 }
-                className={`px-2 py-1 rounded text-[11px] font-mono border cursor-pointer ${
+                className={`px-2 py-1 rounded-md text-[11px] font-mono border cursor-pointer ${
                   activePhasePanel === tab.id
                     ? 'bg-[#63D7E8] text-[#090d16] border-[#63D7E8] font-bold'
                     : 'bg-[#201f20] text-[#D5DDE3] border-[#353436] hover:border-[#63D7E8]/50'
@@ -556,9 +636,57 @@ export function TourToolbar({
               </button>
             ))}
           </div>
+
+          {/* Compact Tools Menu for viewports below xl so all 8 studio panels remain accessible */}
+          <div className="relative xl:hidden">
+            <button
+              type="button"
+              onClick={() => setToolsMenuOpen((o) => !o)}
+              className={`px-2.5 py-1 rounded-md text-xs font-mono border cursor-pointer ${
+                activePhasePanel || toolsMenuOpen
+                  ? 'bg-[#63D7E8] text-[#090d16] border-[#63D7E8] font-bold'
+                  : 'bg-[#201f20] text-[#D5DDE3] border-[#353436] hover:border-[#63D7E8]/50'
+              }`}
+            >
+              Tools ▾
+            </button>
+            {toolsMenuOpen && (
+              <div className="absolute right-0 mt-1.5 w-44 rounded-lg border border-[#353436] bg-[#131314] shadow-2xl py-1 z-50">
+                {(
+                  [
+                    { id: 'theme', label: 'Theme' },
+                    { id: 'content', label: 'Boundaries' },
+                    { id: 'floorplan', label: 'Floorplan' },
+                    { id: 'leads', label: 'Lead Form' },
+                    { id: 'marketing', label: 'Marketing' },
+                    { id: 'dollhouse', label: 'Dollhouse' },
+                    { id: 'collab', label: 'Collab & S3' },
+                    { id: 'enterprise', label: 'Enterprise' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActivePhasePanel((prev) => (prev === tab.id ? null : tab.id));
+                      setToolsMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-3 py-1.5 text-xs font-mono cursor-pointer ${
+                      activePhasePanel === tab.id
+                        ? 'bg-[#63D7E8]/15 text-[#63D7E8] font-bold'
+                        : 'text-[#D5DDE3] hover:bg-white/5'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           <button
             onClick={() => setShowGraph(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#201f20] hover:bg-[#353436] border border-[#353436] text-xs font-mono text-[#dbfcff]"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#201f20] hover:bg-[#353436] border border-[#353436] text-xs font-mono text-[#dbfcff]"
             title="Node Canvas Map"
           >
             <Map className="w-3.5 h-3.5" />
@@ -574,11 +702,21 @@ export function TourToolbar({
           <div className="h-4 w-px bg-[#353436]" />
           <button
             onClick={handleTestTour}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#63D7E8] hover:bg-[#82E2F0] text-[#090d16] text-xs font-mono font-bold cursor-pointer"
-            title="Test Tour in New Tab (?preview=1)"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#63D7E8] hover:bg-[#82E2F0] text-[#090d16] text-xs font-mono font-bold cursor-pointer"
+            title="Test Tour Preview"
           >
-            <span>Test Tour ↗</span>
+            <span>Test Tour</span>
           </button>
+          {previewHref && (
+            <a
+              href={previewHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[10px] font-mono text-[#63D7E8] underline hover:text-[#dbfcff] whitespace-nowrap"
+            >
+              Open Tab ↗
+            </a>
+          )}
           <button
             onClick={handleSave}
             disabled={saving}

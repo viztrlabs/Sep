@@ -103,44 +103,65 @@ export async function POST(req: NextRequest) {
     const tileBaseName = filename.replace(/\.[^.]+$/, '');
 
     if (/\.(jpg|jpeg|png)$/i.test(ext)) {
+      const {
+        writeFile: tmpWrite,
+        mkdir: tmpMkdir,
+        readdir: tmpReaddir,
+        readFile: tmpReadFile,
+        rm: tmpRm,
+        access: tmpAccess,
+      } = await import('node:fs/promises');
+      const { randomUUID } = await import('node:crypto');
+      const jobDir = path.join(
+        process.cwd(),
+        '.tmp',
+        'tour-tiles',
+        `${tileBaseName}-${randomUUID().slice(0, 8)}`
+      );
+
       try {
-        // Write buffer to a temp file for Sharp tile generation
-        const { writeFile: tmpWrite, unlink: tmpUnlink, mkdir: tmpMkdir } = await import('node:fs/promises');
-        const tmpDir = path.join(process.cwd(), '.tmp', 'tour-tiles');
-        await tmpMkdir(tmpDir, { recursive: true });
-        const tmpPath = path.join(tmpDir, `${tileBaseName}${ext}`);
+        await tmpMkdir(jobDir, { recursive: true });
+        const tmpPath = path.join(jobDir, `${tileBaseName}${ext}`);
+        const tileDir = path.join(jobDir, tileBaseName);
         await tmpWrite(tmpPath, buf);
 
         const result = await generateTilePyramid({
           sourcePath: tmpPath,
-          outputDir: path.join(tmpDir, tileBaseName),
+          outputDir: tileDir,
           quality: 80,
         });
 
-        // Upload generated tiles to Supabase Storage
-        const { readdir: tmpReaddir } = await import('node:fs/promises');
-        const tileDir = path.join(tmpDir, tileBaseName);
-        const tileFiles = (await tmpReaddir(tileDir, { recursive: true }) as string[]).filter((p) => /\.jpe?g$/i.test(p));
-        for (const relPath of tileFiles) {
-          const absPath = path.join(tileDir, relPath);
-          const tileBuf = await (await import('node:fs/promises')).readFile(absPath);
-          const tileStoragePath = `${STORAGE_FOLDER}/${tileBaseName}/${relPath}`;
-          await getSupabaseAdmin().storage.from(BUCKET).upload(tileStoragePath, tileBuf, {
-            contentType: 'image/jpeg',
-            cacheControl: SUPABASE_IMMUTABLE_CACHE_CONTROL,
-            upsert: true,
-          });
+        const hasTileDir =
+          Boolean(result?.ok) &&
+          !result?.skipped &&
+          (await tmpAccess(tileDir).then(() => true, () => false));
+
+        if (hasTileDir) {
+          const tileFiles = (
+            (await tmpReaddir(tileDir, { recursive: true })) as string[]
+          ).filter((p) => /\.jpe?g$/i.test(p));
+
+          for (const relPath of tileFiles) {
+            const absPath = path.join(tileDir, relPath);
+            const tileBuf = await tmpReadFile(absPath);
+            const normalizedRel = relPath.replace(/\\/g, '/');
+            const tileStoragePath = `${STORAGE_FOLDER}/${tileBaseName}/${normalizedRel}`;
+            await getSupabaseAdmin().storage.from(BUCKET).upload(tileStoragePath, tileBuf, {
+              contentType: 'image/jpeg',
+              cacheControl: SUPABASE_IMMUTABLE_CACHE_CONTROL,
+              upsert: true,
+            });
+          }
+
+          if (tileFiles.length > 0) {
+            tileUrl = `${publicUrl.replace(/\/[^/]+$/, '')}/${tileBaseName}`;
+            tileInfo = { maxZoom: result.maxZoom, levels: result.levels, tiles: result.tiles };
+          }
         }
-
-        // Clean up temp files
-        await tmpUnlink(tmpPath).catch(() => {});
-        const { rm: tmpRm } = await import('node:fs/promises');
-        await tmpRm(tmpDir, { recursive: true, force: true }).catch(() => {});
-
-        tileUrl = `${publicUrl.replace(/\/[^/]+$/, '')}/${tileBaseName}`;
-        tileInfo = { maxZoom: result.maxZoom, levels: result.levels, tiles: result.tiles };
       } catch (tileErr) {
         console.warn('[tour/upload] tile generation failed, serving full-res only:', tileErr);
+      } finally {
+        await tmpRm(jobDir, { recursive: true, force: true }).catch(() => {});
       }
     }
 

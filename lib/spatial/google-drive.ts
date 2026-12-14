@@ -4,7 +4,11 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, normalizeBundlePaths } from '@/lib/spatial/pano-xml';
 import { SPATIAL_BUNDLE_ALLOWED_EXTENSIONS } from '@/lib/spatial/types';
-import { getLocalHostingRoot, sanitizeObjectKey } from '@/lib/storage/dual-storage';
+import {
+  getLocalHostingRoot,
+  sanitizeObjectKey,
+  writeStagedSpatialChunk,
+} from '@/lib/storage/dual-storage';
 
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{5,128}$/;
 const DRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder';
@@ -430,8 +434,21 @@ function isAllowedSpatialExtension(relPath: string): boolean {
 async function writeConfinedBundleFile(
   storagePrefix: string,
   relativePath: string,
-  body: Buffer
+  body: Buffer,
+  stagingUploadId?: string
 ): Promise<void> {
+  if (stagingUploadId) {
+    await writeStagedSpatialChunk({
+      uploadId: stagingUploadId,
+      storagePrefix,
+      relativePath,
+      body,
+      chunkIndex: 0,
+      chunkOffset: 0,
+    });
+    return;
+  }
+
   const safePrefix = sanitizeObjectKey(storagePrefix);
   const safeKey = sanitizeObjectKey(`${storagePrefix}/${relativePath}`);
   if (!safePrefix || !safeKey) {
@@ -452,13 +469,15 @@ async function writeConfinedBundleFile(
 
 /**
  * Downloads either a `.zip` Pano2VR archive OR recursively fetches a Google Drive
- * folder tree directly into `public/hosted-spatial/[slug]/spatial_bundle/v[N]/`.
+ * folder tree into staging (`/tmp/viztr-spatial-staging/[uploadId]`) or directly into
+ * `public/hosted-spatial/[slug]/spatial_bundle/v[N]/`.
  * Enforces strict extension allowlist, file count & size caps, and path confinement.
  */
 export async function syncDriveItemToHostedSpatial(input: {
   accessToken: string;
   driveFileId: string;
   storagePrefix: string;
+  stagingUploadId?: string;
 }): Promise<{
   driveItem: GoogleDriveItem;
   writtenFiles: Array<{ relativePath: string; sizeBytes: number }>;
@@ -535,7 +554,12 @@ export async function syncDriveItemToHostedSpatial(input: {
           if (totalBytes > MAX_BUNDLE_BYTES) {
             throw new Error('Google Drive bundle exceeds the 2 GB maximum size limit.');
           }
-          await writeConfinedBundleFile(input.storagePrefix, entry.relativePath, buf);
+          await writeConfinedBundleFile(
+            input.storagePrefix,
+            entry.relativePath,
+            buf,
+            input.stagingUploadId
+          );
           writtenFiles.push({ relativePath: entry.relativePath, sizeBytes: buf.length });
         })
       );
@@ -550,6 +574,7 @@ export async function syncDriveItemToHostedSpatial(input: {
           zipBuffer: zipBuf,
           archiveName: singleZip.rawPath,
           storagePrefix: input.storagePrefix,
+          stagingUploadId: input.stagingUploadId,
         });
         return {
           driveItem,
@@ -580,6 +605,7 @@ export async function syncDriveItemToHostedSpatial(input: {
     zipBuffer,
     archiveName: driveItem.name,
     storagePrefix: input.storagePrefix,
+    stagingUploadId: input.stagingUploadId,
   });
 
   return {
@@ -597,6 +623,7 @@ async function extractZipBufferToHostedSpatial(input: {
   zipBuffer: Buffer;
   archiveName: string;
   storagePrefix: string;
+  stagingUploadId?: string;
 }): Promise<{
   writtenFiles: Array<{ relativePath: string; sizeBytes: number }>;
   skippedFiles: string[];
@@ -638,7 +665,12 @@ async function extractZipBufferToHostedSpatial(input: {
     if (totalBytes > MAX_BUNDLE_BYTES) {
       throw new Error('Extracted ZIP contents exceed the 2 GB maximum bundle size.');
     }
-    await writeConfinedBundleFile(input.storagePrefix, entry.relativePath, buf);
+    await writeConfinedBundleFile(
+      input.storagePrefix,
+      entry.relativePath,
+      buf,
+      input.stagingUploadId
+    );
     writtenFiles.push({ relativePath: entry.relativePath, sizeBytes: buf.length });
   }
 
@@ -1026,6 +1058,7 @@ function isZipMagicBuffer(buf: Buffer): boolean {
 export async function syncPublicDriveItemToHostedSpatial(input: {
   driveFileId: string;
   storagePrefix: string;
+  stagingUploadId?: string;
 }): Promise<{
   driveItem: GoogleDriveItem;
   writtenFiles: Array<{ relativePath: string; sizeBytes: number }>;
@@ -1109,6 +1142,7 @@ export async function syncPublicDriveItemToHostedSpatial(input: {
         zipBuffer: zipDownload.buffer,
         archiveName: singleZip.rawPath,
         storagePrefix: input.storagePrefix,
+        stagingUploadId: input.stagingUploadId,
       });
       return {
         driveItem: {
@@ -1153,7 +1187,12 @@ export async function syncPublicDriveItemToHostedSpatial(input: {
           if (totalBytes > MAX_BUNDLE_BYTES) {
             throw new Error('Google Drive bundle exceeds the 2 GB maximum size limit.');
           }
-          await writeConfinedBundleFile(input.storagePrefix, entry.relativePath, dl.buffer);
+          await writeConfinedBundleFile(
+            input.storagePrefix,
+            entry.relativePath,
+            dl.buffer,
+            input.stagingUploadId
+          );
           writtenFiles.push({ relativePath: entry.relativePath, sizeBytes: dl.buffer.length });
         })
       );
@@ -1184,6 +1223,7 @@ export async function syncPublicDriveItemToHostedSpatial(input: {
       zipBuffer: fileDownload.buffer,
       archiveName: fileName,
       storagePrefix: input.storagePrefix,
+      stagingUploadId: input.stagingUploadId,
     });
 
     const driveItem: GoogleDriveItem = {

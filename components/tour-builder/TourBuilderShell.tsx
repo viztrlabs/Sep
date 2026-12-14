@@ -18,6 +18,7 @@ import { ConnectorSystem } from './ConnectorSystem';
 import { IconPicker } from './IconPicker';
 import { useTourStore } from '@/lib/tourClientStore';
 import { buildTourManifest, manifestSceneToTourScene } from '@/lib/tourManifest';
+import type { SpatialProjectRecord } from '@/lib/spatial/types';
 
 const TourViewer = dynamic(() => import('@/components/xr/TourViewer'), { ssr: false });
 
@@ -41,6 +42,11 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
   const [iconPickerHotspotId, setIconPickerHotspotId] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState(false);
   const [clipboard, setClipboard] = useState<any>(null);
+  const [activeSpatialProject, setActiveSpatialProject] = useState<SpatialProjectRecord | null>(null);
+  const [localModeInfo, setLocalModeInfo] = useState<{
+    activeFolder: string | null;
+    openPromoteModal: () => void;
+  }>({ activeFolder: null, openPromoteModal: () => {} });
 
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
@@ -264,7 +270,9 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
           ) : (
             <>
               <TourToolbar
-                projectId={projectId}
+                projectId={activeSpatialProject?.id || projectId}
+                activeSpatialProject={activeSpatialProject}
+                localModeInfo={localModeInfo}
                 experienceId={experienceId}
                 leftOpen={leftOpen}
                 rightOpen={rightOpen}
@@ -272,11 +280,16 @@ export function TourBuilderShell({ projectId, experienceId }: TourBuilderShellPr
                 onToggleLeft={() => setLeftOpen(!leftOpen)}
                 onToggleRight={() => setRightOpen(!rightOpen)}
                 onToggleValidation={() => setValidationOpen(!validationOpen)}
+                onPreview={handlePreview}
                 selectedRoomId={selectedRoomId}
                 onSelectRoom={setSelectedRoomId}
               />
 
-              <SpatialWorkspaceStrip initialProjectId={projectId} />
+              <SpatialWorkspaceStrip
+                initialProjectId={projectId}
+                onSelectedProjectChange={setActiveSpatialProject}
+                onLocalModeChange={setLocalModeInfo}
+              />
 
               <div className="flex-1 flex overflow-hidden">
                 {leftOpen && (

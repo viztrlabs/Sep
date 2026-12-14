@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { getDefaultDashboard, hasRouteAccess, normalizeUserRole } from '@/lib/rbac';
+import { createSafeRedirectResponse } from '@/lib/http/public-origin';
 
 function getSafeRelativePath(pathname: string, search: string): string {
   const combined = `${pathname}${search}`;
@@ -10,16 +11,13 @@ function getSafeRelativePath(pathname: string, search: string): string {
   return combined;
 }
 
-function redirectToLogin(request: NextRequest): NextResponse {
-  const loginUrl = request.nextUrl.clone();
-  loginUrl.pathname = '/login';
-  loginUrl.search = '';
+function redirectToLogin(request: NextRequest): Response {
   const callbackUrl = getSafeRelativePath(
     request.nextUrl.pathname,
     request.nextUrl.search
   );
-  loginUrl.searchParams.set('callbackUrl', callbackUrl);
-  return NextResponse.redirect(loginUrl);
+  const target = `/login?callbackUrl=${encodeURIComponent(callbackUrl)}`;
+  return createSafeRedirectResponse(request, target, 307);
 }
 
 function isAdminWorkspacePath(pathname: string): boolean {
@@ -124,10 +122,7 @@ export async function middleware(request: NextRequest) {
 
       const normalized = normalizeUserRole(resolvedRole);
       if (!hasRouteAccess(normalized, pathname)) {
-        const fallbackUrl = request.nextUrl.clone();
-        fallbackUrl.pathname = getDefaultDashboard(normalized);
-        fallbackUrl.search = '';
-        return NextResponse.redirect(fallbackUrl);
+        return createSafeRedirectResponse(request, getDefaultDashboard(normalized), 307);
       }
     }
 

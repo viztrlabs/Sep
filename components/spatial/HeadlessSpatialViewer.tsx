@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -101,6 +101,7 @@ interface HeadlessSpatialViewerProps {
   showBrandWatermark?: boolean;
   brandWatermarkLogoUrl?: string;
   isPreviewMode?: boolean;
+  initialService?: ActiveSpatialService;
 }
 
 function sanitizeLabelText(raw: string): string {
@@ -167,6 +168,7 @@ export default function HeadlessSpatialViewer({
   showBrandWatermark = true,
   brandWatermarkLogoUrl,
   isPreviewMode = false,
+  initialService = 'virtual-tour',
 }: HeadlessSpatialViewerProps) {
   const [previewNodes, setPreviewNodes] = useState<Pano2VrParsedNode[] | null>(null);
   const [previewActive, setPreviewActive] = useState(isPreviewMode);
@@ -311,7 +313,7 @@ export default function HeadlessSpatialViewer({
   const [serviceSwitcherOpen, setServiceSwitcherOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
-  const [activeService, setActiveService] = useState<ActiveSpatialService>('virtual-tour');
+  const [activeService, setActiveService] = useState<ActiveSpatialService>(initialService);
   const [activeAssetOverride, setActiveAssetOverride] = useState<{
     glbUrl?: string;
     splatUrl?: string;

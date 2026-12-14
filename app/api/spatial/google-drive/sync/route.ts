@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import crypto from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { enforceRateLimit, sanitizeString } from '@/lib/api-guard';
 import { requireSpatialOperator, spatialJson } from '@/lib/spatial/api-auth';
@@ -14,7 +15,13 @@ import {
   reserveNextSpatialBundleVersion,
 } from '@/lib/spatial/project-registry';
 import { SPATIAL_BUNDLE_SERVICE_ORDER, type SpatialBundleServiceKey } from '@/lib/spatial/types';
-import { deleteSpatialPrefix } from '@/lib/storage/dual-storage';
+import {
+  cleanupSpatialStaging,
+  commitStagedSpatialBundle,
+  deleteSpatialPrefix,
+  initSpatialStaging,
+  pruneStaleSpatialStaging,
+} from '@/lib/storage/dual-storage';
 
 function parseEnabledServices(raw: unknown): SpatialBundleServiceKey[] {
   if (!Array.isArray(raw)) return [];
@@ -87,8 +94,16 @@ export async function POST(req: NextRequest) {
     const releaseNotes = sanitizeString(body.releaseNotes, 400);
     const reservation = await reserveNextSpatialBundleVersion(projectTarget);
 
-    // Clean any stale partial files for this unfinalized version before syncing
+    const stagingUploadId = `${reservation.projectSlug}-v${reservation.version}-drive-${crypto.randomUUID().slice(0, 8)}`;
+
+    // Clean any stale partial files and prepare isolated /tmp staging outside Next.js watched dirs
     await deleteSpatialPrefix('local', reservation.storagePrefix, []).catch(() => {});
+    await pruneStaleSpatialStaging({
+      maxAgeMs: 30 * 60 * 1000,
+      keepUploadId: stagingUploadId,
+      projectSlug: reservation.projectSlug,
+    }).catch(() => {});
+    await initSpatialStaging(stagingUploadId);
 
     try {
       const synced = resolvedAuth
@@ -96,11 +111,20 @@ export async function POST(req: NextRequest) {
             accessToken: resolvedAuth.token,
             driveFileId,
             storagePrefix: reservation.storagePrefix,
+            stagingUploadId,
           })
         : await syncPublicDriveItemToHostedSpatial({
             driveFileId,
             storagePrefix: reservation.storagePrefix,
+            stagingUploadId,
           });
+
+      // Atomically promote completed /tmp staging folder into public/hosted-spatial/...
+      await commitStagedSpatialBundle({
+        uploadId: stagingUploadId,
+        storagePrefix: reservation.storagePrefix,
+      });
+      await cleanupSpatialStaging(stagingUploadId).catch(() => {});
 
       const warnings: string[] = [];
       if (synced.skippedFiles.length > 0) {
@@ -138,7 +162,8 @@ export async function POST(req: NextRequest) {
         201
       );
     } catch (syncErr) {
-      // Roll back partial disk writes on failure
+      // Roll back partial staging & disk writes on failure
+      await cleanupSpatialStaging(stagingUploadId).catch(() => {});
       await deleteSpatialPrefix('local', reservation.storagePrefix, []).catch(() => {});
       throw syncErr;
     }

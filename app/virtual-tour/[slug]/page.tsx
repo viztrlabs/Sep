@@ -15,7 +15,154 @@ export const dynamic = 'force-dynamic';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ code?: string; viewer?: string; preview?: string }>;
+  searchParams: Promise<{ code?: string; viewer?: string; preview?: string; service?: string }>;
+}
+
+type HeadlessServiceMode = 'virtual-tour' | 'webxr' | 'webar' | 'vr' | 'vizsplat';
+
+function normalizeHeadlessServiceParam(raw?: string): HeadlessServiceMode {
+  const s = (raw || '').trim().toLowerCase();
+  if (s === 'vr' || s === 'virtual_reality') return 'vr';
+  if (s === 'webxr' || s === 'webxr_3d') return 'webxr';
+  if (s === 'webar' || s === 'tabletop_ar') return 'webar';
+  if (s === 'vizsplat') return 'vizsplat';
+  return 'virtual-tour';
+}
+
+function overlaySyncedTourStateOnNodes(
+  manifestNodes: Pano2VrParsedNode[],
+  syncedTourState: Record<string, unknown> | null | undefined
+): {
+  nodes: Pano2VrParsedNode[];
+  tourSettings?: {
+    navigationConfig?: Record<string, unknown>;
+    showBrandWatermark?: boolean;
+    brandWatermarkLogoUrl?: string;
+    floorplanImageUrl?: string;
+  };
+} {
+  if (!syncedTourState || typeof syncedTourState !== 'object') {
+    return { nodes: manifestNodes };
+  }
+  const rawScenes = Array.isArray((syncedTourState as { scenes?: unknown[] }).scenes)
+    ? ((syncedTourState as { scenes: Array<Record<string, unknown>> }).scenes)
+    : [];
+  const tourSettings = (syncedTourState as {
+    tourSettings?: {
+      navigationConfig?: Record<string, unknown>;
+      showBrandWatermark?: boolean;
+      brandWatermarkLogoUrl?: string;
+      floorplanImageUrl?: string;
+    };
+  }).tourSettings;
+
+  if (rawScenes.length === 0) {
+    return { nodes: manifestNodes, tourSettings };
+  }
+
+  const manifestByNodeId = new Map<string, Pano2VrParsedNode>();
+  for (const n of manifestNodes) {
+    manifestByNodeId.set(n.nodeId, n);
+  }
+
+  const mapped: Pano2VrParsedNode[] = rawScenes.map((s, idx) => {
+    const panoNodeId = typeof s.panoNodeId === 'string' && s.panoNodeId ? s.panoNodeId : undefined;
+    const rawId = typeof s.id === 'string' && s.id ? s.id : `room-${idx + 1}`;
+    const matched =
+      (panoNodeId ? manifestByNodeId.get(panoNodeId) : undefined) ||
+      manifestByNodeId.get(rawId) ||
+      manifestByNodeId.get(rawId.replace(/^pano-/, ''));
+
+    const tileSource = s.tileSource as
+      | {
+          mode?: 'cube_tiles' | 'equirectangular';
+          tileUrlTemplate?: string;
+          previewUrl?: string;
+          levelSize?: number;
+          tileSize?: number;
+          maxLevel?: number;
+        }
+      | undefined;
+    const equirect =
+      (typeof s.url === 'string' && s.url) ||
+      (typeof s.imageUrl === 'string' && s.imageUrl) ||
+      matched?.previewUrl ||
+      '/images/viztr/hero-pavilion.jpg';
+    const useCube = Boolean(matched?.tileUrlTemplate || tileSource?.mode === 'cube_tiles');
+
+    const rawHotspots = Array.isArray(s.hotspots) ? (s.hotspots as Array<Record<string, unknown>>) : [];
+    const pos = s.position as { x?: number; y?: number } | undefined;
+    const fpPin = s.floorplanPin as { fx: number; fy: number } | undefined;
+
+    return {
+      nodeId: matched?.nodeId || panoNodeId || rawId,
+      title: (typeof s.name === 'string' && s.name.trim()) || matched?.title || rawId,
+      yaw: typeof s.initialYaw === 'number' ? -s.initialYaw : (matched?.yaw ?? 0),
+      pitch: typeof s.initialPitch === 'number' ? s.initialPitch : (matched?.pitch ?? 0),
+      fov: typeof s.initialFov === 'number' ? s.initialFov : (matched?.fov ?? 75),
+      northOffset: typeof s.northOffset === 'number' ? s.northOffset : (matched?.northOffset ?? 0),
+      floorplanPin:
+        fpPin ||
+        (pos && typeof pos.x === 'number' && typeof pos.y === 'number'
+          ? { fx: pos.x, fy: pos.y }
+          : matched?.floorplanPin),
+      tileUrlTemplate: useCube
+        ? tileSource?.tileUrlTemplate || matched?.tileUrlTemplate
+        : '__equirectangular__',
+      previewUrl: useCube
+        ? tileSource?.previewUrl || matched?.previewUrl
+        : equirect,
+      thumbnailUrl:
+        (typeof s.thumbnailUrl === 'string' && !s.thumbnailUrl.startsWith('blob:')
+          ? s.thumbnailUrl
+          : undefined) ||
+        matched?.thumbnailUrl ||
+        equirect,
+      levelSize: tileSource?.levelSize ?? matched?.levelSize,
+      tileSize: tileSource?.tileSize ?? matched?.tileSize,
+      maxLevel: tileSource?.maxLevel ?? matched?.maxLevel,
+      hotspots: rawHotspots.map((h, hIdx) => {
+        const targetSceneId = typeof h.targetSceneId === 'string' ? h.targetSceneId : '';
+        const targetNodeMatch = targetSceneId
+          ? manifestByNodeId.get(targetSceneId.replace(/^pano-/, ''))?.nodeId || targetSceneId
+          : '';
+        const targetService =
+          (typeof h.targetService === 'string' && h.targetService) ||
+          (typeof h.spatialServiceTarget === 'string' && h.spatialServiceTarget) ||
+          undefined;
+        const modelUrl = typeof h.modelUrl === 'string' ? h.modelUrl : undefined;
+        const rawYaw = typeof h.yaw === 'number' ? h.yaw : 0;
+        const rawPitch = typeof h.pitch === 'number' ? h.pitch : 0;
+        return {
+          id: typeof h.id === 'string' ? h.id : `hs-${hIdx}`,
+          targetNodeId: targetNodeMatch,
+          yaw: (-rawYaw * 180) / Math.PI,
+          pitch: (rawPitch * 180) / Math.PI,
+          title:
+            (typeof h.title === 'string' && h.title) ||
+            (typeof h.label === 'string' && h.label) ||
+            undefined,
+          description: typeof h.description === 'string' ? h.description : undefined,
+          isInfoPin: h.type !== 'navigation' && !targetSceneId && !targetService && !modelUrl,
+          ...(targetService
+            ? {
+                targetService: targetService as Pano2VrHotspotLink['targetService'],
+                targetAssetUrl:
+                  typeof h.targetAssetUrl === 'string' ? h.targetAssetUrl : undefined,
+              }
+            : {}),
+          ...(modelUrl
+            ? {
+                modelUrl,
+                modelFormat: typeof h.modelFormat === 'string' ? h.modelFormat : undefined,
+              }
+            : {}),
+        };
+      }),
+    };
+  });
+
+  return { nodes: mapped, tourSettings };
 }
 
 async function loadTourSafely(slug: string): Promise<TourShowcasePayload | null> {
@@ -35,14 +182,15 @@ async function loadTourSafely(slug: string): Promise<TourShowcasePayload | null>
  * Zero-Iframe Direct Delivery Pipeline:
  * 1. Resolves the project's currently promoted Pano2VR release and checks visibility/access code.
  * 2. If client-gated and locked, renders an Obsidian Charcoal access-code prompt.
- * 3. Otherwise verifies the target URL against allowlisted Supabase / S3 / R2 / hosting domains
- *    and issues a direct top-level redirect straight to the hosted Pano2VR `index.html`.
+ * 3. Renders the unified Headless VizTR Three.js/WebXR Viewer (with optional Tour Builder
+ *    syncedTourState overlays and ?service= mode), or falls back to raw Pano2VR HTML when requested.
  */
 export default async function PublicVirtualTourPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
   const sp = await searchParams;
   const providedCode = typeof sp?.code === 'string' ? sp.code : null;
   const requestedViewer = typeof sp?.viewer === 'string' ? sp.viewer.toLowerCase() : null;
+  const initialService = normalizeHeadlessServiceParam(sp?.service);
 
   const livePano2Vr = await resolveLiveVirtualTourBySlug(slug, providedCode);
   if (livePano2Vr?.locked) {
@@ -89,11 +237,16 @@ export default async function PublicVirtualTourPage({ params, searchParams }: Pa
 
   if (livePano2Vr?.redirectUrl) {
     const manifest = await getBundleManifest(livePano2Vr.project.id);
+    const syncedOverlay = overlaySyncedTourStateOnNodes(
+      manifest?.panoNodes || [],
+      livePano2Vr.project.syncedTourState
+    );
+    const effectiveNodes = syncedOverlay.nodes;
     const useRawHtml =
       requestedViewer === 'raw_html' ||
       manifest?.viewerMode === 'raw_html' ||
       !manifest ||
-      manifest.panoNodes.length === 0;
+      effectiveNodes.length === 0;
 
     if (useRawHtml) {
       redirect(livePano2Vr.redirectUrl, RedirectType.replace);
@@ -125,18 +278,23 @@ export default async function PublicVirtualTourPage({ params, searchParams }: Pa
         projectTitle={livePano2Vr.project.title}
         slug={livePano2Vr.project.slug}
         baseUrl={baseUrl}
-        panoNodes={manifest.panoNodes}
+        panoNodes={effectiveNodes}
         disabledNodeIds={manifest.disabledNodeIds}
         allowRawHtmlToggle={manifest.allowRawHtmlToggle}
         rawHtmlUrl={livePano2Vr.redirectUrl}
         studioName={livePano2Vr.project.clientCompany || 'VizTR Spatial Studio'}
         relatedSpaces={relatedSpaces}
+        initialNavigationConfig={syncedOverlay.tourSettings?.navigationConfig}
+        floorplanImageUrl={syncedOverlay.tourSettings?.floorplanImageUrl}
+        showBrandWatermark={syncedOverlay.tourSettings?.showBrandWatermark !== false}
+        brandWatermarkLogoUrl={syncedOverlay.tourSettings?.brandWatermarkLogoUrl}
         projectAssets={{
           glbUrl: glbRel ? `${cleanBase}/${glbRel.replace(/^\/+/, '')}` : undefined,
           mobileGlbUrl: mobileGlbRel ? `${cleanBase}/${mobileGlbRel.replace(/^\/+/, '')}` : undefined,
           usdzUrl: usdzRel ? `${cleanBase}/${usdzRel.replace(/^\/+/, '')}` : undefined,
           splatUrl: splatRel ? `${cleanBase}/${splatRel.replace(/^\/+/, '')}` : undefined,
         }}
+        initialService={initialService}
         isPreviewMode={sp?.preview === '1'}
       />
     );
@@ -263,6 +421,7 @@ export default async function PublicVirtualTourPage({ params, searchParams }: Pa
       floorplanImageUrl={tourSettings?.floorplanImageUrl}
       showBrandWatermark={tourSettings?.showBrandWatermark !== false}
       brandWatermarkLogoUrl={tourSettings?.brandWatermarkLogoUrl}
+      initialService={initialService}
       isPreviewMode={sp?.preview === '1'}
     />
   );

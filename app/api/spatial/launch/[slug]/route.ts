@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { createSafeRedirectResponse } from '@/lib/http/public-origin';
 import {
   resolveLiveBundleServiceBySlug,
   resolveLiveServiceBySlug,
@@ -30,10 +31,40 @@ const SERVICE_QUERY_TO_TRACK: Record<string, SpatialServiceType> = {
   vizsplat: 'vizsplat',
 };
 
+const HEADLESS_SERVICE_PARAM: Record<SpatialBundleServiceKey, string> = {
+  virtual_tour: 'virtual-tour',
+  virtual_reality: 'vr',
+  webxr: 'webxr',
+  webar: 'webar',
+  vizsplat: 'vizsplat',
+};
+
+function appendQueryParam(urlStr: string, key: string, value: string): string {
+  const sep = urlStr.includes('?') ? '&' : '?';
+  return `${urlStr}${sep}${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+}
+
+function buildHeadlessTargetPath(
+  slug: string,
+  bundleKey: SpatialBundleServiceKey,
+  code?: string | null
+): string {
+  const params = new URLSearchParams();
+  const svcParam = HEADLESS_SERVICE_PARAM[bundleKey];
+  if (svcParam && svcParam !== 'virtual-tour') {
+    params.set('service', svcParam);
+  }
+  if (code) params.set('code', code);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return `/virtual-tour/${encodeURIComponent(slug)}${qs}`;
+}
+
 /**
  * Direct HTTP 307 Launch Endpoint (`/api/spatial/launch/[slug]`).
  * Supports `?service=virtual_tour|virtual_reality|webxr|webxr_3d|webar|tabletop_ar|vizsplat`
  * and optional `?code=` for client-only tracks.
+ * Resolves external origin via `x-forwarded-host`/`x-forwarded-proto` (or relative Location)
+ * so reverse-proxied containers never emit `0.0.0.0:3000`.
  */
 export async function GET(
   req: NextRequest,
@@ -59,15 +90,17 @@ export async function GET(
         locked = Boolean(resolvedBundle.locked);
         const bundleViewerMode = resolvedBundle.project.activeBundle?.viewerMode || 'headless';
         const useHeadless =
-          bundleKey === 'virtual_tour' &&
           requestedViewer !== 'raw_html' &&
           (requestedViewer === 'headless' || bundleViewerMode !== 'raw_html');
 
         if (useHeadless) {
-          const qs = code ? `?code=${encodeURIComponent(code)}` : '';
-          targetUrl = `/virtual-tour/${encodeURIComponent(resolvedBundle.project.slug)}${qs}`;
+          targetUrl = buildHeadlessTargetPath(resolvedBundle.project.slug, bundleKey, code);
         } else {
-          targetUrl = resolvedBundle.redirectUrl;
+          const svcParam = HEADLESS_SERVICE_PARAM[bundleKey];
+          targetUrl =
+            svcParam && svcParam !== 'virtual-tour'
+              ? appendQueryParam(resolvedBundle.redirectUrl, 'mode', svcParam)
+              : resolvedBundle.redirectUrl;
         }
       }
     }
@@ -80,11 +113,21 @@ export async function GET(
       }
     }
 
-    if (!targetUrl && !locked && rawService === 'virtual_tour') {
+    // Unified 5-service fallback: if the project has a live virtual tour release, launch it
+    // directly in the requested headless spatial mode (virtual-tour / vr / webxr / webar / vizsplat).
+    if (!targetUrl && !locked && bundleKey) {
       const vt = await resolveLiveVirtualTourBySlug(slug, code);
       if (vt) {
         locked = Boolean(vt.locked);
-        targetUrl = vt.redirectUrl;
+        if (requestedViewer === 'raw_html') {
+          const svcParam = HEADLESS_SERVICE_PARAM[bundleKey];
+          targetUrl =
+            svcParam && svcParam !== 'virtual-tour'
+              ? appendQueryParam(vt.redirectUrl, 'mode', svcParam)
+              : vt.redirectUrl;
+        } else {
+          targetUrl = buildHeadlessTargetPath(vt.project.slug, bundleKey, code);
+        }
       }
     }
 
@@ -109,15 +152,8 @@ export async function GET(
       );
     }
 
-    const destination = targetUrl.startsWith('http')
-      ? targetUrl
-      : new URL(targetUrl, req.nextUrl.origin).toString();
-
-    return NextResponse.redirect(destination, {
-      status: 307,
-      headers: {
-        'Cache-Control': 'no-store, must-revalidate',
-      },
+    return createSafeRedirectResponse(req, targetUrl, 307, {
+      'Cache-Control': 'no-store, must-revalidate',
     });
   } catch (err) {
     return NextResponse.json(

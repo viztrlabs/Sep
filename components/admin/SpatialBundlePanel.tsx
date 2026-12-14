@@ -39,7 +39,10 @@ import {
   validateUnifiedSpatialBundle,
   type BundleValidationResult,
 } from '@/lib/spatial/pano-xml';
-import { spatialFetchJson } from '@/lib/spatial/safe-fetch';
+import {
+  ADAPTIVE_UPLOAD_RETRY_DELAYS_MS,
+  spatialFetchJson,
+} from '@/lib/spatial/safe-fetch';
 import type { GoogleDriveItem } from '@/lib/spatial/google-drive';
 import type { GoogleDriveClientSession } from '@/components/admin/GoogleDriveStorageModal';
 import type { SpatialStorageProviderId, StorageProviderHealth } from '@/lib/storage/dual-storage';
@@ -142,9 +145,11 @@ interface SpatialBundlePanelProps {
   onOpenDriveBrowser?: (folderId?: string) => void;
 }
 
-const MAX_FILES_PER_BATCH = 12;
-const MAX_BYTES_PER_BATCH = 2 * 1024 * 1024; // 2 MB keeps every batch comfortably under Cloud Run / proxy caps
-const SINGLE_FILE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB raw binary chunks for large .sog / .ply / .glb / .mp4 files
+const MAX_FILES_PER_BATCH = 8;
+const MAX_BYTES_PER_BATCH = 900 * 1024; // <= 900 KB total payload per batch keeps every request well under Cloud Run / proxy caps
+const SINGLE_FILE_CHUNK_BYTES = 900 * 1024; // 900 KB raw binary slices for any file > 900 KB
+const INTER_BATCH_PACING_MS = 80; // Gentle pacing between sequential requests prevents proxy saturation
+const UPLOAD_RETRY_DELAYS_MS = ADAPTIVE_UPLOAD_RETRY_DELAYS_MS; // 8 adaptive retries up to 15s backoff
 
 interface BatchUploadProgress {
   batchIndex: number;
@@ -700,7 +705,7 @@ export default function SpatialBundlePanel({
       const totalFiles = uploadItems.length;
       const totalBytes = uploadItems.reduce((sum, item) => sum + item.sizeBytes, 0);
 
-      // 2. Plan small batches (<= 12 files & <= 3.5 MB per batch; split oversized single files into 3 MB byte chunks)
+      // 2. Plan small sequential batches (<= 15 tiny files & <= 2 MB payload; slice any file > 1.5 MB into 1.5 MB chunks)
       type UploadTask =
         | {
             kind: 'batch';
@@ -713,6 +718,7 @@ export default function SpatialBundlePanel({
             blob: Blob;
             chunkIndex: number;
             totalChunks: number;
+            offset: number;
             bytes: number;
             isFinalChunk: boolean;
           };
@@ -747,6 +753,7 @@ export default function SpatialBundlePanel({
               blob: slice,
               chunkIndex: c,
               totalChunks,
+              offset: start,
               bytes: slice.size,
               isFinalChunk: c === totalChunks - 1,
             });
@@ -766,91 +773,254 @@ export default function SpatialBundlePanel({
 
       const totalBatches = tasks.length;
 
-      // 3. Initialize upload session & reserve immutable version on server
-      setFeedback(`Initializing Spatial Bundle vNext for "${cleanName}"...`);
-      const initPayload = JSON.stringify({
-        mode: 'init',
-        projectId: project.id,
-        projectSlug: project.slug,
-        bundleName: cleanName,
-        enabledServices,
-        storageProvider: effectiveTarget,
-      });
-      const initParsed = await spatialFetchJson<{
-        success?: boolean;
-        version?: number;
-        storagePrefix?: string;
-        storageProvider?: SpatialStorageProviderId;
-        warnings?: string[];
-        error?: string;
-      }>('/api/spatial/upload', () => ({
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: initPayload,
-      }));
+      // 3. Check resumable staging session OR initialize a fresh immutable version + /tmp staging ID
+      const resumeStorageKey = `viztr_bundle_resume_${project.id}`;
+      const uploadFingerprint = `${cleanName}|${totalFiles}|${totalBytes}|${effectiveTarget}`;
+      let reservedVersion = 0;
+      let uploadId = '';
+      let resolvedProvider: SpatialStorageProviderId = effectiveTarget;
+      const accumulatedWarnings = new Set<string>();
+      let serverCommittedFiles: Record<string, number> = {};
 
-      if (!initParsed.ok || !initParsed.data?.success || !initParsed.data.version) {
-        throw new Error(
-          initParsed.errorMessage || initParsed.data?.error || 'Failed to initialize Spatial Bundle upload.'
+      const queryCommittedOffsets = async (
+        activeUploadId: string,
+        waitForWakeup = false
+      ): Promise<{ exists: boolean; fileCount: number; files: Record<string, number> } | null> => {
+        if (!activeUploadId) return null;
+        const statusRes = await spatialFetchJson<{
+          success?: boolean;
+          exists?: boolean;
+          fileCount?: number;
+          files?: Record<string, number>;
+        }>(
+          `/api/spatial/upload?uploadId=${encodeURIComponent(activeUploadId)}`,
+          () => ({ method: 'GET' }),
+          {
+            retryDelaysMs: waitForWakeup ? [4000, 6000, 10000, 10000] : [],
+          }
         );
+        if (!statusRes.ok || !statusRes.data?.success) return null;
+        return {
+          exists: Boolean(statusRes.data.exists),
+          fileCount: Number(statusRes.data.fileCount || 0),
+          files: statusRes.data.files || {},
+        };
+      };
+
+      if (effectiveTarget === 'local' && typeof window !== 'undefined') {
+        try {
+          const rawSaved = window.sessionStorage.getItem(resumeStorageKey);
+          if (rawSaved) {
+            const saved = JSON.parse(rawSaved) as {
+              fingerprint?: string;
+              uploadId?: string;
+              version?: number;
+              storageProvider?: SpatialStorageProviderId;
+            };
+            if (
+              saved.fingerprint === uploadFingerprint &&
+              saved.uploadId &&
+              typeof saved.version === 'number' &&
+              saved.version >= 1
+            ) {
+              setFeedback('Checking previously staged upload progress for instant resume...');
+              const existing = await queryCommittedOffsets(saved.uploadId, true);
+              if (existing && existing.exists && existing.fileCount > 0) {
+                reservedVersion = saved.version;
+                uploadId = saved.uploadId;
+                resolvedProvider = saved.storageProvider || 'local';
+                serverCommittedFiles = existing.files;
+                setFeedback(
+                  `Resuming v${reservedVersion} (${existing.fileCount} staged file(s) already on server)...`
+                );
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed sessionStorage resume state
+        }
       }
 
-      const reservedVersion = initParsed.data.version;
-      const resolvedProvider = initParsed.data.storageProvider || effectiveTarget;
-      const accumulatedWarnings = new Set<string>(initParsed.data.warnings || []);
+      if (!reservedVersion || !uploadId) {
+        setFeedback(`Initializing Spatial Bundle vNext for "${cleanName}"...`);
+        const initPayload = JSON.stringify({
+          mode: 'init',
+          projectId: project.id,
+          projectSlug: project.slug,
+          bundleName: cleanName,
+          enabledServices,
+          storageProvider: effectiveTarget,
+        });
+        const initParsed = await spatialFetchJson<{
+          success?: boolean;
+          version?: number;
+          uploadId?: string;
+          storagePrefix?: string;
+          storageProvider?: SpatialStorageProviderId;
+          warnings?: string[];
+          error?: string;
+        }>(
+          '/api/spatial/upload',
+          () => ({
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: initPayload,
+          }),
+          { retryDelaysMs: UPLOAD_RETRY_DELAYS_MS }
+        );
 
-      // 4. Upload all batches sequentially with live progress feedback & automatic Cookie-check retry
+        if (!initParsed.ok || !initParsed.data?.success || !initParsed.data.version) {
+          throw new Error(
+            initParsed.errorMessage || initParsed.data?.error || 'Failed to initialize Spatial Bundle upload.'
+          );
+        }
+
+        reservedVersion = initParsed.data.version;
+        uploadId = initParsed.data.uploadId || `${project.slug}-v${reservedVersion}`;
+        resolvedProvider = initParsed.data.storageProvider || effectiveTarget;
+        for (const w of initParsed.data.warnings || []) {
+          accumulatedWarnings.add(w);
+        }
+
+        if (resolvedProvider === 'local' && typeof window !== 'undefined') {
+          try {
+            window.sessionStorage.setItem(
+              resumeStorageKey,
+              JSON.stringify({
+                fingerprint: uploadFingerprint,
+                uploadId,
+                version: reservedVersion,
+                storageProvider: resolvedProvider,
+              })
+            );
+          } catch {
+            // Ignore sessionStorage quota errors
+          }
+        }
+      }
+
+      // 4. Stream chunks & batches sequentially with raw octet-stream, Starting Server recovery & offset resume
       let completedFiles = 0;
       let completedBytes = 0;
       let entryPublicUrl: string | undefined;
       let entryMirrorUrl: string | undefined;
-      const uploadedManifest: Array<{ relativePath: string; sizeBytes: number }> = [];
+      const uploadedManifestMap = new Map<string, number>();
+      let serverRestartObserved = false;
 
-      for (let i = 0; i < totalBatches; i++) {
-        const task = tasks[i];
-        const prePercent =
-          totalBytes > 0 ? Math.min(98, Math.round((completedBytes / totalBytes) * 100)) : 0;
-
-        setUploadProgress({
-          batchIndex: i + 1,
-          totalBatches,
-          uploadedFiles: completedFiles,
-          totalFiles,
-          uploadedBytes: completedBytes,
-          totalBytes,
-          percent: prePercent,
+      const isTaskAlreadyCommitted = (
+        task: UploadTask,
+        committed: Record<string, number>
+      ): boolean => {
+        if (task.kind === 'chunk') {
+          const onDisk = committed[task.relativePath];
+          return typeof onDisk === 'number' && onDisk >= task.offset + task.bytes;
+        }
+        return task.items.every((item) => {
+          const onDisk = committed[item.relativePath];
+          return typeof onDisk === 'number' && onDisk >= item.sizeBytes;
         });
-        setFeedback(
-          `Uploading batch ${i + 1} of ${totalBatches} (${completedFiles} / ${totalFiles} files · ${formatBytes(completedBytes)} / ${formatBytes(totalBytes)})...`
-        );
+      };
 
-        const buildBatchForm = (): FormData => {
+      const recordCompletedTask = (
+        task: UploadTask,
+        writtenList?: Array<{
+          relativePath: string;
+          sizeBytes: number;
+          publicUrl: string;
+          mirrorUrl?: string;
+          completed: boolean;
+        }>,
+        countTowardsProgress = true
+      ) => {
+        for (const written of writtenList || []) {
+          if (written.completed && written.relativePath === staged.selectedEntryFile && written.publicUrl) {
+            entryPublicUrl = written.publicUrl;
+            entryMirrorUrl = written.mirrorUrl;
+          }
+        }
+        if (countTowardsProgress) {
+          completedBytes += task.bytes;
+          if (task.kind === 'batch') {
+            completedFiles += task.items.length;
+          } else if (task.isFinalChunk) {
+            completedFiles += 1;
+          }
+        }
+        if (task.kind === 'batch') {
+          for (const item of task.items) {
+            uploadedManifestMap.set(item.relativePath, item.sizeBytes);
+          }
+        } else if (task.isFinalChunk) {
+          const fullItem = uploadItems.find((u) => u.relativePath === task.relativePath);
+          uploadedManifestMap.set(task.relativePath, fullItem?.sizeBytes || task.bytes);
+        }
+      };
+
+      const sendTaskToServer = async (
+        taskIndex: number,
+        task: UploadTask,
+        labelPrefix = 'Uploading batch'
+      ) => {
+        const taskLabel =
+          task.kind === 'chunk'
+            ? `${task.relativePath} @ ${formatBytes(task.offset)}`
+            : `${task.items[0]?.relativePath || 'files'}${
+                task.items.length > 1 ? ` +${task.items.length - 1} more` : ''
+              }`;
+
+        const useRawOctetStream =
+          task.kind === 'chunk' || (task.kind === 'batch' && task.items.length === 1);
+
+        const buildBatchRequestInit = (): RequestInit => {
+          if (useRawOctetStream) {
+            const singleItem = task.kind === 'chunk' ? null : task.items[0];
+            const relativePath = task.kind === 'chunk' ? task.relativePath : singleItem!.relativePath;
+            const payloadBlob = task.kind === 'chunk' ? task.blob : singleItem!.blob;
+            const byteOffset = task.kind === 'chunk' ? task.offset : 0;
+            const chunkIdx = task.kind === 'chunk' ? task.chunkIndex : 0;
+            const totalChunkCount = task.kind === 'chunk' ? task.totalChunks : 1;
+
+            return {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'X-Upload-Id': uploadId,
+                'X-Project-Id': project.id,
+                'X-Project-Slug': project.slug,
+                'X-Bundle-Version': String(reservedVersion),
+                'X-Storage-Provider': resolvedProvider,
+                'X-File-Path': encodeURIComponent(relativePath),
+                'X-Byte-Offset': String(byteOffset),
+                'X-Chunk-Index': String(chunkIdx),
+                'X-Total-Chunks': String(totalChunkCount),
+                'X-Batch-Index': String(taskIndex),
+                'X-Total-Batches': String(totalBatches),
+              },
+              body: payloadBlob,
+            };
+          }
+
           const batchForm = new FormData();
           batchForm.append('mode', 'batch');
           batchForm.append('projectId', project.id);
           batchForm.append('projectSlug', project.slug);
           batchForm.append('bundleName', cleanName);
           batchForm.append('version', String(reservedVersion));
+          batchForm.append('uploadId', uploadId);
           batchForm.append('storageProvider', resolvedProvider);
-          batchForm.append('batchIndex', String(i));
+          batchForm.append('batchIndex', String(taskIndex));
           batchForm.append('totalBatches', String(totalBatches));
-
-          if (task.kind === 'chunk') {
-            const baseName = task.relativePath.split('/').pop() || 'chunk.bin';
-            batchForm.append('chunkIndex', String(task.chunkIndex));
-            batchForm.append('totalChunks', String(task.totalChunks));
-            batchForm.append('files', task.blob, baseName);
-            batchForm.append('relativePaths', task.relativePath);
-          } else {
-            batchForm.append('chunkIndex', '0');
-            batchForm.append('totalChunks', '1');
-            for (const item of task.items) {
-              const baseName = item.relativePath.split('/').pop() || 'file.bin';
-              batchForm.append('files', item.blob, baseName);
-              batchForm.append('relativePaths', item.relativePath);
-            }
+          batchForm.append('chunkIndex', '0');
+          batchForm.append('totalChunks', '1');
+          for (const item of task.items) {
+            const baseName = item.relativePath.split('/').pop() || 'file.bin';
+            batchForm.append('files', item.blob, baseName);
+            batchForm.append('relativePaths', item.relativePath);
           }
-          return batchForm;
+          return {
+            method: 'POST',
+            body: batchForm,
+          };
         };
 
         const batchParsed = await spatialFetchJson<{
@@ -864,16 +1034,42 @@ export default function SpatialBundlePanel({
           }>;
           warnings?: string[];
           error?: string;
-        }>('/api/spatial/upload', () => ({
-          method: 'POST',
-          body: buildBatchForm(),
-        }));
+        }>('/api/spatial/upload', buildBatchRequestInit, {
+          retryDelaysMs: UPLOAD_RETRY_DELAYS_MS,
+          onRetry: ({ attempt, maxAttempts, delayMs, reason, isStartingServer }) => {
+            if (isStartingServer) serverRestartObserved = true;
+            setFeedback(
+              isStartingServer
+                ? `Server restarting at batch ${taskIndex + 1}/${totalBatches} (${taskLabel}) — waiting ${(delayMs / 1000).toFixed(0)}s for server wake-up (${attempt}/${maxAttempts})...`
+                : `${labelPrefix} ${taskIndex + 1}/${totalBatches} paused (${taskLabel}) — verifying server offset & retrying (${attempt}/${maxAttempts}) in ${(delayMs / 1000).toFixed(1)}s (${reason})...`
+            );
+          },
+          verifyAlreadyCommitted:
+            resolvedProvider === 'local'
+              ? async ({ isStartingServer }) => {
+                  if (isStartingServer) serverRestartObserved = true;
+                  const status = await queryCommittedOffsets(uploadId, false);
+                  if (!status) {
+                    // Server is still returning HTML ("Starting Server...") — keep waiting cleanly
+                    return 'wait';
+                  }
+                  serverCommittedFiles = status.files;
+                  if (!status.exists) {
+                    serverRestartObserved = true;
+                    return 'retry';
+                  }
+                  return isTaskAlreadyCommitted(task, status.files) ? 'committed' : 'retry';
+                }
+              : undefined,
+        });
 
         if (!batchParsed.ok || !batchParsed.data?.success) {
-          throw new Error(
+          const detail =
             batchParsed.errorMessage ||
-              batchParsed.data?.error ||
-              `Batch ${i + 1} of ${totalBatches} failed to upload.`
+            batchParsed.data?.error ||
+            'Connection dropped (Failed to fetch)';
+          throw new Error(
+            `Network dropped on batch ${taskIndex + 1}/${totalBatches} (${taskLabel}): ${detail}`
           );
         }
 
@@ -881,29 +1077,36 @@ export default function SpatialBundlePanel({
           accumulatedWarnings.add(w);
         }
 
-        for (const written of batchParsed.data.uploaded || []) {
-          if (written.completed) {
-            if (written.relativePath === staged.selectedEntryFile && written.publicUrl) {
-              entryPublicUrl = written.publicUrl;
-              entryMirrorUrl = written.mirrorUrl;
-            }
-          }
+        return batchParsed.data.uploaded;
+      };
+
+      for (let i = 0; i < totalBatches; i++) {
+        const task = tasks[i];
+
+        // Skip any chunk/batch already safely committed in `.viztr-staging/[uploadId]`
+        if (resolvedProvider === 'local' && isTaskAlreadyCommitted(task, serverCommittedFiles)) {
+          recordCompletedTask(task, undefined, true);
+          continue;
         }
 
-        completedBytes += task.bytes;
-        if (task.kind === 'batch') {
-          completedFiles += task.items.length;
-          for (const item of task.items) {
-            uploadedManifest.push({ relativePath: item.relativePath, sizeBytes: item.sizeBytes });
-          }
-        } else if (task.isFinalChunk) {
-          completedFiles += 1;
-          const fullItem = uploadItems.find((u) => u.relativePath === task.relativePath);
-          uploadedManifest.push({
-            relativePath: task.relativePath,
-            sizeBytes: fullItem?.sizeBytes || task.bytes,
-          });
-        }
+        const prePercent =
+          totalBytes > 0 ? Math.min(98, Math.round((completedBytes / totalBytes) * 100)) : 0;
+
+        setUploadProgress({
+          batchIndex: i + 1,
+          totalBatches,
+          uploadedFiles: completedFiles,
+          totalFiles,
+          uploadedBytes: completedBytes,
+          totalBytes,
+          percent: prePercent,
+        });
+        setFeedback(
+          `Uploading batch ${i + 1} / ${totalBatches} · ${formatBytes(completedBytes)} / ${formatBytes(totalBytes)} (${completedFiles} / ${totalFiles} files)...`
+        );
+
+        const uploadedList = await sendTaskToServer(i, task, 'Uploading batch');
+        recordCompletedTask(task, uploadedList, true);
 
         const postPercent =
           totalBytes > 0 ? Math.min(99, Math.round((completedBytes / totalBytes) * 100)) : 99;
@@ -916,9 +1119,50 @@ export default function SpatialBundlePanel({
           totalBytes,
           percent: postPercent,
         });
+
+        if (i < totalBatches - 1) {
+          await new Promise((resolve) => setTimeout(resolve, INTER_BATCH_PACING_MS));
+        }
       }
 
-      // 5. Finalize bundle & activate all ticked services across dashboard & client portal
+      // 4b. Post-upload completeness reconciliation: if the server restarted mid-upload and wiped
+      // any earlier staged files, re-stream ONLY those missing chunks/files from memory before finalize!
+      if (resolvedProvider === 'local') {
+        const preFinalizeCheck = await queryCommittedOffsets(uploadId, true);
+        if (preFinalizeCheck) {
+          serverCommittedFiles = preFinalizeCheck.files;
+          const missingTaskIndices: number[] = [];
+          for (let idx = 0; idx < totalBatches; idx++) {
+            if (!isTaskAlreadyCommitted(tasks[idx], serverCommittedFiles)) {
+              missingTaskIndices.push(idx);
+            }
+          }
+          if (missingTaskIndices.length > 0) {
+            setFeedback(
+              serverRestartObserved
+                ? `Server restarted during upload — restoring ${missingTaskIndices.length} missing batch(es) from browser memory...`
+                : `Verifying staged integrity — restoring ${missingTaskIndices.length} incomplete batch(es)...`
+            );
+            for (let m = 0; m < missingTaskIndices.length; m++) {
+              const idx = missingTaskIndices[m];
+              setFeedback(
+                `Restoring batch ${m + 1}/${missingTaskIndices.length} after server restart...`
+              );
+              const restored = await sendTaskToServer(idx, tasks[idx], 'Restoring batch');
+              recordCompletedTask(tasks[idx], restored, false);
+              if (m < missingTaskIndices.length - 1) {
+                await new Promise((resolve) => setTimeout(resolve, INTER_BATCH_PACING_MS));
+              }
+            }
+          }
+        }
+      }
+
+      const uploadedManifest = Array.from(uploadedManifestMap.entries()).map(
+        ([relativePath, sizeBytes]) => ({ relativePath, sizeBytes })
+      );
+
+      // 5. Finalize bundle: atomically commit staged files & activate all ticked services
       setFeedback(
         `Finalizing "${cleanName}" v${reservedVersion} (${totalFiles} files) and activating ${enabledServices.length} spatial service(s)...`
       );
@@ -927,6 +1171,7 @@ export default function SpatialBundlePanel({
         projectId: project.id,
         projectSlug: project.slug,
         version: reservedVersion,
+        uploadId,
         bundleName: cleanName,
         enabledServices,
         storageProvider: resolvedProvider,
@@ -946,11 +1191,24 @@ export default function SpatialBundlePanel({
           enabledServices: SpatialBundleServiceKey[];
         };
         error?: string;
-      }>('/api/spatial/upload', () => ({
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: finalizePayload,
-      }));
+      }>(
+        '/api/spatial/upload',
+        () => ({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: finalizePayload,
+        }),
+        {
+          retryDelaysMs: UPLOAD_RETRY_DELAYS_MS,
+          onRetry: ({ attempt, maxAttempts, delayMs, isStartingServer }) => {
+            setFeedback(
+              isStartingServer
+                ? `Waiting ${(delayMs / 1000).toFixed(0)}s for server wake-up before finalizing v${reservedVersion} (${attempt}/${maxAttempts})...`
+                : `Retrying bundle finalization (${attempt}/${maxAttempts}) in ${(delayMs / 1000).toFixed(1)}s...`
+            );
+          },
+        }
+      );
 
       if (
         !finalizeParsed.ok ||
@@ -965,14 +1223,25 @@ export default function SpatialBundlePanel({
         );
       }
 
+      if (typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.removeItem(resumeStorageKey);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+
       const activatedBundle = finalizeParsed.data.bundle;
+      if (finalizeParsed.data.project.activeBundle?.bundleReleaseUrl) {
+        setEditorEntryUrl(finalizeParsed.data.project.activeBundle.bundleReleaseUrl);
+      }
       onBundleActivated(finalizeParsed.data.project);
       setStaged(null);
       setReleaseNotes('');
       setUploadProgress(null);
       setPhase('idle');
       setFeedback(
-        `Activated "${activatedBundle.bundleName}" v${activatedBundle.version} across ${activatedBundle.enabledServices.length} service(s).`
+        `Activated "${activatedBundle.bundleName}" v${activatedBundle.version} (${totalFiles} files · ${formatBytes(totalBytes)}) across ${activatedBundle.enabledServices.length} service(s).`
       );
       onNotify(
         `Spatial Bundle "${activatedBundle.bundleName}" v${activatedBundle.version} live across ${activatedBundle.enabledServices

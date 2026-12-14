@@ -3,17 +3,26 @@
  *
  * 1. Prevents opaque `Unexpected token '<'` errors when an upstream reverse proxy
  *    returns HTML (e.g. HTTP 413/502 or AI Studio iframe `HTTP 200: Cookie check`).
- * 2. Attaches explicit operator & JSON headers (`X-VizTR-Operator: superadmin`,
- *    `X-Requested-With: XMLHttpRequest`, `Accept: application/json`).
- * 3. Automatically retries with `credentials: 'omit'` (and backoff fallback)
- *    if an AI Studio preview proxy returns a `"Cookie check"` HTML interstitial.
+ * 2. Attaches explicit operator, no-store & JSON headers (`X-VizTR-Operator: superadmin`,
+ *    `Cache-Control: no-store`, `X-Requested-With: XMLHttpRequest`, `Accept: application/json`).
+ * 3. Automatically recovers from transient `TypeError: Failed to fetch` network drops,
+ *    AI Studio `"Cookie check"` interstitials, and 408/429/502/503/504 proxy hiccups
+ *    using a 3-attempt exponential retry (`500ms`, `1500ms`, `3000ms`).
  */
 
 export const SPATIAL_OPERATOR_HEADERS: Record<string, string> = {
   'X-VizTR-Operator': 'superadmin',
   'X-Requested-With': 'XMLHttpRequest',
+  'Cache-Control': 'no-store',
   Accept: 'application/json',
 };
+
+const DEFAULT_RETRY_DELAYS_MS = [500, 1500, 3000] as const;
+export const ADAPTIVE_UPLOAD_RETRY_DELAYS_MS = [
+  1500, 3000, 6000, 10000, 15000, 15000, 15000, 15000,
+] as const;
+const SERVER_WAKEUP_MIN_DELAYS_MS = [4000, 6000, 10000, 10000, 12000, 15000, 15000, 15000] as const;
+const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 502, 503, 504]);
 
 export interface SafeJsonResult<T = Record<string, unknown>> {
   ok: boolean;
@@ -21,11 +30,63 @@ export interface SafeJsonResult<T = Record<string, unknown>> {
   data: T | null;
   errorMessage: string | null;
   isCookieCheck?: boolean;
+  isStartingServer?: boolean;
+  resumedFromServer?: boolean;
+}
+
+export interface SpatialFetchOptions {
+  /** Exponential / adaptive retry delays after the initial attempt fails. Defaults to [500, 1500, 3000]. */
+  retryDelaysMs?: readonly number[];
+  onRetry?: (info: {
+    attempt: number;
+    maxAttempts: number;
+    delayMs: number;
+    reason: string;
+    isStartingServer?: boolean;
+  }) => void;
+  /**
+   * Optional async hook invoked right after a retry sleep completes (e.g., query
+   * `GET /api/spatial/upload?uploadId=...` to verify the server is awake and check if
+   * the dropped chunk was already written on disk).
+   * - Return `'committed'` (or `true`) to treat the request as already committed and skip re-sending.
+   * - Return `'wait'` to keep sleeping until the server finishes booting (does not re-POST into HTML).
+   * - Return `'retry'` (or `false`) to proceed with re-sending the request.
+   */
+  verifyAlreadyCommitted?: (info: {
+    attempt: number;
+    reason: string;
+    isStartingServer?: boolean;
+  }) => Promise<boolean | 'committed' | 'retry' | 'wait'>;
 }
 
 export function isCookieCheckBody(rawText: string): boolean {
   if (!rawText) return false;
   return /cookie\s*check/i.test(rawText);
+}
+
+export function isServerStartingBody(
+  rawText: string,
+  contentType: string,
+  status: number
+): boolean {
+  if (!rawText && (status === 502 || status === 503 || status === 504)) {
+    return true;
+  }
+  if (
+    /starting\s+server|server\s+is\s+starting|waking\s+up|booting\s+server|please\s+wait.*server|application\s+is\s+starting/i.test(
+      rawText
+    )
+  ) {
+    return true;
+  }
+  // Any HTML response on a JSON API endpoint with HTTP 200/502/503/504 (and not cookie check)
+  // is a Cloud Run / AI Studio reverse-proxy warm-up or interstitial page.
+  const looksLikeHtml =
+    contentType.includes('text/html') || /^\s*<!doctype\s+html|^\s*<html/i.test(rawText);
+  if (looksLikeHtml && (status === 200 || status === 502 || status === 503 || status === 504)) {
+    return !isCookieCheckBody(rawText);
+  }
+  return false;
 }
 
 export async function parseJsonResponseSafe<T = Record<string, unknown>>(
@@ -58,9 +119,10 @@ export async function parseJsonResponseSafe<T = Record<string, unknown>>(
     }
   }
 
-  // Non-JSON response (HTML proxy error page, AI Studio Cookie check interstitial, plain text)
+  // Non-JSON response (Cloud Run Starting Server HTML, proxy error page, AI Studio Cookie check)
   const rawText = await res.text().catch(() => '');
   const cookieCheck = isCookieCheckBody(rawText);
+  const startingServer = isServerStartingBody(rawText, contentType, res.status);
   const titleMatch = rawText.match(/<title[^>]*>([^<]{1,120})<\/title>/i);
   const cleanTitle = titleMatch ? titleMatch[1].trim() : '';
   const stripped = rawText
@@ -86,6 +148,7 @@ export async function parseJsonResponseSafe<T = Record<string, unknown>>(
     data: null,
     errorMessage: `HTTP ${res.status}: ${detail}`,
     isCookieCheck: cookieCheck,
+    isStartingServer: startingServer,
   };
 }
 
@@ -104,68 +167,169 @@ function appendCacheBuster(url: string, attempt: number): string {
   return `${url}${sep}_spatial_retry=${attempt}_${Date.now()}`;
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
- * Executes a `fetch` against `/api/spatial/**` with operator headers and automatic
- * recovery from AI Studio preview iframe `"Cookie check"` HTML interstitials.
+ * Executes a `fetch` against `/api/spatial/**` with operator headers, `Cache-Control: no-store`,
+ * and automatic exponential/adaptive retry for transient `Failed to fetch` network drops,
+ * Cloud Run `"HTTP 200: Starting Server..."` wake-up HTML responses, `"Cookie check"`
+ * interstitials, and 408/429/502/503/504 errors.
  *
- * Pass a factory `buildInit` when sending `FormData` or JSON so retries always
+ * Pass a factory `buildInit` when sending raw Blobs, FormData, or JSON so retries always
  * transmit an unconsumed body.
  */
 export async function spatialFetchJson<T = Record<string, unknown>>(
   url: string,
-  buildInit: () => RequestInit = () => ({ method: 'GET' })
+  buildInit: () => RequestInit = () => ({ method: 'GET' }),
+  options?: SpatialFetchOptions
 ): Promise<SafeJsonResult<T>> {
-  // Attempt 1: standard same-origin credentials + explicit X-VizTR-Operator header
-  const init1 = buildInit();
-  const res1 = await fetch(url, {
-    ...init1,
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: mergeOperatorHeaders(init1.headers),
-  });
-  const parsed1 = await parseJsonResponseSafe<T>(res1);
-  if (parsed1.ok) return parsed1;
+  const retryDelays = options?.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const maxAttempts = retryDelays.length + 1;
+  let lastResult: SafeJsonResult<T> = {
+    ok: false,
+    status: 0,
+    data: null,
+    errorMessage: 'Network request failed.',
+  };
 
-  // Attempt 2: if intercepted by iframe "Cookie check" HTML interstitial, retry with credentials: 'omit' + operator header
-  if (parsed1.isCookieCheck) {
-    const init2 = buildInit();
-    const res2 = await fetch(url, {
-      ...init2,
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: mergeOperatorHeaders(init2.headers),
-    });
-    const parsed2 = await parseJsonResponseSafe<T>(res2);
-    if (parsed2.ok) return parsed2;
+  let preferOmitCredentials = false;
 
-    // Attempt 3: short backoff + cache-busted retry with credentials: 'include'
-    if (parsed2.isCookieCheck) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      const init3 = buildInit();
-      const res3 = await fetch(appendCacheBuster(url, 3), {
-        ...init3,
-        credentials: 'include',
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const requestUrl = attempt === 0 ? url : appendCacheBuster(url, attempt + 1);
+    const credentials: RequestCredentials = preferOmitCredentials
+      ? attempt >= 2
+        ? 'include'
+        : 'omit'
+      : 'same-origin';
+
+    try {
+      const init = buildInit();
+      const res = await fetch(requestUrl, {
+        ...init,
+        credentials,
         cache: 'no-store',
-        headers: mergeOperatorHeaders(init3.headers),
+        headers: mergeOperatorHeaders(init.headers),
       });
-      return parseJsonResponseSafe<T>(res3);
+      const parsed = await parseJsonResponseSafe<T>(res);
+      if (parsed.ok) return parsed;
+
+      lastResult = parsed;
+
+      const isStartingServer = Boolean(parsed.isStartingServer);
+      const isRetryable =
+        Boolean(parsed.isCookieCheck) ||
+        isStartingServer ||
+        RETRYABLE_HTTP_STATUSES.has(parsed.status);
+
+      if (!isRetryable || attempt >= retryDelays.length) {
+        return parsed;
+      }
+
+      if (parsed.isCookieCheck) {
+        preferOmitCredentials = true;
+      }
+
+      const wakeupMinDelay =
+        SERVER_WAKEUP_MIN_DELAYS_MS[Math.min(attempt, SERVER_WAKEUP_MIN_DELAYS_MS.length - 1)];
+      const delayMs = isStartingServer
+        ? Math.max(retryDelays[attempt], wakeupMinDelay)
+        : retryDelays[attempt];
+
+      const reason = parsed.isCookieCheck
+        ? 'Proxy cookie check'
+        : isStartingServer
+          ? 'Server restarting (Starting Server...)'
+          : `HTTP ${parsed.status}`;
+
+      options?.onRetry?.({
+        attempt: attempt + 1,
+        maxAttempts: retryDelays.length,
+        delayMs,
+        reason,
+        isStartingServer,
+      });
+      await sleep(delayMs);
+
+      if (options?.verifyAlreadyCommitted) {
+        const checkOutcome = await options
+          .verifyAlreadyCommitted({
+            attempt: attempt + 1,
+            reason,
+            isStartingServer,
+          })
+          .catch(() => 'retry' as const);
+
+        if (checkOutcome === true || checkOutcome === 'committed') {
+          return {
+            ok: true,
+            status: 200,
+            data: ({ success: true, uploaded: [] } as unknown) as T,
+            errorMessage: null,
+            resumedFromServer: true,
+          };
+        }
+        // If server is still booting HTML, wait one more wake-up pulse before re-POSTing
+        if (checkOutcome === 'wait') {
+          await sleep(4000);
+        }
+      }
+    } catch (err) {
+      // Catch browser TypeError: Failed to fetch / transient proxy TCP resets
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Network connection interrupted (Failed to fetch)';
+
+      lastResult = {
+        ok: false,
+        status: 0,
+        data: null,
+        errorMessage: message,
+      };
+
+      if (attempt >= retryDelays.length) {
+        return lastResult;
+      }
+
+      const delayMs = Math.max(
+        retryDelays[attempt],
+        attempt === 0 ? 3000 : SERVER_WAKEUP_MIN_DELAYS_MS[Math.min(attempt, 2)]
+      );
+      options?.onRetry?.({
+        attempt: attempt + 1,
+        maxAttempts: retryDelays.length,
+        delayMs,
+        reason: message,
+        isStartingServer: true,
+      });
+      await sleep(delayMs);
+
+      if (options?.verifyAlreadyCommitted) {
+        const checkOutcome = await options
+          .verifyAlreadyCommitted({
+            attempt: attempt + 1,
+            reason: message,
+            isStartingServer: true,
+          })
+          .catch(() => 'retry' as const);
+
+        if (checkOutcome === true || checkOutcome === 'committed') {
+          return {
+            ok: true,
+            status: 200,
+            data: ({ success: true, uploaded: [] } as unknown) as T,
+            errorMessage: null,
+            resumedFromServer: true,
+          };
+        }
+        if (checkOutcome === 'wait') {
+          await sleep(4000);
+        }
+      }
     }
-
-    return parsed2;
   }
 
-  // Transient proxy gateway retry (502/503/504)
-  if (parsed1.status === 502 || parsed1.status === 503 || parsed1.status === 504) {
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    const retryInit = buildInit();
-    const retryRes = await fetch(appendCacheBuster(url, 2), {
-      ...retryInit,
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: mergeOperatorHeaders(retryInit.headers),
-    });
-    return parseJsonResponseSafe<T>(retryRes);
-  }
-
-  return parsed1;
+  return lastResult;
 }

@@ -9,7 +9,7 @@ export async function GET(
   context: { params: Promise<{ projectId: string }> }
 ) {
   const auth = await requireSpatialOperator(req);
-  if (auth instanceof Response) return auth;
+  if (!auth.authorized && auth.error) return auth.error;
 
   try {
     const { projectId } = await context.params;
@@ -28,18 +28,22 @@ export async function POST(
   context: { params: Promise<{ projectId: string }> }
 ) {
   const auth = await requireSpatialOperator(req);
-  if (auth instanceof Response) return auth;
+  if (!auth.authorized && auth.error) return auth.error;
 
   try {
     const { projectId } = await context.params;
-    const body = (await req.json()) as { tourState?: Record<string, unknown> };
-    if (!body || typeof body.tourState !== 'object' || !body.tourState) {
-      return spatialJson({ success: false, error: 'Missing tourState object.' }, 400);
+    const body = (await req.json()) as {
+      tourState?: Record<string, unknown>;
+      enabledServices?: import('@/lib/spatial/types').SpatialBundleServiceKey[];
+    };
+    if (!body || (typeof body.tourState !== 'object' && !Array.isArray(body.enabledServices))) {
+      return spatialJson({ success: false, error: 'Missing tourState or enabledServices payload.' }, 400);
     }
 
     const result = await syncTourStateWithProject({
       projectId,
-      tourState: body.tourState,
+      tourState: body.tourState && typeof body.tourState === 'object' ? body.tourState : undefined,
+      enabledServices: Array.isArray(body.enabledServices) ? body.enabledServices : undefined,
       actorEmail: auth.actorName || undefined,
     });
 

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
@@ -16,12 +17,17 @@ import {
   validateUnifiedSpatialBundle,
 } from '@/lib/spatial/pano-xml';
 import {
+  cleanupSpatialStaging,
+  commitStagedSpatialBundle,
   deleteSpatialPrefix,
   getStorageProviderStatus,
   inferSpatialMimeType,
+  initSpatialStaging,
+  listStagedSpatialFiles,
+  pruneStaleSpatialStaging,
   sanitizeObjectKey,
   uploadSpatialObject,
-  writeLocalSpatialChunk,
+  writeStagedSpatialStream,
   type SpatialStorageProviderId,
 } from '@/lib/storage/dual-storage';
 import {
@@ -184,19 +190,140 @@ async function extractFilesFromFormData(formData: FormData): Promise<ExtractedUp
   return extracted;
 }
 
+function decodeHeaderFilePath(raw: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    return decodeURIComponent(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
+
+async function streamBodyToTempFile(input: {
+  targetPath: string;
+  stream: ReadableStream<Uint8Array> | null;
+  chunkIndex: number;
+  chunkOffset?: number;
+  maxBytes: number;
+}): Promise<{ sizeBytes: number; nextOffset: number }> {
+  await fs.mkdir(path.dirname(input.targetPath), { recursive: true });
+
+  const hasValidOffset =
+    typeof input.chunkOffset === 'number' &&
+    Number.isFinite(input.chunkOffset) &&
+    input.chunkOffset >= 0;
+
+  let fh: fs.FileHandle | null = null;
+  let currentOffset = 0;
+
+  if (input.chunkIndex <= 0 && (!hasValidOffset || input.chunkOffset === 0)) {
+    fh = await fs.open(input.targetPath, 'w');
+    currentOffset = 0;
+  } else if (hasValidOffset) {
+    try {
+      fh = await fs.open(input.targetPath, 'r+');
+    } catch {
+      fh = await fs.open(input.targetPath, 'w+');
+    }
+    currentOffset = Math.floor(input.chunkOffset!);
+  } else {
+    fh = await fs.open(input.targetPath, 'a');
+    const st = await fh.stat();
+    currentOffset = st.size;
+  }
+
+  let bytesWritten = 0;
+  const reader = input.stream ? input.stream.getReader() : null;
+
+  try {
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+
+        bytesWritten += value.byteLength;
+        if (bytesWritten > input.maxBytes) {
+          throw new Error('Chunk exceeded maximum per-request transfer limit.');
+        }
+
+        let sliceOffset = 0;
+        while (sliceOffset < value.byteLength) {
+          const res = await fh.write(
+            value,
+            sliceOffset,
+            value.byteLength - sliceOffset,
+            currentOffset
+          );
+          if (res.bytesWritten <= 0) {
+            throw new Error('Short write while streaming spatial chunk to temp storage.');
+          }
+          sliceOffset += res.bytesWritten;
+          currentOffset += res.bytesWritten;
+        }
+      }
+    }
+  } finally {
+    if (reader) {
+      await reader.cancel().catch(() => {});
+    }
+    await fh.close().catch(() => {});
+  }
+
+  return { sizeBytes: bytesWritten, nextOffset: currentOffset };
+}
+
+/**
+ * Resumable offset-inspection endpoint: `GET /api/spatial/upload?uploadId=...`
+ * Returns exact byte offsets already committed in `/tmp/viztr-spatial-staging/[uploadId]`
+ * so clients recover seamlessly after transient proxy drops or server restarts.
+ */
+export async function handleSpatialBundleGet(req: NextRequest): Promise<NextResponse> {
+  const rl = enforceRateLimit(req, 'spatial-bundle-status', 600, 60_000);
+  if (rl) return rl;
+
+  const auth = await requireSpatialOperator(req);
+  if (!auth.authorized) return auth.error!;
+
+  try {
+    const uploadId = sanitizeString(req.nextUrl.searchParams.get('uploadId'), 120);
+    if (!uploadId) {
+      return spatialJson({ success: false, error: 'Missing uploadId query parameter.' }, 400);
+    }
+
+    const summary = await listStagedSpatialFiles(uploadId);
+    return spatialJson({
+      success: true,
+      uploadId,
+      ...summary,
+    });
+  } catch (err) {
+    return spatialJson(
+      {
+        success: false,
+        error: err instanceof Error ? err.message : 'Unable to inspect staged upload offsets.',
+      },
+      400
+    );
+  }
+}
+
 /**
  * Unified handler for Spatial Bundle uploads supporting:
- * 1. JSON `mode: 'init'` -> reserves next bundle version & storage prefix
- * 2. FormData `mode: 'batch'` -> writes a small batch of files (or a single file byte-chunk)
- * 3. JSON `mode: 'finalize'` -> verifies uploaded files, updates Version History Ledger, and activates ticked services
- * 4. Legacy single-request FormData (no `mode`) -> backward-compatible one-shot upload for small payloads
+ * 1. JSON `mode: 'init'` -> reserves next bundle version & `/tmp` staging prefix
+ * 2. Raw binary `application/octet-stream` -> zero-overhead positional streaming directly to disk
+ * 3. FormData `mode: 'batch'` -> small multi-file batches streamed directly to disk
+ * 4. JSON `mode: 'finalize'` -> atomically commits staged files, updates Version History Ledger, activates services
+ * 5. Legacy single-request FormData (no `mode`) -> backward-compatible one-shot upload for small payloads
  */
 export async function handleSpatialBundlePost(
   req: NextRequest,
   routeProjectId?: string
 ): Promise<NextResponse> {
-  // Generous rate limit (600/min) so large multi-batch 150–500 MB Pano2VR uploads complete smoothly
-  const rl = enforceRateLimit(req, 'spatial-bundle-upload', 600, 60_000);
+  // Generous rate limit (4000/min) so large 900 KB multi-chunk 272+ MB / 620+ file uploads never hit 429
+  const rl = enforceRateLimit(req, 'spatial-bundle-upload', 4000, 60_000);
   if (rl) return rl;
 
   const auth = await requireSpatialOperator(req);
@@ -204,6 +331,197 @@ export async function handleSpatialBundlePost(
 
   try {
     const contentType = (req.headers.get('content-type') || '').toLowerCase();
+
+    // =========================================================================
+    // RAW BINARY STREAMING: `application/octet-stream` (ZERO formData() / ZERO HEAP BUFFERING)
+    // =========================================================================
+    if (contentType.includes('application/octet-stream')) {
+      const targetProjectId =
+        routeProjectId ||
+        sanitizeString(req.headers.get('x-project-id'), 120) ||
+        sanitizeString(req.headers.get('x-project-slug'), 120);
+
+      if (!targetProjectId) {
+        return spatialJson({ success: false, error: 'Missing X-Project-Id header.' }, 400);
+      }
+
+      const project = await getSpatialProjectById(targetProjectId);
+      if (!project) {
+        return spatialJson({ success: false, error: `Project "${targetProjectId}" not found.` }, 404);
+      }
+
+      const version = Math.floor(Number(req.headers.get('x-bundle-version')));
+      if (!Number.isFinite(version) || version < 1 || version > 9999) {
+        return spatialJson({ success: false, error: 'Invalid X-Bundle-Version header.' }, 400);
+      }
+
+      const rawFilePath = decodeHeaderFilePath(req.headers.get('x-file-path'));
+      const normalized = normalizeSingleRelativePath(rawFilePath);
+      if (normalized.status === 'skip') {
+        return spatialJson({
+          success: true,
+          projectId: project.id,
+          projectSlug: project.slug,
+          version,
+          skipped: true,
+          uploaded: [],
+        });
+      }
+      if (normalized.status === 'invalid') {
+        return spatialJson(
+          { success: false, error: 'Blocked unsafe or invalid X-File-Path header.' },
+          400
+        );
+      }
+
+      const safeRel = normalized.path;
+      if (!isAllowedBundleExtension(safeRel)) {
+        return spatialJson(
+          { success: false, error: `Disallowed file type in Spatial Bundle chunk: ${safeRel}` },
+          400
+        );
+      }
+
+      const uploadId =
+        sanitizeString(req.headers.get('x-upload-id'), 120) || `${project.slug}-v${version}`;
+      const batchIndex = Math.max(0, Math.floor(Number(req.headers.get('x-batch-index') || 0)));
+      const totalBatches = Math.max(1, Math.floor(Number(req.headers.get('x-total-batches') || 1)));
+      const chunkIndex = Math.max(0, Math.floor(Number(req.headers.get('x-chunk-index') || 0)));
+      const totalChunks = Math.max(1, Math.floor(Number(req.headers.get('x-total-chunks') || 1)));
+      const rawOffset = req.headers.get('x-byte-offset');
+      const parsedOffset =
+        rawOffset !== null && rawOffset !== '' ? Math.floor(Number(rawOffset)) : 0;
+      const chunkOffset =
+        Number.isFinite(parsedOffset) && parsedOffset >= 0 && parsedOffset <= MAX_BUNDLE_BYTES
+          ? parsedOffset
+          : 0;
+
+      const requestedProvider = normalizeProvider(req.headers.get('x-storage-provider'));
+      const { effective, warning } = resolveEffectiveProvider(requestedProvider);
+      const storagePrefix = `${project.slug}/spatial_bundle/v${version}`;
+      const objectKey = `${storagePrefix}/${safeRel}`;
+      const mime = inferSpatialMimeType(safeRel);
+      const warnings: string[] = warning ? [warning] : [];
+
+      if (effective === 'local') {
+        const res = await writeStagedSpatialStream({
+          uploadId,
+          storagePrefix,
+          relativePath: safeRel,
+          stream: req.body,
+          chunkIndex,
+          chunkOffset,
+          maxBytes: MAX_BATCH_BYTES,
+        });
+
+        const completed = chunkIndex >= totalChunks - 1;
+        return spatialJson({
+          success: true,
+          projectId: project.id,
+          projectSlug: project.slug,
+          version,
+          uploadId,
+          storagePrefix,
+          batchIndex,
+          totalBatches,
+          chunkIndex,
+          totalChunks,
+          bytesWritten: res.sizeBytes,
+          nextOffset: res.nextOffset,
+          uploaded: [
+            {
+              relativePath: safeRel,
+              sizeBytes: res.sizeBytes,
+              publicUrl: res.publicUrl,
+              providerUsed: 'local' as SpatialStorageProviderId,
+              completed,
+            },
+          ],
+          warnings,
+        });
+      }
+
+      // Remote cloud provider: stream directly to confined temp file, upload on final chunk
+      const tmpKey = sanitizeObjectKey(`${uploadId}/${safeRel}`);
+      if (!tmpKey) {
+        return spatialJson({ success: false, error: `Invalid temporary path for ${safeRel}` }, 400);
+      }
+      const tmpAbs = path.resolve(TMP_CHUNK_ROOT, tmpKey);
+      if (!tmpAbs.startsWith(TMP_CHUNK_ROOT + path.sep)) {
+        return spatialJson({ success: false, error: 'Blocked unsafe temporary upload path.' }, 400);
+      }
+
+      const streamed = await streamBodyToTempFile({
+        targetPath: tmpAbs,
+        stream: req.body,
+        chunkIndex,
+        chunkOffset,
+        maxBytes: MAX_BATCH_BYTES,
+      });
+
+      const completed = chunkIndex >= totalChunks - 1;
+      if (completed) {
+        const assembled = await fs.readFile(tmpAbs);
+        const cloudRes = await uploadSpatialObject(effective, {
+          key: objectKey,
+          body: assembled,
+          contentType: mime,
+        });
+        await fs.rm(tmpAbs, { force: true }).catch(() => {});
+        if (cloudRes.warnings) warnings.push(...cloudRes.warnings);
+
+        return spatialJson({
+          success: true,
+          projectId: project.id,
+          projectSlug: project.slug,
+          version,
+          uploadId,
+          storagePrefix,
+          batchIndex,
+          totalBatches,
+          chunkIndex,
+          totalChunks,
+          bytesWritten: streamed.sizeBytes,
+          nextOffset: streamed.nextOffset,
+          uploaded: [
+            {
+              relativePath: safeRel,
+              sizeBytes: assembled.length,
+              publicUrl: cloudRes.primaryUrl,
+              mirrorUrl: cloudRes.mirrorUrl,
+              providerUsed: cloudRes.providerUsed,
+              completed: true,
+            },
+          ],
+          warnings,
+        });
+      }
+
+      return spatialJson({
+        success: true,
+        projectId: project.id,
+        projectSlug: project.slug,
+        version,
+        uploadId,
+        storagePrefix,
+        batchIndex,
+        totalBatches,
+        chunkIndex,
+        totalChunks,
+        bytesWritten: streamed.sizeBytes,
+        nextOffset: streamed.nextOffset,
+        uploaded: [
+          {
+            relativePath: safeRel,
+            sizeBytes: streamed.sizeBytes,
+            publicUrl: '',
+            providerUsed: effective,
+            completed: false,
+          },
+        ],
+        warnings,
+      });
+    }
 
     // =========================================================================
     // JSON REQUESTS: `init` OR `finalize`
@@ -248,14 +566,26 @@ export async function handleSpatialBundlePost(
         const { effective, warning } = resolveEffectiveProvider(requestedProvider);
         const reservation = await reserveNextSpatialBundleVersion(targetProjectId);
 
-        // Clean any stale partial files from a previously aborted upload for this unfinalized version
-        await deleteSpatialPrefix('local', reservation.storagePrefix, []).catch(() => {});
+        const uploadId = `${reservation.projectSlug}-v${reservation.version}-${crypto.randomUUID().slice(0, 8)}`;
+
+        // Prune abandoned staging dirs to reclaim RAM-backed /tmp space before initializing
+        if (effective === 'local') {
+          await pruneStaleSpatialStaging({
+            maxAgeMs: 30 * 60 * 1000,
+            keepUploadId: uploadId,
+            projectSlug: reservation.projectSlug,
+          }).catch(() => {});
+          await initSpatialStaging(uploadId);
+        } else {
+          await deleteSpatialPrefix('local', reservation.storagePrefix, []).catch(() => {});
+        }
 
         return spatialJson({
           success: true,
           projectId: reservation.projectId,
           projectSlug: reservation.projectSlug,
           version: reservation.version,
+          uploadId,
           storagePrefix: reservation.storagePrefix,
           storageProvider: effective,
           warnings: warning ? [warning] : [],
@@ -302,6 +632,22 @@ export async function handleSpatialBundlePost(
           ? body.warnings.map((w) => String(w)).filter(Boolean)
           : [];
         if (warning) incomingWarnings.push(warning);
+
+        // Atomically promote /tmp/viztr-spatial-staging/[uploadId] into public/hosted-spatial/...
+        let commitUploadId = '';
+        if (effective === 'local') {
+          const projectForCommit = await getSpatialProjectById(targetProjectId);
+          if (projectForCommit) {
+            commitUploadId =
+              sanitizeString(body.uploadId, 120) || `${projectForCommit.slug}-v${version}`;
+            const storagePrefix = `${projectForCommit.slug}/spatial_bundle/v${version}`;
+            await commitStagedSpatialBundle({
+              uploadId: commitUploadId,
+              storagePrefix,
+            });
+            await cleanupSpatialStaging(commitUploadId).catch(() => {});
+          }
+        }
 
         const result = await finalizeBatchedSpatialBundle({
           projectId: targetProjectId,
@@ -368,6 +714,13 @@ export async function handleSpatialBundlePost(
       const totalBatches = Math.max(1, Math.floor(Number(formData.get('totalBatches') || 1)));
       const chunkIndex = Math.max(0, Math.floor(Number(formData.get('chunkIndex') || 0)));
       const totalChunks = Math.max(1, Math.floor(Number(formData.get('totalChunks') || 1)));
+      const rawOffset = formData.get('chunkOffset');
+      const parsedOffset =
+        rawOffset !== null && rawOffset !== '' ? Math.floor(Number(rawOffset)) : undefined;
+      const chunkOffset =
+        typeof parsedOffset === 'number' && Number.isFinite(parsedOffset) && parsedOffset >= 0
+          ? parsedOffset
+          : undefined;
 
       const requestedProvider = normalizeProvider(
         formData.get('storageProvider') || formData.get('storageTarget')
@@ -388,6 +741,8 @@ export async function handleSpatialBundlePost(
       }
 
       const storagePrefix = `${project.slug}/spatial_bundle/v${version}`;
+      const uploadId =
+        sanitizeString(formData.get('uploadId'), 120) || `${project.slug}-v${version}`;
       const batchWarnings = new Set<string>(warning ? [warning] : []);
       const written: Array<{
         relativePath: string;
@@ -427,6 +782,31 @@ export async function handleSpatialBundlePost(
           );
         }
 
+        const objectKey = `${storagePrefix}/${safeRel}`;
+        const mime = inferSpatialMimeType(safeRel);
+
+        if (effective === 'local') {
+          const remainingBudget = Math.max(0, MAX_BATCH_BYTES - batchTotalBytes);
+          const res = await writeStagedSpatialStream({
+            uploadId,
+            storagePrefix,
+            relativePath: safeRel,
+            stream: file.stream(),
+            chunkIndex: totalChunks > 1 ? chunkIndex : 0,
+            chunkOffset: totalChunks > 1 ? chunkOffset : 0,
+            maxBytes: remainingBudget,
+          });
+          batchTotalBytes += res.sizeBytes;
+          written.push({
+            relativePath: safeRel,
+            sizeBytes: res.sizeBytes,
+            publicUrl: res.publicUrl,
+            providerUsed: 'local',
+            completed: totalChunks > 1 ? chunkIndex >= totalChunks - 1 : true,
+          });
+          continue;
+        }
+
         const buf = Buffer.from(await file.arrayBuffer());
         batchTotalBytes += buf.length;
         if (batchTotalBytes > MAX_BATCH_BYTES) {
@@ -439,72 +819,65 @@ export async function handleSpatialBundlePost(
           );
         }
 
-        const objectKey = `${storagePrefix}/${safeRel}`;
-        const mime = inferSpatialMimeType(safeRel);
-
         if (totalChunks > 1) {
-          // Multi-chunk single large file (e.g., > 3 MB .sog / .mp4 / .glb)
-          if (effective === 'local') {
-            const res = await writeLocalSpatialChunk({
+          // Assemble chunks in a strictly path-confined temp directory, then upload to cloud on final chunk
+          const tmpKey = sanitizeObjectKey(`${uploadId}/${safeRel}`);
+          if (!tmpKey) {
+            throw new Error(`Invalid temporary path for ${safeRel}`);
+          }
+          const tmpAbs = path.resolve(TMP_CHUNK_ROOT, tmpKey);
+          if (!tmpAbs.startsWith(TMP_CHUNK_ROOT + path.sep)) {
+            throw new Error('Blocked unsafe temporary upload path.');
+          }
+          await fs.mkdir(path.dirname(tmpAbs), { recursive: true });
+          if (chunkIndex === 0) {
+            await fs.writeFile(tmpAbs, buf);
+          } else if (typeof chunkOffset === 'number') {
+            let fh: fs.FileHandle | null = null;
+            try {
+              fh = await fs.open(tmpAbs, 'r+');
+            } catch {
+              fh = await fs.open(tmpAbs, 'w+');
+            }
+            try {
+              await fh.write(buf, 0, buf.length, chunkOffset);
+            } finally {
+              await fh.close();
+            }
+          } else {
+            await fs.appendFile(tmpAbs, buf);
+          }
+
+          if (chunkIndex >= totalChunks - 1) {
+            const assembled = await fs.readFile(tmpAbs);
+            const res = await uploadSpatialObject(effective, {
               key: objectKey,
-              body: buf,
-              chunkIndex,
+              body: assembled,
+              contentType: mime,
             });
+            await fs.rm(tmpAbs, { force: true }).catch(() => {});
+            if (res.warnings) {
+              for (const w of res.warnings) batchWarnings.add(w);
+            }
             written.push({
               relativePath: safeRel,
-              sizeBytes: res.sizeBytes,
-              publicUrl: res.publicUrl,
-              providerUsed: 'local',
-              completed: chunkIndex >= totalChunks - 1,
+              sizeBytes: assembled.length,
+              publicUrl: res.primaryUrl,
+              mirrorUrl: res.mirrorUrl,
+              providerUsed: res.providerUsed,
+              completed: true,
             });
           } else {
-            // Assemble chunks in a strictly path-confined temp directory, then upload to cloud on final chunk
-            const tmpKey = sanitizeObjectKey(`${project.slug}-v${version}/${safeRel}`);
-            if (!tmpKey) {
-              throw new Error(`Invalid temporary path for ${safeRel}`);
-            }
-            const tmpAbs = path.resolve(TMP_CHUNK_ROOT, tmpKey);
-            if (!tmpAbs.startsWith(TMP_CHUNK_ROOT + path.sep)) {
-              throw new Error('Blocked unsafe temporary upload path.');
-            }
-            await fs.mkdir(path.dirname(tmpAbs), { recursive: true });
-            if (chunkIndex === 0) {
-              await fs.writeFile(tmpAbs, buf);
-            } else {
-              await fs.appendFile(tmpAbs, buf);
-            }
-
-            if (chunkIndex >= totalChunks - 1) {
-              const assembled = await fs.readFile(tmpAbs);
-              const res = await uploadSpatialObject(effective, {
-                key: objectKey,
-                body: assembled,
-                contentType: mime,
-              });
-              await fs.rm(tmpAbs, { force: true }).catch(() => {});
-              if (res.warnings) {
-                for (const w of res.warnings) batchWarnings.add(w);
-              }
-              written.push({
-                relativePath: safeRel,
-                sizeBytes: assembled.length,
-                publicUrl: res.primaryUrl,
-                mirrorUrl: res.mirrorUrl,
-                providerUsed: res.providerUsed,
-                completed: true,
-              });
-            } else {
-              written.push({
-                relativePath: safeRel,
-                sizeBytes: buf.length,
-                publicUrl: '',
-                providerUsed: effective,
-                completed: false,
-              });
-            }
+            written.push({
+              relativePath: safeRel,
+              sizeBytes: buf.length,
+              publicUrl: '',
+              providerUsed: effective,
+              completed: false,
+            });
           }
         } else {
-          // Standard single-chunk file inside batch
+          // Standard single-chunk file inside batch for remote cloud storage
           const res = await uploadSpatialObject(effective, {
             key: objectKey,
             body: buf,

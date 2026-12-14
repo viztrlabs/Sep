@@ -11,8 +11,8 @@ const nextConfig: NextConfig = {
   },
   productionBrowserSourceMaps: false,
   onDemandEntries: {
-    maxInactiveAge: 60 * 1000,
-    pagesBufferLength: 2,
+    maxInactiveAge: 30 * 1000,
+    pagesBufferLength: 1,
   },
   experimental: {
     webpackBuildWorker: false,
@@ -25,15 +25,29 @@ const nextConfig: NextConfig = {
       'firebase',
       '@supabase/supabase-js',
       'lucide-react',
+      'three',
     ],
   },
-  webpack: (config, { dev }) => {
-    if (dev) {
-      config.devtool = false;
-      config.cache = false;
-    }
-    return config;
-  },
+  ...(process.env.TURBOPACK
+    ? {}
+    : {
+        webpack: (config, { dev }) => {
+          if (dev) {
+            config.devtool = false;
+            config.cache = false;
+            config.watchOptions = {
+              ...(config.watchOptions || {}),
+              ignored: [
+                '**/.git/**',
+                '**/node_modules/**',
+                '**/.viztr-staging/**',
+                '**/public/hosted-spatial/**',
+              ],
+            };
+          }
+          return config;
+        },
+      }),
   images: {
     unoptimized: true,
     remotePatterns: [

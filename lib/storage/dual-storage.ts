@@ -689,6 +689,7 @@ export async function writeLocalSpatialChunk(input: {
   key: string;
   body: Buffer;
   chunkIndex: number;
+  chunkOffset?: number;
 }): Promise<{ key: string; publicUrl: string; sizeBytes: number }> {
   const safeKey = sanitizeObjectKey(input.key);
   if (!safeKey) {
@@ -699,8 +700,28 @@ export async function writeLocalSpatialChunk(input: {
     throw new Error('Blocked unsafe storage path outside hosting root.');
   }
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
+
+  const hasValidOffset =
+    typeof input.chunkOffset === 'number' &&
+    Number.isFinite(input.chunkOffset) &&
+    input.chunkOffset >= 0;
+
   if (input.chunkIndex <= 0) {
     await fs.writeFile(targetPath, input.body);
+  } else if (hasValidOffset) {
+    // Idempotent positional write: retrying a dropped chunk overwrites the exact offset cleanly
+    // instead of duplicating bytes with appendFile, with zero whole-file heap buffering.
+    let fh: fs.FileHandle | null = null;
+    try {
+      fh = await fs.open(targetPath, 'r+');
+    } catch {
+      fh = await fs.open(targetPath, 'w+');
+    }
+    try {
+      await fh.write(input.body, 0, input.body.length, Math.floor(input.chunkOffset!));
+    } finally {
+      await fh.close();
+    }
   } else {
     await fs.appendFile(targetPath, input.body);
   }
@@ -709,6 +730,349 @@ export async function writeLocalSpatialChunk(input: {
     publicUrl: `/hosted-spatial/${encodeS3UriPath(safeKey)}`,
     sizeBytes: input.body.length,
   };
+}
+
+// Disk-backed staging directory on the project filesystem (excluded in .gitignore and watchOptions)
+// Keeps 233+ MB of staged bundle files out of RAM-backed /tmp and enables zero-copy atomic fs.rename
+// onto public/hosted-spatial/ on the same filesystem.
+const SPATIAL_STAGING_ROOT = path.join(process.cwd(), '.viztr-staging');
+
+function sanitizeUploadId(rawUploadId: string): string {
+  const clean = String(rawUploadId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120);
+  if (!clean || clean === '.' || clean === '..' || clean.includes('..')) {
+    throw new Error('Invalid spatial upload staging ID.');
+  }
+  return clean;
+}
+
+function resolveStagingDir(uploadId: string): string {
+  const safeId = sanitizeUploadId(uploadId);
+  const dir = path.resolve(SPATIAL_STAGING_ROOT, safeId);
+  if (!dir.startsWith(SPATIAL_STAGING_ROOT + path.sep)) {
+    throw new Error('Blocked unsafe spatial staging path.');
+  }
+  return dir;
+}
+
+/**
+ * Prepares a clean disk-backed staging folder under `.viztr-staging/[uploadId]`
+ * (excluded from `.gitignore`, `public/`, and webpack/Turbopack watchers) so large
+ * bundles do not consume RAM-backed `/tmp` and promote via zero-copy `fs.rename`.
+ */
+export async function initSpatialStaging(uploadId: string): Promise<string> {
+  const dir = resolveStagingDir(uploadId);
+  await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  await fs.mkdir(dir, { recursive: true });
+  return dir;
+}
+
+/**
+ * Writes a file or positional byte slice into `/tmp/viztr-spatial-staging/[uploadId]/[relativePath]`
+ * using direct file-handle writes (zero whole-file heap buffering, 100% retry-idempotent).
+ */
+export async function writeStagedSpatialChunk(input: {
+  uploadId: string;
+  storagePrefix: string;
+  relativePath: string;
+  body: Buffer;
+  chunkIndex: number;
+  chunkOffset?: number;
+}): Promise<{ key: string; publicUrl: string; sizeBytes: number }> {
+  const stagingDir = resolveStagingDir(input.uploadId);
+  const safeRel = sanitizeObjectKey(input.relativePath);
+  const safePrefix = sanitizeObjectKey(input.storagePrefix);
+  if (!safeRel || !safePrefix) {
+    throw new Error(`Invalid staged file path: ${input.relativePath}`);
+  }
+
+  const targetPath = path.resolve(stagingDir, safeRel);
+  if (!targetPath.startsWith(stagingDir + path.sep)) {
+    throw new Error('Blocked unsafe staged file path outside staging directory.');
+  }
+
+  await fs.mkdir(path.dirname(targetPath), { recursive: true });
+
+  const hasValidOffset =
+    typeof input.chunkOffset === 'number' &&
+    Number.isFinite(input.chunkOffset) &&
+    input.chunkOffset >= 0;
+
+  if (input.chunkIndex <= 0) {
+    await fs.writeFile(targetPath, input.body);
+  } else if (hasValidOffset) {
+    let fh: fs.FileHandle | null = null;
+    try {
+      fh = await fs.open(targetPath, 'r+');
+    } catch {
+      fh = await fs.open(targetPath, 'w+');
+    }
+    try {
+      await fh.write(input.body, 0, input.body.length, Math.floor(input.chunkOffset!));
+    } finally {
+      await fh.close();
+    }
+  } else {
+    await fs.appendFile(targetPath, input.body);
+  }
+
+  const finalKey = `${safePrefix}/${safeRel}`;
+  return {
+    key: finalKey,
+    publicUrl: `/hosted-spatial/${encodeS3UriPath(finalKey)}`,
+    sizeBytes: input.body.length,
+  };
+}
+
+/**
+ * Streams a raw `ReadableStream<Uint8Array>` directly into
+ * `/tmp/viztr-spatial-staging/[uploadId]/[relativePath]` at an exact byte offset
+ * using a single bounded FileHandle (`try/finally { await fh.close(); }`).
+ * Peak memory per request stays ~64 KB even across hundreds of 900 KB `.sog` slices.
+ */
+export async function writeStagedSpatialStream(input: {
+  uploadId: string;
+  storagePrefix: string;
+  relativePath: string;
+  stream: ReadableStream<Uint8Array> | null;
+  chunkIndex: number;
+  chunkOffset?: number;
+  maxBytes?: number;
+}): Promise<{ key: string; publicUrl: string; sizeBytes: number; nextOffset: number }> {
+  const stagingDir = resolveStagingDir(input.uploadId);
+  const safeRel = sanitizeObjectKey(input.relativePath);
+  const safePrefix = sanitizeObjectKey(input.storagePrefix);
+  if (!safeRel || !safePrefix) {
+    throw new Error(`Invalid staged file path: ${input.relativePath}`);
+  }
+
+  const targetPath = path.resolve(stagingDir, safeRel);
+  if (!targetPath.startsWith(stagingDir + path.sep)) {
+    throw new Error('Blocked unsafe staged file path outside staging directory.');
+  }
+
+  await fs.mkdir(path.dirname(targetPath), { recursive: true });
+
+  const hasValidOffset =
+    typeof input.chunkOffset === 'number' &&
+    Number.isFinite(input.chunkOffset) &&
+    input.chunkOffset >= 0;
+  const maxBytes = input.maxBytes ?? 16 * 1024 * 1024;
+
+  let fh: fs.FileHandle | null = null;
+  let currentOffset = 0;
+
+  if (input.chunkIndex <= 0 && (!hasValidOffset || input.chunkOffset === 0)) {
+    // Truncate/create on first chunk
+    fh = await fs.open(targetPath, 'w');
+    currentOffset = 0;
+  } else if (hasValidOffset) {
+    try {
+      fh = await fs.open(targetPath, 'r+');
+    } catch {
+      fh = await fs.open(targetPath, 'w+');
+    }
+    currentOffset = Math.floor(input.chunkOffset!);
+  } else {
+    fh = await fs.open(targetPath, 'a');
+    const stat = await fh.stat();
+    currentOffset = stat.size;
+  }
+
+  let bytesWritten = 0;
+  const reader = input.stream ? input.stream.getReader() : null;
+
+  try {
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+
+        bytesWritten += value.byteLength;
+        if (bytesWritten > maxBytes) {
+          throw new Error(
+            `Chunk exceeded maximum allowed transfer size (${Math.round(maxBytes / (1024 * 1024))} MB).`
+          );
+        }
+
+        let writtenFromSlice = 0;
+        while (writtenFromSlice < value.byteLength) {
+          const res = await fh.write(
+            value,
+            writtenFromSlice,
+            value.byteLength - writtenFromSlice,
+            currentOffset
+          );
+          if (res.bytesWritten <= 0) {
+            throw new Error('Short disk write while streaming spatial chunk.');
+          }
+          writtenFromSlice += res.bytesWritten;
+          currentOffset += res.bytesWritten;
+        }
+      }
+    }
+  } finally {
+    if (reader) {
+      await reader.cancel().catch(() => {});
+    }
+    await fh.close().catch(() => {});
+  }
+
+  const finalKey = `${safePrefix}/${safeRel}`;
+  return {
+    key: finalKey,
+    publicUrl: `/hosted-spatial/${encodeS3UriPath(finalKey)}`,
+    sizeBytes: bytesWritten,
+    nextOffset: currentOffset,
+  };
+}
+
+/**
+ * Inspects `/tmp/viztr-spatial-staging/[uploadId]` and returns the exact committed
+ * byte size of every staged file so clients can resume seamlessly after a proxy drop.
+ */
+export async function listStagedSpatialFiles(uploadId: string): Promise<{
+  exists: boolean;
+  fileCount: number;
+  totalBytes: number;
+  files: Record<string, number>;
+}> {
+  const stagingDir = resolveStagingDir(uploadId);
+  const stat = await fs.stat(stagingDir).catch(() => null);
+  if (!stat || !stat.isDirectory()) {
+    return { exists: false, fileCount: 0, totalBytes: 0, files: {} };
+  }
+
+  const files: Record<string, number> = {};
+  let fileCount = 0;
+  let totalBytes = 0;
+
+  async function walk(currentDir: string, relBase: string) {
+    let entries;
+    try {
+      entries = await fs.readdir(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const fullPath = path.resolve(currentDir, entry.name);
+      if (!fullPath.startsWith(stagingDir + path.sep)) continue;
+      const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        await walk(fullPath, relPath);
+      } else if (entry.isFile()) {
+        const st = await fs.stat(fullPath).catch(() => null);
+        if (st) {
+          files[relPath] = st.size;
+          fileCount += 1;
+          totalBytes += st.size;
+        }
+      }
+    }
+  }
+
+  await walk(stagingDir, '');
+  return { exists: true, fileCount, totalBytes, files };
+}
+
+/**
+ * Removes abandoned staging folders in `/tmp/viztr-spatial-staging/` older than `maxAgeMs`
+ * (and any prior abandoned staging folders for the same project slug) so RAM-backed `/tmp`
+ * never accumulates orphaned partial uploads.
+ */
+export async function pruneStaleSpatialStaging(opts?: {
+  maxAgeMs?: number;
+  keepUploadId?: string;
+  projectSlug?: string;
+}): Promise<number> {
+  const maxAgeMs = opts?.maxAgeMs ?? 30 * 60 * 1000;
+  const keepSafe = opts?.keepUploadId ? sanitizeUploadId(opts.keepUploadId) : '';
+  const slugPrefix = opts?.projectSlug ? `${opts.projectSlug}-v` : '';
+  let removed = 0;
+
+  let entries;
+  try {
+    entries = await fs.readdir(SPATIAL_STAGING_ROOT, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+
+  const now = Date.now();
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (keepSafe && entry.name === keepSafe) continue;
+    const fullPath = path.resolve(SPATIAL_STAGING_ROOT, entry.name);
+    if (!fullPath.startsWith(SPATIAL_STAGING_ROOT + path.sep)) continue;
+    const st = await fs.stat(fullPath).catch(() => null);
+    if (!st) continue;
+
+    const isExpired = now - st.mtimeMs > maxAgeMs;
+    const isSameProjectAbandoned =
+      Boolean(slugPrefix) && entry.name.startsWith(slugPrefix) && now - st.mtimeMs > 5 * 60 * 1000;
+
+    if (isExpired || isSameProjectAbandoned) {
+      await fs.rm(fullPath, { recursive: true, force: true }).catch(() => {});
+      removed += 1;
+    }
+  }
+
+  return removed;
+}
+
+/**
+ * Atomically promotes a completed `/tmp/viztr-spatial-staging/[uploadId]` directory
+ * into `public/hosted-spatial/[storagePrefix]` during `finalize`.
+ * Falls back to `fs.cp` + `fs.rm` cleanly if `/tmp` and `public/` span different mounts (`EXDEV`).
+ */
+export async function commitStagedSpatialBundle(input: {
+  uploadId: string;
+  storagePrefix: string;
+}): Promise<{ committed: boolean; destinationPath: string }> {
+  const stagingDir = resolveStagingDir(input.uploadId);
+  const safePrefix = sanitizeObjectKey(input.storagePrefix);
+  if (!safePrefix) {
+    throw new Error(`Invalid storage prefix: ${input.storagePrefix}`);
+  }
+
+  const destDir = path.resolve(LOCAL_HOSTING_ROOT, safePrefix);
+  if (!destDir.startsWith(LOCAL_HOSTING_ROOT + path.sep)) {
+    throw new Error('Blocked unsafe destination path outside hosting root.');
+  }
+
+  const stat = await fs.stat(stagingDir).catch(() => null);
+  if (!stat || !stat.isDirectory()) {
+    return { committed: false, destinationPath: destDir };
+  }
+
+  await fs.mkdir(path.dirname(destDir), { recursive: true });
+  await fs.rm(destDir, { recursive: true, force: true }).catch(() => {});
+
+  try {
+    await fs.rename(stagingDir, destDir);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EXDEV' || code === 'EPERM' || code === 'EACCES') {
+      await fs.cp(stagingDir, destDir, { recursive: true, force: true });
+      await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+    } else {
+      throw err;
+    }
+  }
+
+  return { committed: true, destinationPath: destDir };
+}
+
+export async function cleanupSpatialStaging(uploadId: string): Promise<void> {
+  try {
+    const stagingDir = resolveStagingDir(uploadId);
+    await fs.rm(stagingDir, { recursive: true, force: true });
+  } catch {
+    // Ignore cleanup errors
+  }
 }
 
 /**

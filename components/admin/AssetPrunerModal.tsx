@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowUpRight,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -69,6 +71,8 @@ export default function AssetPrunerModal({
   const [allowRawHtmlToggle, setAllowRawHtmlToggle] = useState(true);
   const [disabledNodeIds, setDisabledNodeIds] = useState<string[]>([]);
   const [selectedToPrune, setSelectedToPrune] = useState<Record<string, boolean>>({});
+  const [confirmingPrune, setConfirmingPrune] = useState(false);
+  const [deletingSinglePath, setDeletingSinglePath] = useState<string | null>(null);
 
   const loadManifest = useCallback(async () => {
     if (!open || !projectId) return;
@@ -166,9 +170,19 @@ export default function AssetPrunerModal({
     }
   };
 
-  const handlePruneSelected = async () => {
-    if (selectedPruneList.length === 0) return;
-    setPruning(true);
+  const indexHtmlSelectedForRemoval = useMemo(
+    () =>
+      selectedPruneList.some((f) => {
+        const low = f.relativePath.toLowerCase();
+        return low === 'index.html' || low.endsWith('/index.html');
+      }),
+    [selectedPruneList]
+  );
+
+  const executePrunePaths = async (paths: string[], singlePath?: string) => {
+    if (paths.length === 0) return;
+    if (singlePath) setDeletingSinglePath(singlePath);
+    else setPruning(true);
     try {
       const res = await fetch(`/api/spatial/projects/${encodeURIComponent(projectId)}/bundle/manifest`, {
         method: 'POST',
@@ -176,7 +190,7 @@ export default function AssetPrunerModal({
         body: JSON.stringify({
           action: 'prune',
           version: bundle?.version ?? version,
-          relativePaths: selectedPruneList.map((f) => f.relativePath),
+          relativePaths: paths,
         }),
       });
       const json = (await res.json()) as {
@@ -191,13 +205,19 @@ export default function AssetPrunerModal({
         `Pruned ${json.data.deletedCount} redundant file(s), freeing ${formatBytes(json.data.freedBytes)}.`,
         'success'
       );
+      setConfirmingPrune(false);
       await loadManifest();
       onUpdated?.();
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Prune operation failed.', 'error');
     } finally {
-      setPruning(false);
+      if (singlePath) setDeletingSinglePath(null);
+      else setPruning(false);
     }
+  };
+
+  const handlePruneSelected = async () => {
+    await executePrunePaths(selectedPruneList.map((f) => f.relativePath));
   };
 
   if (!open) return null;
@@ -368,6 +388,15 @@ export default function AssetPrunerModal({
                   </span>
                 </div>
 
+                {indexHtmlSelectedForRemoval && (allowRawHtmlToggle || viewerMode === 'raw_html') && (
+                  <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-950/25 text-[11px] font-mono text-amber-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>index.html</strong> is selected for removal while Raw Pano2VR HTML fallback is enabled. Untick <code>index.html</code> to preserve the optional raw HTML viewer switch.
+                    </span>
+                  </div>
+                )}
+
                 {bloatCandidates.length === 0 ? (
                   <div className="p-3 rounded-lg border border-[#353436] bg-[#201f20] text-xs font-mono text-[#A1A1AA] flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-[#63D7E8]" />
@@ -377,21 +406,23 @@ export default function AssetPrunerModal({
                   <div className="max-h-48 overflow-y-auto rounded-lg border border-[#353436] bg-[#201f20] divide-y divide-[#353436]">
                     {bloatCandidates.map((entry) => {
                       const checked = Boolean(selectedToPrune[entry.relativePath]);
+                      const isDeletingThis = deletingSinglePath === entry.relativePath;
                       return (
-                        <label
+                        <div
                           key={entry.relativePath}
-                          className="flex items-center justify-between gap-3 px-3 py-2 text-xs font-mono cursor-pointer hover:bg-[#131314]/50"
+                          className="flex items-center justify-between gap-3 px-3 py-2 text-xs font-mono hover:bg-[#131314]/50"
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={checked}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                setConfirmingPrune(false);
                                 setSelectedToPrune((prev) => ({
                                   ...prev,
                                   [entry.relativePath]: e.target.checked,
-                                }))
-                              }
+                                }));
+                              }}
                               className="accent-[#63D7E8]"
                             />
                             <div className="min-w-0">
@@ -402,11 +433,26 @@ export default function AssetPrunerModal({
                                 </div>
                               )}
                             </div>
+                          </label>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[11px] text-[#A1A1AA] tabular-nums">
+                              {formatBytes(entry.sizeBytes)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={pruning || Boolean(deletingSinglePath)}
+                              onClick={() => void executePrunePaths([entry.relativePath], entry.relativePath)}
+                              title={`Permanently delete ${entry.relativePath}`}
+                              className="p-1 rounded-md bg-[#131314] border border-[#353436] hover:border-red-400/60 text-[#A1A1AA] hover:text-red-300 disabled:opacity-40 cursor-pointer"
+                            >
+                              {isDeletingThis ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3 h-3" />
+                              )}
+                            </button>
                           </div>
-                          <span className="text-[11px] text-[#A1A1AA] shrink-0 tabular-nums">
-                            {formatBytes(entry.sizeBytes)}
-                          </span>
-                        </label>
+                        </div>
                       );
                     })}
                   </div>
@@ -418,17 +464,48 @@ export default function AssetPrunerModal({
 
         {/* Footer */}
         <div className="px-5 py-3.5 border-t border-[#353436] bg-[#201f20] flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={handlePruneSelected}
-            disabled={pruning || selectedPruneList.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-red-950/50 border border-red-500/50 hover:border-red-400 text-xs font-mono text-red-200 disabled:opacity-40 cursor-pointer"
-          >
-            {pruning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-            Prune Selected ({selectedPruneList.length})
-          </button>
+          <div className="flex items-center gap-2">
+            {confirmingPrune ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handlePruneSelected}
+                  disabled={pruning || selectedPruneList.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-red-600 hover:bg-red-500 text-xs font-mono font-bold text-white disabled:opacity-40 cursor-pointer"
+                >
+                  {pruning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  Confirm Delete ({selectedPruneList.length} · {formatBytes(reclaimableBytes)})
+                </button>
+                <button
+                  type="button"
+                  disabled={pruning}
+                  onClick={() => setConfirmingPrune(false)}
+                  className="px-2.5 py-2 rounded-md bg-[#131314] border border-[#353436] text-xs font-mono text-[#A1A1AA] hover:text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingPrune(true)}
+                disabled={pruning || selectedPruneList.length === 0}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-red-950/50 border border-red-500/50 hover:border-red-400 text-xs font-mono text-red-200 disabled:opacity-40 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Prune Selected ({selectedPruneList.length})
+              </button>
+            )}
+          </div>
 
           <div className="flex items-center gap-2.5">
+            <a
+              href={`/xr-world/virtual-tour/tour-builder?project=${encodeURIComponent(projectId)}`}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-md bg-[#131314] border border-[#353436] hover:border-[#63D7E8] text-xs font-mono text-[#dbfcff]"
+            >
+              <span>Open in Tour Builder</span>
+              <ArrowUpRight className="w-3.5 h-3.5 text-[#63D7E8]" />
+            </a>
             <button
               type="button"
               onClick={onClose}

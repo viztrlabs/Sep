@@ -1,13 +1,21 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest } from 'next/server';
-import { handleSpatialBundlePost } from '@/lib/spatial/bundle-upload-handler';
+import {
+  handleSpatialBundleGet,
+  handleSpatialBundlePost,
+} from '@/lib/spatial/bundle-upload-handler';
 
 /**
- * Chunked & Batched Spatial Bundle Upload Endpoint (`/api/spatial/upload`).
- * Supports `init`, `batch` (10–15 files or ~3.5 MB chunks), and `finalize`
- * so large Pano2VR bundles (150+ MB) never trigger reverse-proxy HTTP 413 limits.
+ * Resumable & Streaming Spatial Bundle Upload Endpoint (`/api/spatial/upload`).
+ * - `GET ?uploadId=...` reports already-committed file byte offsets in `/tmp` staging.
+ * - `POST` supports JSON `init`/`finalize`, raw `application/octet-stream` positional chunk streaming,
+ *   and small multipart batches so 272+ MB / 620+ file Pano2VR + `.sog` bundles upload cleanly.
  */
+export async function GET(req: NextRequest) {
+  return handleSpatialBundleGet(req);
+}
+
 export async function POST(req: NextRequest) {
   return handleSpatialBundlePost(req);
 }
